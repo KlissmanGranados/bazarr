@@ -320,9 +320,9 @@ def _scan_external_subtitles_on_disk(video_path: str, code2: str) -> list[Extern
             suffix_tokens = [tok.lower() for tok in stem[len(prefix):].split('.') if tok]
             if not suffix_tokens or 'forced' in suffix_tokens:
                 continue
-            if any(tok in lang_tokens for tok in suffix_tokens):
+            if any(tok in lang_tokens for tok in suffix_tokens[:1]):
                 seen_paths.add(full_path)
-                is_hi = any(tok in _HI_MARKERS for tok in suffix_tokens)
+                is_hi = any(tok in _HI_MARKERS for tok in suffix_tokens[1:])
                 matches.append(ExternalSubtitleSource(path=full_path, hi=is_hi, forced=False))
 
     return matches

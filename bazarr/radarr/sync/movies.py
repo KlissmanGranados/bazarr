@@ -349,6 +349,7 @@ def update_one_movie(movie_id, action, defer_search=False, is_signalr=False):
                           f"of {e}")
         else:
             store_subtitles_movie(movie_id)
+            trigger_auto_translate_on_import('movie', movie_id, is_signalr=is_signalr)
             event_stream(type='movie', action='update', payload=int(movie_id))
             logging.debug(
                 f'BAZARR inserted this movie into the database:{path_mappings.path_replace_movie(movie["path"])}')

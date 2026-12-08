@@ -465,3 +465,19 @@ def test_incompatible_bitmap_embedded_codec_is_skipped(monkeypatch, temp_movie_r
         == []
     )
     assert called == []
+
+
+def test_en_hi_subtitle_not_mistaken_for_hindi_target(tmp_path):
+    from subtitles.tools.translate.auto_translate import find_external_source_subtitle, has_target_subtitle
+
+    video_path = tmp_path / "Show.S01E01.mkv"
+    video_path.write_bytes(b"video")
+    en_hi_srt = tmp_path / "Show.S01E01.en.hi.srt"
+    en_hi_srt.write_text("1\n00:00:01,000 --> 00:00:02,000\n[MUSIC]\n", encoding="utf-8")
+
+    assert has_target_subtitle(str(video_path), "hi") is False
+    found_en = find_external_source_subtitle(str(video_path), "en")
+    assert found_en is not None
+    assert found_en.path == str(en_hi_srt)
+    assert found_en.hi is True
+

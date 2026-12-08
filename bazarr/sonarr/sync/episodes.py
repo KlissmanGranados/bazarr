@@ -328,6 +328,7 @@ def sync_one_episode(episode_id, defer_search=False, is_signalr=False):
             logging.error(f"BAZARR cannot insert episode {episode['path']} because of {e}")
         else:
             store_subtitles(episode_id)
+            trigger_auto_translate_on_import('episode', episode_id, is_signalr=is_signalr)
             event_stream(type='episode', action='update', payload=int(episode_id))
             logging.debug(
                 f'BAZARR inserted this episode into the database:{path_mappings.path_replace(episode["path"])}')

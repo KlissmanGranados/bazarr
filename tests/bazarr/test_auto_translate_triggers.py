@@ -235,6 +235,30 @@ def test_sonarr_sync_one_episode_triggers_on_insert_and_file_change_only(monkeyp
     sonarr_episodes.sync_one_episode(ep1_id, defer_search=True, is_signalr=True)
     assert triggered == [("episode", ep1_id, True)]
 
+    # 3. Brand-new episode insert path (existing_episode is None) -> MUST trigger
+    new_ep_id = 93005
+    database.execute(delete(TableEpisodes).where(TableEpisodes.sonarrEpisodeId == new_ep_id))
+    triggered.clear()
+    try:
+        monkeypatch.setattr(
+            sonarr_episodes,
+            "episodeParser",
+            lambda _ep: {
+                "sonarrEpisodeId": new_ep_id,
+                "sonarrSeriesId": series_id,
+                "episode_file_id": 1100,
+                "path": "/tv/Trigger Show/S01E04.mkv",
+                "season": 1,
+                "episode": 4,
+                "title": "Ep 4",
+                "monitored": "True",
+            },
+        )
+        sonarr_episodes.sync_one_episode(new_ep_id, defer_search=True, is_signalr=True)
+        assert triggered == [("episode", new_ep_id, True)]
+    finally:
+        database.execute(delete(TableEpisodes).where(TableEpisodes.sonarrEpisodeId == new_ep_id))
+
 
 def test_radarr_sync_movies_triggers_auto_translate_on_add_and_file_change(monkeypatch, seed_media):
     from radarr.sync import movies as radarr_movies
@@ -311,6 +335,30 @@ def test_radarr_sync_movies_triggers_auto_translate_on_add_and_file_change(monke
         )
         radarr_movies.update_one_movie(movie_id, "updated", defer_search=True, is_signalr=True)
         assert triggered == [("movie", movie_id, True)]
+
+        # update_one_movie insert path (existing_movie is None) triggers with is_signalr=True
+        insert_movie_id = 93012
+        database.execute(delete(TableMovies).where(TableMovies.radarrId == insert_movie_id))
+        triggered.clear()
+        try:
+            monkeypatch.setattr(radarr_movies, "get_movies_from_radarr_api", lambda **_kw: {"id": insert_movie_id})
+            monkeypatch.setattr(
+                radarr_movies,
+                "movieParser",
+                lambda *_a, **_kw: {
+                    "radarrId": insert_movie_id,
+                    "movie_file_id": 2200,
+                    "path": "/movies/Inserted Movie (2025).mkv",
+                    "title": "Inserted Movie",
+                    "tmdbId": 930012,
+                    "year": "2025",
+                    "monitored": "True",
+                },
+            )
+            radarr_movies.update_one_movie(insert_movie_id, "updated", defer_search=True, is_signalr=True)
+            assert triggered == [("movie", insert_movie_id, True)]
+        finally:
+            database.execute(delete(TableMovies).where(TableMovies.radarrId == insert_movie_id))
     finally:
         database.execute(delete(TableMovies).where(TableMovies.radarrId == new_movie_id))
 
