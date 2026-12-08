@@ -78,7 +78,7 @@ def catch_all(path):
     if path in pwa_assets or path.startswith('workbox-'):
         fullpath = os.path.normpath(os.path.join(frontend_build_path, path))
         # Use startswith to prevent path traversal
-        if not fullpath.startswith(os.path.realpath(frontend_build_path) + os.sep):
+        if not fullpath.startswith(os.path.realpath(frontend_build_path) + os.sep) or not os.path.isfile(fullpath):
             return '', 404
         return send_file(fullpath)
 

@@ -73,6 +73,13 @@ class LingarrTranslatorService:
                 if i in translation_map and translation_map[i]:
                     line.text = translation_map[i]
 
+            non_blank_indices = [i for i, line in enumerate(lines_list) if line.strip()]
+            if non_blank_indices and not any(
+                isinstance(translation_map.get(i), str) and translation_map[i].strip()
+                for i in non_blank_indices
+            ):
+                raise RuntimeError(f'Lingarr returned empty translations for {self.source_srt_file}')
+
             try:
                 subs.save(self.dest_srt_file)
                 add_translator_info(self.dest_srt_file, f"# Subtitles translated with Lingarr # ")
@@ -136,7 +143,7 @@ class LingarrTranslatorService:
 
             if self.media_type == 'episode':
                 api_media_type = "Episode"
-                arr_media_id = self.sonarr_series_id or 0
+                arr_media_id = self.sonarr_episode_id or 0
             else:
                 api_media_type = "Movie"
                 arr_media_id = self.radarr_id or 0
@@ -186,6 +193,10 @@ class LingarrTranslatorService:
                 raise TooManyRequests("Rate limit exceeded")
             elif response.status_code >= 500:
                 raise RequestError(f"Server error: {response.status_code}")
+            elif 400 <= response.status_code < 500:
+                logger.error(f'Lingarr API client error for {self.source_srt_file}: '
+                             f'{response.status_code} - {response.text}')
+                raise RuntimeError(f'Lingarr API error {response.status_code}: {response.text}')
             else:
                 logger.debug(f'Lingarr API error for {self.source_srt_file}: {response.status_code} - {response.text}')
                 return None
