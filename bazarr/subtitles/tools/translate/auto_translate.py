@@ -19,8 +19,8 @@ from utilities.binaries import BinaryNotFound, get_binary
 from utilities.helper import get_target_folder
 from utilities.path_mappings import path_mappings
 
-from .core.translator_utils import convert_language_codes
-from .main import translate_subtitles_file
+from .core.translator_utils import convert_language_codes, format_translation_job_name
+from .main import resolve_translator_chain, translate_subtitles_file
 
 logger = logging.getLogger(__name__)
 
@@ -516,6 +516,36 @@ def _load_media_context(media_type: str, media_id: int):
     return metadata, video_path, media_title
 
 
+def _build_auto_translate_job_name(
+    media_type: str,
+    media_id: int,
+    resolved_pairs: list[tuple[str, str]],
+    metadata=None,
+    video_path: Optional[str] = None,
+) -> str:
+    if metadata is None:
+        try:
+            metadata, loaded_video_path, _ = _load_media_context(media_type, media_id)
+            if not video_path:
+                video_path = loaded_video_path
+        except Exception:
+            logger.debug('Unable to load media context for auto-translate job name', exc_info=True)
+
+    src_lang, dst_lang = resolved_pairs[0] if resolved_pairs else ('auto', '')
+    provider = resolve_translator_chain()[0]
+    return format_translation_job_name(
+        media_type=media_type,
+        from_lang=src_lang,
+        to_lang=dst_lang,
+        provider=provider,
+        metadata=metadata,
+        sonarr_series_id=getattr(metadata, 'sonarrSeriesId', None) if media_type == 'episode' else None,
+        sonarr_episode_id=media_id if media_type == 'episode' else None,
+        radarr_id=media_id if media_type != 'episode' else None,
+        video_path=video_path,
+    )
+
+
 def auto_translate_media(
     media_type: str,
     media_id: int,
@@ -536,7 +566,7 @@ def auto_translate_media(
 
     if not job_id:
         jobs_queue.feed_jobs_pending_queue(
-            job_name=f'Auto-translating {media_type} {media_id}',
+            job_name=_build_auto_translate_job_name(media_type, media_id, resolved_pairs),
             module='subtitles.tools.translate.auto_translate',
             func='auto_translate_media',
             args=[],
@@ -551,13 +581,13 @@ def auto_translate_media(
         )
         return []
 
-    media_title = f'{media_type} {media_id}'
+    metadata = None
+    video_path = None
     produced_files: list[str] = []
+    translation_attempted = False
 
     try:
-        metadata, video_path, loaded_title = _load_media_context(media_type, media_id)
-        if loaded_title:
-            media_title = loaded_title
+        metadata, video_path, _ = _load_media_context(media_type, media_id)
 
         if not metadata or not video_path or not os.path.isfile(video_path):
             logger.warning(
@@ -602,6 +632,7 @@ def auto_translate_media(
                         if source_lang == AUTO_SOURCE_LANG
                         else source_lang
                     )
+                    translation_attempted = True
                     dest_path = translate_subtitles_file(
                         video_path=video_path,
                         source_srt_file=ext_source.path,
@@ -641,6 +672,7 @@ def auto_translate_media(
                             temp_dir,
                             effective_from_lang,
                         )
+                        translation_attempted = True
                         dest_path = translate_subtitles_file(
                             video_path=video_path,
                             source_srt_file=extracted_path,
@@ -671,10 +703,17 @@ def auto_translate_media(
 
         return produced_files
     finally:
-        jobs_queue.update_job_name(
-            job_id=job_id,
-            new_job_name=f'Auto-translated {media_title} ({len(produced_files)} generated)',
-        )
+        if not translation_attempted:
+            jobs_queue.update_job_name(
+                job_id=job_id,
+                new_job_name=_build_auto_translate_job_name(
+                    media_type,
+                    media_id,
+                    resolved_pairs,
+                    metadata=metadata,
+                    video_path=video_path,
+                ),
+            )
 
 
 def trigger_auto_translate_on_import(media_type: str, media_id: int, is_signalr: bool = False) -> bool:
@@ -687,7 +726,7 @@ def trigger_auto_translate_on_import(media_type: str, media_id: int, is_signalr:
         return False
 
     queued = jobs_queue.feed_jobs_pending_queue(
-        job_name=f'Auto-translating {media_type} {media_id}',
+        job_name=_build_auto_translate_job_name(media_type, media_id, pairs),
         module='subtitles.tools.translate.auto_translate',
         func='auto_translate_media',
         args=[],

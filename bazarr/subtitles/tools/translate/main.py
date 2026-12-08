@@ -8,7 +8,12 @@ from subliminal_patch.core import get_subtitle_path
 from subzero.language import Language
 
 from .core.post_translation import run_post_translation_hook
-from .core.translator_utils import validate_translation_params, convert_language_codes, get_translation_extension
+from .core.translator_utils import (
+    convert_language_codes,
+    format_translation_job_name,
+    get_translation_extension,
+    validate_translation_params,
+)
 from .services.translator_factory import TranslatorFactory
 from languages.get_languages import alpha3_from_alpha2
 from app.config import settings
@@ -23,8 +28,20 @@ def extract_and_translate_embedded(subtitles_id, media_type, video_path, from_la
     # add_job_from_function must remain the first statement: it binds the caller's locals to this signature, so
     # no other local variable can exist yet.
     if not job_id:
-        jobs_queue.add_job_from_function(f'Extracting and translating from {from_lang.upper()} to '
-                                         f'{to_lang.upper()}', is_progress=True)
+        jobs_queue.add_job_from_function(
+            format_translation_job_name(
+                media_type=media_type,
+                from_lang=from_lang,
+                to_lang=to_lang,
+                provider=resolve_translator_chain()[0],
+                metadata=metadata,
+                sonarr_series_id=sonarr_series_id,
+                sonarr_episode_id=sonarr_episode_id,
+                radarr_id=radarr_id,
+                video_path=video_path,
+            ),
+            is_progress=True,
+        )
         return
 
     from subtitles.embedded import extract_embedded_subtitle
@@ -91,14 +108,26 @@ def _cleanup_partial_output(dest_path, existed_before):
 def translate_subtitles_file(video_path, source_srt_file, from_lang, to_lang, forced, hi,
                              media_type, sonarr_series_id, sonarr_episode_id, radarr_id, metadata,
                              original_format=False, job_id=None):
+    # add_job_from_function binds caller locals directly to this signature, so no local variables may exist first.
     if not job_id:
-        initial_provider = (settings.translator.translator_type or 'google_translate').replace('_', ' ').title()
-        jobs_queue.add_job_from_function(f'Translating from {from_lang.upper()} to {to_lang.upper()} using '
-                                         f'{initial_provider}',
-                                         is_progress=True)
+        jobs_queue.add_job_from_function(
+            format_translation_job_name(
+                media_type=media_type,
+                from_lang=from_lang,
+                to_lang=to_lang,
+                provider=resolve_translator_chain()[0],
+                metadata=metadata,
+                sonarr_series_id=sonarr_series_id,
+                sonarr_episode_id=sonarr_episode_id,
+                radarr_id=radarr_id,
+                video_path=video_path,
+            ),
+            is_progress=True,
+        )
         return
 
     used_translator = None
+    last_attempted_translator = None
     try:
         logging.debug(f'Translation request: video={video_path}, source={source_srt_file}, from={from_lang}, to={to_lang}')
 
@@ -114,6 +143,21 @@ def translate_subtitles_file(video_path, source_srt_file, from_lang, to_lang, fo
         dest_srt_file = None
 
         for idx, candidate in enumerate(chain):
+            last_attempted_translator = candidate
+            jobs_queue.update_job_name(
+                job_id=job_id,
+                new_job_name=format_translation_job_name(
+                    media_type=media_type,
+                    from_lang=from_lang,
+                    to_lang=to_lang,
+                    provider=candidate,
+                    metadata=metadata,
+                    sonarr_series_id=sonarr_series_id,
+                    sonarr_episode_id=sonarr_episode_id,
+                    radarr_id=radarr_id,
+                    video_path=video_path,
+                ),
+            )
             # Recompute extension and output path per provider so formats like Gemini (.srt only) work cleanly.
             dest_extension = get_translation_extension(source_srt_file, original_format, candidate)
             candidate_dest = _resolve_dest_srt_file(video_path, lang_obj, dest_extension, forced, hi)
@@ -183,7 +227,18 @@ def translate_subtitles_file(video_path, source_srt_file, from_lang, to_lang, fo
         raise
 
     finally:
-        final_provider = (used_translator or settings.translator.translator_type or 'google_translate').replace('_', ' ').title()
-        jobs_queue.update_job_name(job_id=job_id,
-                                   new_job_name=f'Translated from {from_lang.upper()} to {to_lang.upper()} using '
-                                                f'{final_provider}')
+        final_provider = used_translator or last_attempted_translator or settings.translator.translator_type or 'google_translate'
+        jobs_queue.update_job_name(
+            job_id=job_id,
+            new_job_name=format_translation_job_name(
+                media_type=media_type,
+                from_lang=from_lang,
+                to_lang=to_lang,
+                provider=final_provider,
+                metadata=metadata,
+                sonarr_series_id=sonarr_series_id,
+                sonarr_episode_id=sonarr_episode_id,
+                radarr_id=radarr_id,
+                video_path=video_path,
+            ),
+        )
