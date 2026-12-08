@@ -144,4 +144,30 @@ describe("TranslationForm", () => {
       screen.queryByText(/Enabled languages not listed here are unsupported/),
     ).not.toBeInTheDocument();
   });
+
+  it("renders LibreTranslate as primary and inside fallback order while lifting Google language restriction", () => {
+    renderForm("libretranslate", undefined, [
+      "google_translate",
+      "openai_compatible",
+    ]);
+
+    expect(
+      screen.getByText(/LibreTranslate will be used\./),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(/Fallback order: Google Translate -> OpenAI Compatible/),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByText(/Enabled languages not listed here are unsupported/),
+    ).not.toBeInTheDocument();
+
+    renderForm("google_translate", undefined, ["libretranslate"]);
+
+    expect(
+      screen.getByText(/Fallback order: LibreTranslate/),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByText(/Enabled languages not listed here are unsupported/),
+    ).not.toBeInTheDocument();
+  });
 });

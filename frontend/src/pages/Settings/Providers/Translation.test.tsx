@@ -37,6 +37,9 @@ const baseSettings = {
     openai_api_key: "",
     openai_model: "deepseek-chat",
     openai_batch_size: 100,
+    libretranslate_url: "http://localhost:5000",
+    libretranslate_api_key: "",
+    libretranslate_batch_size: 50,
     use_postprocessing: false,
     postprocessing_mode: "global",
     postprocessing_cmd: "",
@@ -405,6 +408,53 @@ describe("SettingsProvidersTranslationView", () => {
     expect(screen.getByText(/https:\/\/api\.deepseek\.com\/v1/)).toBeVisible();
     expect(
       screen.getByRole("textbox", { name: "Lingarr endpoint" }),
+    ).toBeVisible();
+  });
+
+  it("reveals LibreTranslate URL, optional API key, and batch size when added as fallback", async () => {
+    renderPage({
+      translator: {
+        ...baseSettings.translator,
+        translator_type: "google_translate",
+        fallback_translators: [],
+        libretranslate_url: "http://libretranslate:5000",
+      },
+    });
+
+    expect(
+      screen.queryByRole("textbox", { name: "LibreTranslate URL" }),
+    ).not.toBeInTheDocument();
+
+    const fallbackInput = screen.getByLabelText("Fallback Translator", {
+      selector: "input",
+    });
+    const addBtn = screen.getByRole("button", { name: /Add Fallback/i });
+
+    await userEvent.click(fallbackInput);
+    const fallbackDropdown = screen.getByRole("listbox", {
+      hidden: true,
+      name: "Fallback Translator",
+    });
+    fireEvent.click(
+      within(fallbackDropdown).getByRole("option", {
+        hidden: true,
+        name: "LibreTranslate",
+      }),
+    );
+    await userEvent.click(addBtn);
+
+    expect(
+      screen.getByRole("textbox", { name: "LibreTranslate URL" }),
+    ).toBeVisible();
+    expect(
+      screen.getByLabelText("LibreTranslate API Key (optional)", {
+        selector: "input",
+      }),
+    ).toBeVisible();
+    expect(
+      screen.getByLabelText("LibreTranslate Batch Size", {
+        selector: "input",
+      }),
     ).toBeVisible();
   });
 });

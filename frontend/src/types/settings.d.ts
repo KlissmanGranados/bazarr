@@ -195,6 +195,9 @@ declare namespace Settings {
     openai_api_key: string;
     openai_model: string;
     openai_batch_size: number;
+    libretranslate_url: string;
+    libretranslate_api_key: string;
+    libretranslate_batch_size: number;
     translator_info: boolean;
     translator_type: string;
     fallback_translators: string[];

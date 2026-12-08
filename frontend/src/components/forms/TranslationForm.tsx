@@ -150,6 +150,8 @@ const formatProviderLabel = (
       return "Lingarr";
     case "openai_compatible":
       return `OpenAI Compatible${openaiModel ? ` (${openaiModel})` : ""}`;
+    case "libretranslate":
+      return "LibreTranslate";
     case "google_translate":
     default:
       return "Google Translate";
@@ -242,6 +244,11 @@ const TranslationForm: FunctionComponent<Props> = ({
           model: openaiModel ? ` (${openaiModel})` : "",
         };
       }
+      case "libretranslate":
+        return {
+          ...defaultConfig,
+          service: "LibreTranslate",
+        };
       default:
         return defaultConfig;
     }

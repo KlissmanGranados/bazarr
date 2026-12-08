@@ -173,6 +173,36 @@ const SettingsProvidersTranslationView: FunctionComponent = () => {
             Number of subtitle lines sent per completion request (default 100).
           </Message>
         </ProviderConfigSection>
+        <ProviderConfigSection provider="libretranslate">
+          <Text
+            label="LibreTranslate URL"
+            placeholder="http://libretranslate:5000"
+            settingKey="settings-translator-libretranslate_url"
+          />
+          <Message>
+            Base URL of your LibreTranslate instance (e.g.
+            http://libretranslate:5000 or http://localhost:5000). Calls
+            /languages and /translate directly with native batching.
+          </Message>
+          <Password
+            label="LibreTranslate API Key (optional)"
+            settingKey="settings-translator-libretranslate_api_key"
+          />
+          <Message>
+            Optional API key for LibreTranslate instances with authentication
+            enabled. Leave empty for self-hosted instances without auth (never
+            logged).
+          </Message>
+          <Number
+            label="LibreTranslate Batch Size"
+            settingKey="settings-translator-libretranslate_batch_size"
+            min={1}
+          />
+          <Message>
+            Number of subtitle lines sent per native /translate batch request
+            (default 50).
+          </Message>
+        </ProviderConfigSection>
         <Check
           label="Add translation info at the beginning"
           settingKey="settings-translator-translator_info"
