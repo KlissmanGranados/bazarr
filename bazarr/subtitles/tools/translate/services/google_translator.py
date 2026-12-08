@@ -2,6 +2,8 @@
 
 import logging
 import re
+import threading
+import time
 import pysubs2
 
 from random import randint
@@ -13,12 +15,75 @@ from ..core.translator_utils import add_translator_info, create_process_result, 
 from sonarr.history import history_log
 from radarr.history import history_log_movie
 from deep_translator import GoogleTranslator
-from concurrent.futures import ThreadPoolExecutor
 from app.jobs_queue import jobs_queue
 from deep_translator.exceptions import TooManyRequests, RequestError, TranslationNotFound
-from languages.get_languages import language_from_alpha2, language_from_alpha3
+from languages.get_languages import language_from_alpha3
 
 logger = logging.getLogger(__name__)
+
+GOOGLE_MAX_BATCH_LINES = 25
+GOOGLE_MAX_BATCH_CHARS = 1800
+GOOGLE_MAX_REQUESTS_PER_SECOND = 3.0
+GOOGLE_RATE_LIMIT_PENALTY_SECONDS = 2.0
+
+
+class _GoogleRateLimiter:
+    """Thread-safe minimum-interval limiter to stay below Google Translate's 5 req/s cap."""
+
+    def __init__(self, max_per_second=GOOGLE_MAX_REQUESTS_PER_SECOND, clock=time.monotonic, sleeper=time.sleep):
+        self._min_interval = (1.0 / max_per_second) if max_per_second > 0 else 0.0
+        self._clock = clock
+        self._sleeper = sleeper
+        self._lock = threading.Lock()
+        self._next_allowed_at = 0.0
+
+    def acquire(self):
+        while True:
+            with self._lock:
+                now = self._clock()
+                wait_for = self._next_allowed_at - now
+                if wait_for <= 0:
+                    self._next_allowed_at = now + self._min_interval
+                    return
+            self._sleeper(wait_for)
+
+    def penalize(self, seconds=GOOGLE_RATE_LIMIT_PENALTY_SECONDS):
+        with self._lock:
+            target = self._clock() + max(0.0, seconds)
+            if target > self._next_allowed_at:
+                self._next_allowed_at = target
+
+    def reset(self):
+        with self._lock:
+            self._next_allowed_at = 0.0
+
+
+_GOOGLE_RATE_LIMITER = _GoogleRateLimiter()
+
+
+def _build_batches(items, max_lines=GOOGLE_MAX_BATCH_LINES, max_chars=GOOGLE_MAX_BATCH_CHARS):
+    """Pack (cue_idx, sub_idx, text) items into newline-delimited batches bounded by lines and chars."""
+    batches = []
+    current = []
+    current_chars = 0
+
+    for item in items:
+        text_len = len(item[2])
+        separator_len = 1 if current else 0
+        exceeds_lines = len(current) >= max_lines
+        exceeds_chars = current and (current_chars + separator_len + text_len > max_chars)
+        if exceeds_lines or exceeds_chars:
+            batches.append(current)
+            current = [item]
+            current_chars = text_len
+        else:
+            current.append(item)
+            current_chars += separator_len + text_len
+
+    if current:
+        batches.append(current)
+
+    return batches
 
 
 class GoogleTranslatorService:
@@ -39,11 +104,49 @@ class GoogleTranslatorService:
         self.sonarr_series_id = sonarr_series_id
         self.sonarr_episode_id = sonarr_episode_id
         self.radarr_id = radarr_id
+        self._rate_limiter = _GOOGLE_RATE_LIMITER
         self.language_code_convert_dict = {
             'he': 'iw',
             'zh': 'zh-CN',
             'zt': 'zh-TW',
         }
+
+    def _translate_batch_items(self, batch, job_id):
+        """Translate a batch of (cue_idx, sub_idx, text) entries, bisecting on line-count mismatch."""
+        if not batch:
+            return []
+
+        if len(batch) == 1:
+            cue_idx, sub_idx, single_text = batch[0]
+            try:
+                translated = self._translate_text(single_text, job_id)
+            except TranslationNotFound:
+                logger.debug(f'Unable to translate line {single_text}')
+                translated = single_text
+            if self._looks_like_error_response(translated):
+                raise RequestError(f'Google Translate returned an invalid response: {translated!r}')
+            return [(cue_idx, sub_idx, translated)]
+
+        joined = '\n'.join(item[2] for item in batch)
+        try:
+            translated_block = self._translate_text(joined, job_id)
+        except TranslationNotFound:
+            mid = len(batch) // 2
+            return self._translate_batch_items(batch[:mid], job_id) + self._translate_batch_items(batch[mid:], job_id)
+
+        parts = translated_block.splitlines()
+        if len(parts) != len(batch):
+            logger.debug(
+                f'Google batch line-count mismatch (expected {len(batch)}, got {len(parts)}); bisecting'
+            )
+            mid = len(batch) // 2
+            return self._translate_batch_items(batch[:mid], job_id) + self._translate_batch_items(batch[mid:], job_id)
+
+        for part in parts:
+            if self._looks_like_error_response(part):
+                raise RequestError(f'Google Translate returned an invalid response: {part!r}')
+
+        return [(batch[i][0], batch[i][1], parts[i]) for i in range(len(batch))]
 
     def translate(self, job_id):
         try:
@@ -55,50 +158,49 @@ class GoogleTranslatorService:
             jobs_queue.update_job_progress(job_id=job_id, progress_max=lines_list_len,
                                            progress_message=self.source_srt_file)
 
-            translated_lines = []
             logger.debug(f'starting translation for {self.source_srt_file}')
 
-            def translate_line(line_id, subtitle_line):
+            cue_slots = []
+            translatable_items = []
+            translatable_cue_indices = set()
+            for cue_idx, cue_text in enumerate(lines_list):
+                sub_lines = cue_text.split('\n')
+                cue_slots.append(list(sub_lines))
+                for sub_idx, sub_line in enumerate(sub_lines):
+                    if sub_line.strip():
+                        translatable_items.append((cue_idx, sub_idx, sub_line))
+                        translatable_cue_indices.add(cue_idx)
+
+            batches = _build_batches(translatable_items)
+            logger.debug(
+                f'BAZARR is sending {lines_list_len} blocks ({len(translatable_items)} non-blank lines) '
+                f'to Google Translate in {len(batches)} batch(es)'
+            )
+
+            completed_cues = set()
+            for batch in batches:
                 try:
-                    translated_text = self._translate_text(subtitle_line, job_id)
-                    translated_lines.append({'id': line_id, 'line': translated_text})
-                except TranslationNotFound:
-                    logger.debug(f'Unable to translate line {subtitle_line}')
-                    translated_lines.append({'id': line_id, 'line': subtitle_line})
-                finally:
-                    jobs_queue.update_job_progress(job_id=job_id, progress_value=len(translated_lines))
+                    results = self._translate_batch_items(batch, job_id)
+                except Exception as first_error:
+                    failed_count = max(1, len(translatable_cue_indices) - len(completed_cues))
+                    message = (f'Google translation failed for {failed_count}/{lines_list_len} line(s) '
+                               f'({first_error.__class__.__name__}: {first_error}). '
+                               f'Subtitle was not saved to avoid leaving partially-translated content.')
+                    logger.error(message)
+                    jobs_queue.update_job_progress(job_id=job_id, progress_message=message)
+                    raise RequestError(message) from first_error
 
-            logger.debug(f'BAZARR is sending {lines_list_len} blocks to Google Translate')
-            pool = ThreadPoolExecutor(max_workers=10)
-            futures = []
-            for i, line in enumerate(lines_list):
-                future = pool.submit(translate_line, i, line)
-                futures.append(future)
-            pool.shutdown(wait=True)
+                for cue_idx, sub_idx, translated_line in results:
+                    cue_slots[cue_idx][sub_idx] = translated_line
+                    completed_cues.add(cue_idx)
 
-            # Surface per-line failures instead of silently swallowing them. Previously, a line
-            # that exhausted its retries (429/5xx/network error) was dropped, leaving its original
-            # text in place and the subtitle was saved as if translation had succeeded. We now
-            # collect those failures and abort so no partially-translated file is written.
-            line_errors = []
-            for future in futures:
-                try:
-                    future.result()
-                except Exception as e:
-                    logger.error(f"Error in translation task: {e}")
-                    line_errors.append(e)
+                completed_count = sum(
+                    1 for idx in range(lines_list_len) if idx in completed_cues or idx not in translatable_cue_indices
+                )
+                jobs_queue.update_job_progress(job_id=job_id, progress_value=completed_count)
 
-            if line_errors:
-                first_error = line_errors[0]
-                message = (f'Google translation failed for {len(line_errors)}/{lines_list_len} line(s) '
-                           f'({first_error.__class__.__name__}: {first_error}). '
-                           f'Subtitle was not saved to avoid leaving partially-translated content.')
-                logger.error(message)
-                jobs_queue.update_job_progress(job_id=job_id, progress_message=message)
-                raise RequestError(message)
-
-            for i, line in enumerate(translated_lines):
-                lines_list[line['id']] = line['line']
+            for i in range(lines_list_len):
+                lines_list[i] = '\n'.join(cue_slots[i])
 
             logger.debug(f'BAZARR saving translated subtitles to {self.dest_srt_file}')
             for i, line in enumerate(subs):
@@ -142,9 +244,10 @@ class GoogleTranslatorService:
                                            progress_message=f'Google translation failed: {str(e)}')
             raise
 
-    @retry(exceptions=(TooManyRequests, RequestError), tries=6, delay=1, backoff=2, jitter=(0, 1))
+    @retry(exceptions=(TooManyRequests, RequestError), tries=4, delay=1, backoff=2, jitter=(0, 0.5))
     def _translate_text(self, text, job_id):
         try:
+            self._rate_limiter.acquire()
             translated_text = GoogleTranslator(
                 source='auto',
                 target=self.language_code_convert_dict.get(self.lang_obj.alpha2, self.lang_obj.alpha2),
@@ -160,10 +263,16 @@ class GoogleTranslatorService:
                 raise RequestError(f'Google Translate returned an invalid response: {translated_text!r}')
 
             return translated_text
-        except (TooManyRequests, RequestError) as e:
-            logger.error(f'Google Translate API error after retries: {str(e)}')
+        except TooManyRequests as e:
+            self._rate_limiter.penalize()
+            logger.warning(f'Google Translate rate limit hit: {str(e)}')
             jobs_queue.update_job_progress(job_id=job_id,
-                                           progress_message=f'Google Translate API error: {str(e)}')
+                                           progress_message=f'Google Translate rate limit hit: {str(e)}')
+            raise
+        except RequestError as e:
+            logger.warning(f'Google Translate request error: {str(e)}')
+            jobs_queue.update_job_progress(job_id=job_id,
+                                           progress_message=f'Google Translate request error: {str(e)}')
             raise
         except Exception as e:
             logger.error(f'Unexpected error in Google translation: {str(e)}')
