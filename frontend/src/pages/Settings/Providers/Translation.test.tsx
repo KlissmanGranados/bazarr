@@ -33,6 +33,10 @@ const baseSettings = {
     translator_type: "gemini",
     fallback_translators: [],
     gemini_keys: ["key1"],
+    openai_base_url: "",
+    openai_api_key: "",
+    openai_model: "deepseek-chat",
+    openai_batch_size: 100,
     use_postprocessing: false,
     postprocessing_mode: "global",
     postprocessing_cmd: "",
@@ -343,5 +347,64 @@ describe("SettingsProvidersTranslationView", () => {
     expect(
       screen.queryByRole("button", { name: "Remove pair auto:es" }),
     ).not.toBeInTheDocument();
+  });
+
+  it("reveals OpenAI-compatible configuration fields when added as fallback alongside primary Lingarr", async () => {
+    renderPage({
+      translator: {
+        ...baseSettings.translator,
+        translator_type: "lingarr",
+        fallback_translators: [],
+        lingarr_url: "http://lingarr:9876",
+        openai_model: "deepseek-v4.1-flash-free",
+      },
+    });
+
+    expect(
+      screen.getByRole("textbox", { name: "Lingarr endpoint" }),
+    ).toBeVisible();
+    expect(
+      screen.queryByRole("textbox", { name: "OpenAI-compatible Base URL" }),
+    ).not.toBeInTheDocument();
+
+    const fallbackInput = screen.getByLabelText("Fallback Translator", {
+      selector: "input",
+    });
+    const addBtn = screen.getByRole("button", { name: /Add Fallback/i });
+
+    await userEvent.click(fallbackInput);
+    const fallbackDropdown = screen.getByRole("listbox", {
+      hidden: true,
+      name: "Fallback Translator",
+    });
+    fireEvent.click(
+      within(fallbackDropdown).getByRole("option", {
+        hidden: true,
+        name: "OpenAI Compatible",
+      }),
+    );
+    await userEvent.click(addBtn);
+
+    expect(
+      screen.getByRole("textbox", { name: "OpenAI-compatible Base URL" }),
+    ).toBeVisible();
+    expect(
+      screen.getByLabelText("OpenAI-compatible API Key", { selector: "input" }),
+    ).toBeVisible();
+    expect(
+      screen.getByRole("textbox", { name: "OpenAI-compatible Model" }),
+    ).toBeVisible();
+    expect(
+      screen.getByLabelText("OpenAI-compatible Batch Size", {
+        selector: "input",
+      }),
+    ).toBeVisible();
+    expect(
+      screen.getByText(/https:\/\/opencode\.ai\/inference\/openai\/v1/),
+    ).toBeVisible();
+    expect(screen.getByText(/https:\/\/api\.deepseek\.com\/v1/)).toBeVisible();
+    expect(
+      screen.getByRole("textbox", { name: "Lingarr endpoint" }),
+    ).toBeVisible();
   });
 });

@@ -13,6 +13,10 @@ export const translatorOption: SelectorOption<string>[] = [
     label: "Lingarr",
     value: "lingarr",
   },
+  {
+    label: "OpenAI Compatible",
+    value: "openai_compatible",
+  },
 ];
 
 export const antiCaptchaOption: SelectorOption<string>[] = [
@@ -35,7 +39,17 @@ export const normalizeTranslatorKey = (value?: string | null): string => {
   if (!trimmed) {
     return "";
   }
-  return trimmed === "google" ? "google_translate" : trimmed;
+  if (trimmed === "google") {
+    return "google_translate";
+  }
+  if (
+    trimmed === "openai" ||
+    trimmed === "deepseek" ||
+    trimmed === "opencode"
+  ) {
+    return "openai_compatible";
+  }
+  return trimmed;
 };
 
 export const postTranslationModeOptions: SelectorOption<string>[] = [

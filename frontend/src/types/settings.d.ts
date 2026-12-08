@@ -191,6 +191,10 @@ declare namespace Settings {
     gemini_batch_size: number;
     lingarr_url: string;
     lingarr_token: string;
+    openai_base_url: string;
+    openai_api_key: string;
+    openai_model: string;
+    openai_batch_size: number;
     translator_info: boolean;
     translator_type: string;
     fallback_translators: string[];

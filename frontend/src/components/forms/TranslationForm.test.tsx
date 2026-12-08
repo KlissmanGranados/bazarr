@@ -49,6 +49,7 @@ const renderForm = (
   translatorType: string,
   geminiModel?: string,
   fallbackTranslators?: string[],
+  openaiModel?: string,
 ) => {
   mockUseSystemSettings.mockReturnValue({
     data: {
@@ -57,6 +58,7 @@ const renderForm = (
         translator_type: translatorType,
         gemini_model: geminiModel,
         fallback_translators: fallbackTranslators,
+        openai_model: openaiModel,
       },
     },
   } as unknown as ReturnType<typeof useSystemSettings>);
@@ -107,6 +109,35 @@ describe("TranslationForm", () => {
     expect(
       screen.getByText(
         /Fallback order: Lingarr -> Gemini \(gemini-2\.0-flash\)/,
+      ),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByText(/Enabled languages not listed here are unsupported/),
+    ).not.toBeInTheDocument();
+  });
+
+  it("renders OpenAI Compatible model as primary and inside fallback order while lifting Google language restriction", () => {
+    renderForm("openai_compatible", undefined, [], "deepseek-v4.1-flash-free");
+
+    expect(
+      screen.getByText(
+        /OpenAI Compatible \(deepseek-v4\.1-flash-free\) will be used\./,
+      ),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByText(/Enabled languages not listed here are unsupported/),
+    ).not.toBeInTheDocument();
+
+    renderForm(
+      "google_translate",
+      undefined,
+      ["openai_compatible"],
+      "deepseek-v4.1-flash-free",
+    );
+
+    expect(
+      screen.getByText(
+        /Fallback order: OpenAI Compatible \(deepseek-v4\.1-flash-free\)/,
       ),
     ).toBeInTheDocument();
     expect(

@@ -141,12 +141,15 @@ interface TranslationConfig {
 const formatProviderLabel = (
   provider: string,
   geminiModel?: string,
+  openaiModel?: string,
 ): string => {
   switch (provider) {
     case "gemini":
       return `Gemini${geminiModel ? ` (${geminiModel})` : ""}`;
     case "lingarr":
       return "Lingarr";
+    case "openai_compatible":
+      return `OpenAI Compatible${openaiModel ? ` (${openaiModel})` : ""}`;
     case "google_translate":
     default:
       return "Google Translate";
@@ -211,7 +214,9 @@ const TranslationForm: FunctionComponent<Props> = ({
   const getTranslationConfig = (
     settings: ReturnType<typeof useSystemSettings>,
   ): TranslationConfig => {
-    const translatorType = settings?.data?.translator?.translator_type;
+    const translatorType = normalizeTranslatorKey(
+      settings?.data?.translator?.translator_type,
+    );
     const defaultConfig: TranslationConfig = {
       service: "Google Translate",
       model: "",
@@ -229,6 +234,14 @@ const TranslationForm: FunctionComponent<Props> = ({
           ...defaultConfig,
           service: "Lingarr",
         };
+      case "openai_compatible": {
+        const openaiModel = settings?.data?.translator?.openai_model;
+        return {
+          ...defaultConfig,
+          service: "OpenAI Compatible",
+          model: openaiModel ? ` (${openaiModel})` : "",
+        };
+      }
       default:
         return defaultConfig;
     }
@@ -291,6 +304,7 @@ const TranslationForm: FunctionComponent<Props> = ({
                   formatProviderLabel(
                     provider,
                     settings?.data?.translator?.gemini_model,
+                    settings?.data?.translator?.openai_model,
                   ),
                 )
                 .join(" -> ")}

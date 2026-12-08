@@ -7,6 +7,7 @@ import {
   Layout,
   Message,
   Number,
+  Password,
   Section,
   Selector,
   Slider,
@@ -132,6 +133,44 @@ const SettingsProvidersTranslationView: FunctionComponent = () => {
           <Message>
             Optional API key for authentication. Leave empty if your Lingarr
             instance doesn&apos;t require authentication.
+          </Message>
+        </ProviderConfigSection>
+        <ProviderConfigSection provider="openai_compatible">
+          <Text
+            label="OpenAI-compatible Base URL"
+            placeholder="https://opencode.ai/inference/openai/v1"
+            settingKey="settings-translator-openai_base_url"
+          />
+          <Message>
+            Endpoint URL compatible with OpenAI Chat Completions, e.g. OpenCode
+            Zen (https://opencode.ai/inference/openai/v1 or
+            https://opencode.ai/zen/v1), DeepSeek (https://api.deepseek.com/v1),
+            OpenRouter, or Ollama. /chat/completions is appended automatically
+            if omitted.
+          </Message>
+          <Password
+            label="OpenAI-compatible API Key"
+            settingKey="settings-translator-openai_api_key"
+          />
+          <Message>
+            API key sent as Authorization Bearer token (never logged).
+          </Message>
+          <Text
+            label="OpenAI-compatible Model"
+            placeholder="deepseek-v4.1-flash-free"
+            settingKey="settings-translator-openai_model"
+          />
+          <Message>
+            Editable model identifier, e.g. deepseek-v4.1-flash-free (OpenCode
+            Zen) or deepseek-chat (DeepSeek).
+          </Message>
+          <Number
+            label="OpenAI-compatible Batch Size"
+            settingKey="settings-translator-openai_batch_size"
+            min={1}
+          />
+          <Message>
+            Number of subtitle lines sent per completion request (default 100).
           </Message>
         </ProviderConfigSection>
         <Check
