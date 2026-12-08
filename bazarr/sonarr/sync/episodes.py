@@ -21,6 +21,7 @@ from sonarr.info import get_sonarr_info
 from app.jobs_queue import jobs_queue
 from app.notifier import send_notifications
 from subtitles.adaptive_searching import is_search_active
+from subtitles.tools.translate.auto_translate import trigger_auto_translate_on_import
 
 from .parser import episodeParser
 from .utils import get_episodes_from_sonarr_api, get_episodesFiles_from_sonarr_api
@@ -167,6 +168,7 @@ def sync_episodes(series_id, defer_search=False, is_signalr=False):
                 episodes_to_update.append(added_episode)
             else:
                 store_subtitles(added_episode['sonarrEpisodeId'])
+                trigger_auto_translate_on_import('episode', added_episode['sonarrEpisodeId'], is_signalr=is_signalr)
                 event_stream(type='episode', payload=added_episode['sonarrEpisodeId'])
 
     # Update existing episodes in DB
@@ -195,6 +197,7 @@ def sync_episodes(series_id, defer_search=False, is_signalr=False):
                     logging.debug(f'BAZARR updating subtitles for episode '
                                   f'{path_mappings.path_replace(updated_episode["path"])}')
                     store_subtitles(previous_episode_id)
+                    trigger_auto_translate_on_import('episode', previous_episode_id, is_signalr=is_signalr)
                 else:
                     logging.debug(f'BAZARR skipping subtitle update for episode '
                                   f'{path_mappings.path_replace(updated_episode["path"])} as path and episode_file_id '
@@ -304,6 +307,7 @@ def sync_one_episode(episode_id, defer_search=False, is_signalr=False):
                 # Store subtitles for updated episode where path or episode_file_id changed
                 logging.debug(f'BAZARR updating subtitles for episode {path_mappings.path_replace(episode["path"])}')
                 store_subtitles(episode_id)
+                trigger_auto_translate_on_import('episode', episode_id, is_signalr=is_signalr)
             else:
                 logging.debug(f'BAZARR skipping subtitle update for episode '
                               f'{path_mappings.path_replace(episode["path"])} as path and episode_file_id unchanged')
