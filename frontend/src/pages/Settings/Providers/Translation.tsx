@@ -1,4 +1,5 @@
 import { FunctionComponent } from "react";
+import { Code, Table } from "@mantine/core";
 import {
   Check,
   Chips,
@@ -11,7 +12,36 @@ import {
   Slider,
   Text,
 } from "@/pages/Settings/components";
-import { translatorOption } from "./options";
+import { commandOptions } from "@/pages/Settings/SubtitleProcessing/options";
+import { useSettingValue } from "@/pages/Settings/utilities/hooks";
+import AutoTranslatePairs from "./AutoTranslatePairs";
+import { postTranslationModeOptions, translatorOption } from "./options";
+
+const postTranslationCommandOptionElements = commandOptions.map((op, idx) => (
+  <tr key={idx}>
+    <td>
+      <Code>{op.option}</Code>
+    </td>
+    <td>{op.description}</td>
+  </tr>
+));
+
+const GlobalPostProcessingNote: FunctionComponent = () => {
+  const globalPostProcessingCmd = useSettingValue<string>(
+    "settings-general-postprocessing_cmd",
+  );
+
+  return (
+    <Message>
+      Reuses the global command configured under Settings → Subtitles → Custom
+      Post-Processing
+      {globalPostProcessingCmd
+        ? ` (${globalPostProcessingCmd})`
+        : " (currently empty)"}
+      .
+    </Message>
+  );
+};
 
 const SettingsProvidersTranslationView: FunctionComponent = () => {
   return (
@@ -78,13 +108,86 @@ const SettingsProvidersTranslationView: FunctionComponent = () => {
           />
           <Message>
             Optional API key for authentication. Leave empty if your Lingarr
-            instance doesn't require authentication.
+            instance doesn&apos;t require authentication.
           </Message>
         </CollapseBox>
         <Check
           label="Add translation info at the beginning"
           settingKey="settings-translator-translator_info"
         ></Check>
+      </Section>
+
+      <Section header="Automatic Translation">
+        <Check
+          label="Enable On-Demand Auto-Translation (Manual / API)"
+          settingKey="settings-translator-auto_translate_manual_enabled"
+        ></Check>
+        <Message>
+          Allow running configured language-pair translation manually from the
+          UI or via the REST API. Checks external subtitles (.srt/.ass) first,
+          then extracts compatible embedded tracks (srt/subrip, ass/ssa) via
+          ffmpeg.
+        </Message>
+        <Check
+          label="Auto-Translate on Media Import"
+          settingKey="settings-translator-auto_translate_on_import"
+        ></Check>
+        <Message>
+          Automatically trigger translation when Bazarr indexes a newly imported
+          episode or movie, if a matching external or embedded source exists and
+          the target subtitle is missing.
+        </Message>
+        <Check
+          label="Preserve Original Format"
+          settingKey="settings-translator-auto_translate_original_format"
+        ></Check>
+        <Message>
+          Keep the source subtitle format (e.g., .ass, .ssa) instead of always
+          writing .srt when supported by the active translator.
+        </Message>
+        <AutoTranslatePairs />
+      </Section>
+
+      <Section header="Post-Translation Processing">
+        <Check
+          label="Run Post-Translation Command"
+          settingKey="settings-translator-use_postprocessing"
+        ></Check>
+        <Message>
+          Execute a post-processing command after completing any subtitle
+          translation.
+        </Message>
+        <CollapseBox indent settingKey="settings-translator-use_postprocessing">
+          <Selector
+            label="Command Source"
+            options={postTranslationModeOptions}
+            defaultValue="global"
+            settingKey="settings-translator-postprocessing_mode"
+          ></Selector>
+          <CollapseBox
+            settingKey="settings-translator-postprocessing_mode"
+            on={(val) => !val || val === "global"}
+          >
+            <GlobalPostProcessingNote />
+          </CollapseBox>
+          <CollapseBox
+            settingKey="settings-translator-postprocessing_mode"
+            on={(val) => val === "custom"}
+          >
+            <Text
+              label="Post-Translation Command"
+              settingKey="settings-translator-postprocessing_cmd"
+            ></Text>
+            <Message>
+              Command to run after translation completes. Supports the same
+              placeholders and BAZARR_* environment variables as standard Custom
+              Post-Processing.
+            </Message>
+            <Table highlightOnHover fs="sm">
+              <tbody>{postTranslationCommandOptionElements}</tbody>
+            </Table>
+          </CollapseBox>
+        </CollapseBox>
       </Section>
     </Layout>
   );

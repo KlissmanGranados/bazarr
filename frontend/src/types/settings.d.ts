@@ -193,6 +193,13 @@ declare namespace Settings {
     lingarr_token: string;
     translator_info: boolean;
     translator_type: string;
+    use_postprocessing: boolean;
+    postprocessing_mode: "global" | "custom";
+    postprocessing_cmd: string;
+    auto_translate_pairs: string[];
+    auto_translate_manual_enabled: boolean;
+    auto_translate_on_import: boolean;
+    auto_translate_original_format: boolean;
   }
 
   interface Plex {

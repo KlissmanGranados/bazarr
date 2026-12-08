@@ -29,3 +29,14 @@ export const antiCaptchaOption: SelectorOption<string>[] = [
     value: "captchaai",
   },
 ];
+
+export const postTranslationModeOptions: SelectorOption<string>[] = [
+  {
+    label: "Reuse Global Custom Post-Processing Command",
+    value: "global",
+  },
+  {
+    label: "Use Custom Post-Translation Command",
+    value: "custom",
+  },
+];
