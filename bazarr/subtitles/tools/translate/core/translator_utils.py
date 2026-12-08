@@ -136,6 +136,10 @@ def format_provider_display_name(provider):
         'google': 'Google Translate',
         'lingarr': 'Lingarr',
         'gemini': 'Gemini',
+        'openai_compatible': 'OpenAI Compatible',
+        'openai': 'OpenAI Compatible',
+        'deepseek': 'OpenAI Compatible',
+        'opencode': 'OpenAI Compatible',
     }
     if normalized in mapping:
         return mapping[normalized]
