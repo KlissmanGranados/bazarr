@@ -33,6 +33,7 @@ RUN \
     p7zip \
     py3-pip \
     python3 \
+    su-exec \
     tzdata && \
   mkdir -p /app/bazarr/bin /config
 
@@ -53,6 +54,9 @@ COPY custom_libs ./custom_libs
 COPY bazarr ./bazarr
 COPY migrations ./migrations
 COPY --from=frontend-builder /frontend/build ./frontend/build
+COPY docker-entrypoint.sh /usr/local/bin/docker-entrypoint.sh
+
+RUN chmod +x /usr/local/bin/docker-entrypoint.sh
 
 ENV \
   BAZARR_VERSION="custom" \
@@ -67,4 +71,5 @@ VOLUME ["/config"]
 HEALTHCHECK --interval=30s --timeout=10s --start-period=30s --retries=3 \
   CMD curl -fsS http://localhost:6767/api/system/ping || exit 1
 
+ENTRYPOINT ["/usr/local/bin/docker-entrypoint.sh"]
 CMD ["python3", "bazarr.py", "--no-update", "--config", "/config"]
