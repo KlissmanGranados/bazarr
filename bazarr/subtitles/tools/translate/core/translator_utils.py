@@ -140,6 +140,8 @@ def format_provider_display_name(provider):
         'openai': 'OpenAI Compatible',
         'deepseek': 'OpenAI Compatible',
         'opencode': 'OpenAI Compatible',
+        'libretranslate': 'LibreTranslate',
+        'libre_translate': 'LibreTranslate',
     }
     if normalized in mapping:
         return mapping[normalized]

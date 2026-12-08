@@ -1,12 +1,13 @@
 # coding=utf-8
 
 class TranslatorFactory:
-    SUPPORTED_TRANSLATORS = ('google_translate', 'gemini', 'lingarr', 'openai_compatible')
+    SUPPORTED_TRANSLATORS = ('google_translate', 'gemini', 'lingarr', 'openai_compatible', 'libretranslate')
     _LEGACY_ALIASES = {
         'google': 'google_translate',
         'openai': 'openai_compatible',
         'deepseek': 'openai_compatible',
         'opencode': 'openai_compatible',
+        'libre_translate': 'libretranslate',
     }
 
     @classmethod
@@ -36,6 +37,10 @@ class TranslatorFactory:
         elif normalized == 'openai_compatible':
             from .openai_compatible_translator import OpenAICompatibleTranslatorService
             return OpenAICompatibleTranslatorService(**kwargs)
+
+        elif normalized == 'libretranslate':
+            from .libretranslate_translator import LibreTranslateTranslatorService
+            return LibreTranslateTranslatorService(**kwargs)
 
         else:
             raise ValueError(
