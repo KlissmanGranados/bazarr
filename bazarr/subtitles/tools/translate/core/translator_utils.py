@@ -119,7 +119,7 @@ def convert_language_codes(to_lang, forced=False, hi=False):
     return lang_obj, orig_to_lang
 
 
-def create_process_result(message, video_path, orig_to_lang, forced, hi, dest_srt_file, media_type):
+def create_process_result(message, video_path, orig_to_lang, forced, hi, dest_srt_file, media_type, provider=None):
     """Create a ProcessSubtitlesResult object with common parameters."""
     if media_type == 'episode':
         prr = path_mappings.path_replace_reverse
@@ -132,7 +132,7 @@ def create_process_result(message, video_path, orig_to_lang, forced, hi, dest_sr
         message=message,
         reversed_path=prr(video_path),
         downloaded_language_code2=orig_to_lang,
-        downloaded_provider=None,
+        downloaded_provider=provider,
         score=score,
         forced=forced,
         subtitle_id=None,

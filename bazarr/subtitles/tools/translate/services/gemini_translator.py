@@ -120,7 +120,7 @@ class GeminiTranslatorService:
             message = (f"{language_from_alpha2(self.from_lang)} subtitles translated to "
                        f"{language_from_alpha3(self.to_lang)}.")
             result = create_process_result(message, self.video_path, self.orig_to_lang, self.forced, self.hi,
-                                           self.dest_srt_file, self.media_type)
+                                           self.dest_srt_file, self.media_type, provider='gemini')
 
             if self.media_type == 'episode':
                 history_log(action=6, sonarr_series_id=self.sonarr_series_id, sonarr_episode_id=self.sonarr_episode_id,
@@ -471,90 +471,99 @@ class GeminiTranslatorService:
 
     def _translate_with_gemini(self):
         if not self.api_keys:
+            msg = "Please provide at least one valid Gemini API key."
             jobs_queue.update_job_progress(
                 job_id=self.job_id,
-                progress_message="Please provide at least one valid Gemini API key.",
+                progress_message=msg,
             )
-            return
+            raise RuntimeError(msg)
 
         if not self.current_api_key:
+            msg = "All Gemini API keys are currently rate limited. Please wait before retrying."
             jobs_queue.update_job_progress(
                 job_id=self.job_id,
-                progress_message="All Gemini API keys are currently rate limited. Please wait before retrying.",
+                progress_message=msg,
             )
-            return
+            raise RuntimeError(msg)
 
         if not self.target_language:
-            jobs_queue.update_job_progress(job_id=self.job_id, progress_message="Please provide a target language.")
-            return
+            msg = "Please provide a target language."
+            jobs_queue.update_job_progress(job_id=self.job_id, progress_message=msg)
+            raise RuntimeError(msg)
 
         if not self.input_file:
-            jobs_queue.update_job_progress(job_id=self.job_id, progress_message="Please provide a subtitle file.")
-            return
+            msg = "Please provide a subtitle file."
+            jobs_queue.update_job_progress(job_id=self.job_id, progress_message=msg)
+            raise RuntimeError(msg)
 
+        total = 0
         try:
-            with open(self.input_file, "r", encoding="utf-8") as original_file:
-                original_text = original_file.read()
-                original_subtitle = list(srt.parse(original_text))
+            _, ext = os.path.splitext(self.input_file)
+            if ext.lower() != '.srt':
+                original_text = pysubs2.load(self.input_file, encoding='utf-8').to_string('srt')
+            else:
+                with open(self.input_file, "r", encoding="utf-8") as original_file:
+                    original_text = original_file.read()
+            original_subtitle = list(srt.parse(original_text))
 
-                try:
-                    translated_subtitle = original_subtitle.copy()
-                except FileNotFoundError:
-                    translated_subtitle = original_subtitle.copy()
+            try:
+                translated_subtitle = original_subtitle.copy()
+            except FileNotFoundError:
+                translated_subtitle = original_subtitle.copy()
 
-                # Use with statement for the output file too
-                with open(self.output_file, "w", encoding="utf-8") as translated_file:
-                    if len(original_subtitle) < self.batch_size:
-                        self.batch_size = len(original_subtitle)
+            # Use with statement for the output file too
+            with open(self.output_file, "w", encoding="utf-8") as translated_file:
+                if len(original_subtitle) < self.batch_size:
+                    self.batch_size = len(original_subtitle)
 
-                    delay = False
-                    delay_time = 30
+                delay = False
+                delay_time = 30
 
-                    i = self.start_line - 1
-                    total = len(original_subtitle)
-                    batch = [SubtitleObject(index=str(i), content=original_subtitle[i].content)]
-                    i += 1
+                i = self.start_line - 1
+                total = len(original_subtitle)
+                batch = [SubtitleObject(index=str(i), content=original_subtitle[i].content)]
+                i += 1
 
-                    # Save initial progress
-                    self._save_progress(i)
+                # Save initial progress
+                self._save_progress(i)
 
-                    jobs_queue.update_job_progress(job_id=self.job_id, progress_max=total,
-                                                   progress_message=self.source_srt_file)
+                jobs_queue.update_job_progress(job_id=self.job_id, progress_max=total,
+                                               progress_message=self.source_srt_file)
 
-                    while (i < total or len(batch) > 0) and not self.interrupt_flag:
-                        if i < total and len(batch) < self.batch_size:
-                            batch.append(SubtitleObject(index=str(i), content=original_subtitle[i].content))
-                            i += 1
-                            continue
+                while (i < total or len(batch) > 0) and not self.interrupt_flag:
+                    if i < total and len(batch) < self.batch_size:
+                        batch.append(SubtitleObject(index=str(i), content=original_subtitle[i].content))
+                        i += 1
+                        continue
 
-                        try:
-                            start_time = time.time()
-                            self._process_batch(batch, translated_subtitle, total)
-                            end_time = time.time()
+                    try:
+                        start_time = time.time()
+                        self._process_batch(batch, translated_subtitle, total)
+                        end_time = time.time()
 
-                            # Save progress after each batch
-                            self._save_progress(i + 1)
+                        # Save progress after each batch
+                        self._save_progress(i + 1)
 
-                            if delay and (end_time - start_time < delay_time) and i < total:
-                                time.sleep(delay_time - (end_time - start_time))
+                        if delay and (end_time - start_time < delay_time) and i < total:
+                            time.sleep(delay_time - (end_time - start_time))
 
-                        except Exception as e:
-                            self._clear_progress()
-                            # File will be automatically closed by the with statement
-                            raise e
-
-                    # Check if we exited the loop due to an interrupt
-                    jobs_queue.update_job_progress(job_id=self.job_id, progress_value=total,
-                                                   progress_message=self.source_srt_file)
-                    if self.interrupt_flag:
-                        # File will be automatically closed by the with statement
+                    except Exception as e:
                         self._clear_progress()
+                        # File will be automatically closed by the with statement
+                        raise e
 
-                    # Write the final result - this happens inside the with block
-                    translated_file.write(srt.compose(translated_subtitle))
-
-                    # Clear progress file on successful completion
+                # Check if we exited the loop due to an interrupt
+                jobs_queue.update_job_progress(job_id=self.job_id, progress_value=total,
+                                               progress_message=self.source_srt_file)
+                if self.interrupt_flag:
+                    # File will be automatically closed by the with statement
                     self._clear_progress()
+
+                # Write the final result - this happens inside the with block
+                translated_file.write(srt.compose(translated_subtitle))
+
+                # Clear progress file on successful completion
+                self._clear_progress()
 
         except Exception as e:
             logger.error(f'BAZARR encountered an error translating with Gemini: {str(e)}')
