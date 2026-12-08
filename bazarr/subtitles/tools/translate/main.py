@@ -7,6 +7,7 @@ import os
 from subliminal_patch.core import get_subtitle_path
 from subzero.language import Language
 
+from .core.post_translation import run_post_translation_hook
 from .core.translator_utils import validate_translation_params, convert_language_codes, get_translation_extension
 from .services.translator_factory import TranslatorFactory
 from languages.get_languages import alpha3_from_alpha2
@@ -57,7 +58,7 @@ def translate_subtitles_file(video_path, source_srt_file, from_lang, to_lang, fo
 
         logging.debug(f'BAZARR is translating in {lang_obj} this subtitles {source_srt_file}')
 
-        translator_type = settings.translator.translator_type or 'google'
+        translator_type = settings.translator.translator_type or 'google_translate'
 
         # Preserve the source subtitle format (.ass/.vtt) when requested instead of always
         # writing .srt. Gemini only supports SRT and is handled by get_translation_extension.
@@ -109,6 +110,20 @@ def translate_subtitles_file(video_path, source_srt_file, from_lang, to_lang, fo
         if result is False:
             raise RuntimeError(f'{translator.__class__.__name__} returned a failed translation result')
         logging.debug(f'BAZARR saved translated subtitles to {dest_srt_file}')
+        run_post_translation_hook(
+            video_path=video_path,
+            dest_srt_file=dest_srt_file,
+            from_lang=from_lang,
+            orig_to_lang=orig_to_lang,
+            forced=forced,
+            hi=hi,
+            translator_type=translator_type,
+            media_type=media_type,
+            sonarr_series_id=sonarr_series_id,
+            sonarr_episode_id=sonarr_episode_id,
+            radarr_id=radarr_id,
+            metadata=metadata,
+        )
         from api.subtitles.subtitles import postprocess_subtitles
         # Call postprocess_subtitles after translation
         postprocess_subtitles(dest_srt_file, media_type, metadata, sonarr_episode_id if media_type == 'episode' else radarr_id)

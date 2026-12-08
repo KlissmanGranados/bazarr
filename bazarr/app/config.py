@@ -209,6 +209,14 @@ validators = [
     Validator('translator.translator_type', must_exist=True, default='google_translate', is_type_of=str, cast=str),
     Validator('translator.lingarr_url', must_exist=True, default='http://lingarr:9876', is_type_of=str),
     Validator('translator.lingarr_token', must_exist=True, default='', is_type_of=str, cast=str),
+    Validator('translator.use_postprocessing', must_exist=True, default=False, is_type_of=bool),
+    Validator('translator.postprocessing_mode', must_exist=True, default='global', is_type_of=str,
+              is_in=['global', 'custom']),
+    Validator('translator.postprocessing_cmd', must_exist=True, default='', is_type_of=str, cast=str),
+    Validator('translator.auto_translate_pairs', must_exist=True, default=[], is_type_of=list),
+    Validator('translator.auto_translate_manual_enabled', must_exist=True, default=True, is_type_of=bool),
+    Validator('translator.auto_translate_on_import', must_exist=True, default=False, is_type_of=bool),
+    Validator('translator.auto_translate_original_format', must_exist=True, default=True, is_type_of=bool),
 
     # sonarr section
     Validator('sonarr.ip', must_exist=True, default='127.0.0.1', is_type_of=str),
@@ -588,6 +596,7 @@ array_keys = ['excluded_tags',
               'enabled_providers',
               'enabled_integrations',
               'gemini_keys',
+              'auto_translate_pairs',
               'path_mappings',
               'path_mappings_movie',
               'remove_profile_tags',
@@ -731,7 +740,7 @@ def save_settings(settings_items):
                 pass
 
         # Make sure empty language list are stored correctly
-        if settings_keys[-1] in array_keys and value[0] in empty_values:
+        if settings_keys[-1] in array_keys and (not value or value[0] in empty_values):
             value = []
 
         # Handle path mappings settings since they are array in array
