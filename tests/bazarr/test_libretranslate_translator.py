@@ -487,3 +487,106 @@ def test_fallback_chain_libretranslate_google_to_openai_with_live_jobs_queue(mon
     assert len(hook_calls) == 1
     assert hook_calls[0]['translator_type'] == 'openai_compatible'
     assert len(postprocess_calls) == 1
+
+
+def test_multiline_srt_normalizes_ass_newlines_without_sending_literal_backslash_n(monkeypatch, tmp_path):
+    video = tmp_path / 'Candy Candy - S01E113.mkv'
+    video.write_bytes(b'v')
+    source_srt = tmp_path / 'Candy Candy - S01E113.en.srt'
+    source_srt.write_text(
+        '1\n00:00:01,000 --> 00:00:03,000\n'
+        'Neil passed himself as Terry\nand lured Candy in a villa.\n\n'
+        '2\n00:00:04,000 --> 00:00:06,000\n'
+        'The real Terry came to Chicago and\nlooked secretly at a happy Candy.\n',
+        encoding='utf-8',
+    )
+    dest_srt = tmp_path / 'Candy Candy - S01E113.es.srt'
+
+    monkeypatch.setitem(settings.translator, 'libretranslate_url', 'http://libretranslate:5000')
+    monkeypatch.setitem(settings.translator, 'libretranslate_api_key', '')
+    monkeypatch.setitem(settings.translator, 'libretranslate_batch_size', 50)
+    monkeypatch.setitem(settings.translator, 'translator_info', False)
+    monkeypatch.setattr(libretranslate_translator, 'history_log', lambda **kw: None)
+    monkeypatch.setattr(libretranslate_translator.jobs_queue, 'update_job_progress', lambda **kw: None)
+    monkeypatch.setattr(
+        libretranslate_translator.requests,
+        'get',
+        lambda *a, **kw: _make_response(200, [{'code': 'en', 'targets': ['es']}]),
+    )
+
+    captured_q = []
+
+    def _fake_post(url, json=None, headers=None, timeout=None):
+        captured_q.extend(json['q'])
+        return _make_response(
+            200,
+            {
+                'translatedText': [
+                    'Neil se hizo pasar por Terry\ny atrajo a Candy a una villa.',
+                    'El verdadero Terry vino a Chicago y\nmiro en secreto a una feliz Candy.',
+                ]
+            },
+        )
+
+    monkeypatch.setattr(libretranslate_translator.requests, 'post', _fake_post)
+
+    svc = LibreTranslateTranslatorService(**_service_kwargs(source_srt, dest_srt, video))
+    svc.translate(job_id=70)
+
+    assert captured_q == [
+        'Neil passed himself as Terry\nand lured Candy in a villa.',
+        'The real Terry came to Chicago and\nlooked secretly at a happy Candy.',
+    ]
+    for sent in captured_q:
+        assert '\\N' not in sent
+        assert '\\n' not in sent
+
+    raw_saved = dest_srt.read_text(encoding='utf-8')
+    assert '\\N' not in raw_saved
+    assert "'N" not in raw_saved
+    reloaded = pysubs2.load(str(dest_srt), encoding='utf-8')
+    assert reloaded[0].plaintext == 'Neil se hizo pasar por Terry\ny atrajo a Candy a una villa.'
+    assert reloaded[1].plaintext == 'El verdadero Terry vino a Chicago y\nmiro en secreto a una feliz Candy.'
+
+
+def test_ass_inline_override_tags_and_newlines_are_preserved_without_sending_raw_tags(monkeypatch, tmp_path):
+    video = tmp_path / 'Anime.S01E01.mkv'
+    video.write_bytes(b'v')
+    source_ass = tmp_path / 'Anime.S01E01.en.ass'
+    subs_in = pysubs2.SSAFile()
+    subs_in.append(pysubs2.SSAEvent(start=1000, end=2000, text='{\\i1}Hello\\Nworld{\\i0}'))
+    subs_in.append(pysubs2.SSAEvent(start=2500, end=4000, text='{\\an8}Sign\\N{\\c&H00FF00&}Subtitle'))
+    subs_in.save(str(source_ass), encoding='utf-8')
+    dest_ass = tmp_path / 'Anime.S01E01.es.ass'
+
+    monkeypatch.setitem(settings.translator, 'libretranslate_url', 'http://libretranslate:5000')
+    monkeypatch.setitem(settings.translator, 'libretranslate_api_key', '')
+    monkeypatch.setitem(settings.translator, 'libretranslate_batch_size', 50)
+    monkeypatch.setitem(settings.translator, 'translator_info', False)
+    monkeypatch.setattr(libretranslate_translator, 'history_log', lambda **kw: None)
+    monkeypatch.setattr(libretranslate_translator.jobs_queue, 'update_job_progress', lambda **kw: None)
+    monkeypatch.setattr(
+        libretranslate_translator.requests,
+        'get',
+        lambda *a, **kw: _make_response(200, [{'code': 'en', 'targets': ['es']}]),
+    )
+
+    captured_q = []
+
+    def _fake_post(url, json=None, headers=None, timeout=None):
+        captured_q.extend(json['q'])
+        return _make_response(200, {'translatedText': ['Hola\nmundo', 'Cartel', 'Subtitulo']})
+
+    monkeypatch.setattr(libretranslate_translator.requests, 'post', _fake_post)
+
+    svc = LibreTranslateTranslatorService(**_service_kwargs(source_ass, dest_ass, video))
+    svc.translate(job_id=71)
+
+    assert captured_q == ['Hello\nworld', 'Sign', 'Subtitle']
+    for sent in captured_q:
+        assert '{\\' not in sent
+        assert '\\N' not in sent
+
+    saved = pysubs2.load(str(dest_ass), encoding='utf-8')
+    assert saved[0].text == '{\\i1}Hola\\Nmundo{\\i0}'
+    assert saved[1].text == '{\\an8}Cartel\\N{\\c&H00FF00&}Subtitulo'

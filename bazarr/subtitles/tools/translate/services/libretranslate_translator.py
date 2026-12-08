@@ -1,6 +1,7 @@
 # coding=utf-8
 
 import logging
+import re
 import time
 
 import pysubs2
@@ -37,6 +38,40 @@ _DEFAULT_CODE_MAP = {
     'zt': 'zh-TW',
     'zh': 'zh-CN',
 }
+
+_ASS_OVERRIDE_TAG_RE = re.compile(r'(\{\\[^}]*\})')
+_SEGMENT_BOUNDARY_RE = re.compile(
+    r'^(?P<lead>(?:\\[Nnh]|\s)*)(?P<body>.*?)(?P<trail>(?:\\[Nnh]|\s)*)$',
+    re.DOTALL,
+)
+_ASS_NEWLINE_RE = re.compile(r'\\[Nn]')
+
+
+def _plain_to_ass_text(text):
+    """Convert real line breaks back to pysubs2 ASS line-break sequences."""
+    normalized = str(text or '').replace('\r\n', '\n').replace('\r', '\n')
+    return normalized.replace('\n', '\\N')
+
+
+def _extract_event_segments(raw_text):
+    """Split subtitle text into preserved ASS tokens/boundaries and clean plain segments."""
+    tokens = _ASS_OVERRIDE_TAG_RE.split(raw_text or '')
+    slots = []
+    for token_idx, token in enumerate(tokens):
+        if not token or _ASS_OVERRIDE_TAG_RE.fullmatch(token):
+            continue
+        match = _SEGMENT_BOUNDARY_RE.match(token)
+        if not match:
+            continue
+        lead = match.group('lead')
+        body = match.group('body')
+        trail = match.group('trail')
+        if not body:
+            continue
+        plain_body = _ASS_NEWLINE_RE.sub('\n', body).replace('\\h', ' ')
+        if plain_body.strip():
+            slots.append((token_idx, lead, trail, plain_body))
+    return tokens, slots
 
 
 class _BatchMismatchError(ValueError):
@@ -402,11 +437,20 @@ class LibreTranslateTranslatorService:
         translate_url = f'{base_url}/translate'
 
         subs = pysubs2.load(self.source_srt_file, encoding='utf-8')
-        translatable_items = [
-            {'index': idx, 'text': event.text}
-            for idx, event in enumerate(subs)
-            if not event.is_comment and not event.is_drawing and (event.plaintext or '').strip()
-        ]
+        event_tokens_map = {}
+        slots_metadata = {}
+        translatable_items = []
+        for event_idx, event in enumerate(subs):
+            if event.is_comment or event.is_drawing or not (event.plaintext or '').strip():
+                continue
+            tokens, slots = _extract_event_segments(event.text)
+            if not slots:
+                continue
+            event_tokens_map[event_idx] = tokens
+            for token_idx, lead, trail, plain_body in slots:
+                slot_idx = len(translatable_items)
+                slots_metadata[slot_idx] = (event_idx, token_idx, lead, trail)
+                translatable_items.append({'index': slot_idx, 'text': plain_body})
         total = len(translatable_items)
 
         logger.info(
@@ -444,8 +488,12 @@ class LibreTranslateTranslatorService:
                     progress_message=self.source_srt_file,
                 )
 
-            for idx, translated_text in translated_map.items():
-                subs[idx].text = translated_text
+            for slot_idx, translated_text in translated_map.items():
+                event_idx, token_idx, lead, trail = slots_metadata[slot_idx]
+                event_tokens_map[event_idx][token_idx] = f'{lead}{_plain_to_ass_text(translated_text)}{trail}'
+
+            for event_idx, tokens in event_tokens_map.items():
+                subs[event_idx].text = ''.join(tokens)
 
             subs.save(self.dest_srt_file, encoding='utf-8')
             if settings.translator.get('translator_info', False):
