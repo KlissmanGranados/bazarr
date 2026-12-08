@@ -25,7 +25,12 @@ from utilities.path_mappings import path_mappings
 from subtitles.processing import ProcessSubtitlesResult
 from app.jobs_queue import jobs_queue
 from languages.get_languages import alpha3_from_alpha2, language_from_alpha2, language_from_alpha3
-from ..core.translator_utils import add_translator_info, get_description, create_process_result
+from ..core.translator_utils import (
+    add_translator_info,
+    create_process_result,
+    format_source_language_name,
+    get_description,
+)
 
 logger = logging.getLogger(__name__)
 DEFAULT_GEMINI_BATCH_SIZE = 300
@@ -117,7 +122,7 @@ class GeminiTranslatorService:
             raise
 
         else:
-            message = (f"{language_from_alpha2(self.from_lang)} subtitles translated to "
+            message = (f"{format_source_language_name(self.from_lang)} subtitles translated to "
                        f"{language_from_alpha3(self.to_lang)}.")
             result = create_process_result(message, self.video_path, self.orig_to_lang, self.forced, self.hi,
                                            self.dest_srt_file, self.media_type, provider='gemini')

@@ -9,7 +9,7 @@ from random import randint
 from subliminal_patch.providers.utils import FIRST_THOUSAND_OR_SO_USER_AGENTS as AGENT_LIST
 
 from retry.api import retry
-from ..core.translator_utils import add_translator_info, create_process_result
+from ..core.translator_utils import add_translator_info, create_process_result, format_source_language_name
 from sonarr.history import history_log
 from radarr.history import history_log_movie
 from deep_translator import GoogleTranslator
@@ -125,7 +125,7 @@ class GoogleTranslatorService:
                                                                 f'subtitles to {self.dest_srt_file}')
                 raise OSError
 
-            message = f"{language_from_alpha2(self.from_lang)} subtitles translated to {language_from_alpha3(self.to_lang)}."
+            message = f"{format_source_language_name(self.from_lang)} subtitles translated to {language_from_alpha3(self.to_lang)}."
             result = create_process_result(message, self.video_path, self.orig_to_lang, self.forced, self.hi,
                                            self.dest_srt_file, self.media_type, provider='google_translate')
 

@@ -491,3 +491,43 @@ def test_api_auto_translate_endpoint_validation_and_dispatch(monkeypatch, seed_m
         headers=headers,
     )
     assert res.status_code == 409
+
+
+def test_api_auto_translate_accepts_auto_source_override(monkeypatch, seed_media):
+    client = _build_api_client(monkeypatch)
+    headers = {"X-API-KEY": settings.auth.apikey}
+
+    from api.subtitles import auto_translate as api_auto
+
+    dispatched = []
+    monkeypatch.setattr(
+        api_auto,
+        "auto_translate_media",
+        lambda **kw: dispatched.append(kw) or [],
+    )
+    monkeypatch.setitem(settings.translator, "auto_translate_manual_enabled", True)
+
+    res_ok = client.post(
+        "/api/subtitles/auto-translate",
+        data={
+            "type": "movie",
+            "id": seed_media["movie_id"],
+            "source_language": "auto",
+            "target_language": "es",
+        },
+        headers=headers,
+    )
+    assert res_ok.status_code == 204
+    assert dispatched[-1]["pairs"] == ["auto:es"]
+
+    res_bad = client.post(
+        "/api/subtitles/auto-translate",
+        data={
+            "type": "movie",
+            "id": seed_media["movie_id"],
+            "source_language": "en",
+            "target_language": "auto",
+        },
+        headers=headers,
+    )
+    assert res_bad.status_code == 400

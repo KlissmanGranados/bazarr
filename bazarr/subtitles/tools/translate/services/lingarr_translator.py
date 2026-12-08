@@ -14,7 +14,12 @@ from languages.get_languages import language_from_alpha2, language_from_alpha3
 from radarr.history import history_log_movie
 from sonarr.history import history_log
 
-from ..core.translator_utils import add_translator_info, create_process_result, get_title
+from ..core.translator_utils import (
+    add_translator_info,
+    create_process_result,
+    format_source_language_name,
+    get_title,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -90,7 +95,7 @@ class LingarrTranslatorService:
                                                                 f'subtitles to {self.dest_srt_file}')
                 raise OSError
 
-            message = (f"{language_from_alpha2(self.from_lang)} subtitles translated to "
+            message = (f"{format_source_language_name(self.from_lang)} subtitles translated to "
                        f"{language_from_alpha3(self.to_lang)} using Lingarr.")
             result = create_process_result(message, self.video_path, self.orig_to_lang, self.forced, self.hi,
                                            self.dest_srt_file, self.media_type, provider='lingarr')
@@ -120,6 +125,12 @@ class LingarrTranslatorService:
         try:
             source_lang = self.language_code_convert_dict.get(self.from_lang, self.from_lang)
             target_lang = self.language_code_convert_dict.get(self.orig_to_lang, self.orig_to_lang)
+
+            if str(source_lang).strip().lower() == 'auto':
+                raise RuntimeError(
+                    f"Lingarr requires a known source language; cannot translate {self.source_srt_file} "
+                    f"with source='auto'"
+                )
 
             lines_payload = []
             for i, line in enumerate(lines_list):

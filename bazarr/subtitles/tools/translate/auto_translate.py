@@ -44,6 +44,7 @@ _CUSTOM_CODE2_ALIASES = {
 }
 
 _HI_MARKERS = {'hi', 'cc', 'sdh'}
+AUTO_SOURCE_LANG = 'auto'
 
 
 class AutoTranslationDisabledError(Exception):
@@ -55,6 +56,7 @@ class ExternalSubtitleSource:
     path: str
     hi: bool = False
     forced: bool = False
+    language_code2: Optional[str] = None
 
 
 @dataclass(frozen=True)
@@ -63,7 +65,7 @@ class EmbeddedSubtitleTrack:
     codec_name: str
     extension: str
     ffmpeg_format: str
-    language_code2: str
+    language_code2: Optional[str]
     forced: bool = False
     hi: bool = False
     title: str = ''
@@ -93,7 +95,8 @@ def parse_auto_translate_pairs(raw_pairs: Optional[Iterable[str]] = None) -> lis
         parts = entry.split(':')
         if len(parts) != 2:
             continue
-        src = _normalize_code2(parts[0])
+        raw_src = parts[0].strip().lower()
+        src = AUTO_SOURCE_LANG if raw_src == AUTO_SOURCE_LANG else _normalize_code2(parts[0])
         dst = _normalize_code2(parts[1])
         if not src or not dst or src == dst:
             continue
@@ -139,7 +142,10 @@ def _normalize_embedded_language(raw_lang: Optional[str], title: str = '') -> Op
     return None
 
 
-def probe_embedded_subtitles(video_path: str) -> list[EmbeddedSubtitleTrack]:
+def probe_embedded_subtitles(
+    video_path: str,
+    include_unknown_language: bool = False,
+) -> list[EmbeddedSubtitleTrack]:
     """Inspect embedded subtitle streams in a media file using ffprobe."""
     if not video_path or not os.path.isfile(video_path):
         return []
@@ -185,7 +191,7 @@ def probe_embedded_subtitles(video_path: str) -> list[EmbeddedSubtitleTrack]:
 
         lang_tag = tags.get('language') or tags.get('LANGUAGE')
         code2 = _normalize_embedded_language(lang_tag, title=title)
-        if not code2:
+        if not code2 and not include_unknown_language:
             continue
 
         forced = bool(disposition.get('forced')) or 'forced' in lower_title
@@ -209,16 +215,25 @@ def probe_embedded_subtitles(video_path: str) -> list[EmbeddedSubtitleTrack]:
     return tracks
 
 
-def find_embedded_source_track(video_path: str, source_code2: str) -> Optional[EmbeddedSubtitleTrack]:
+def find_embedded_source_track(
+    video_path: str,
+    source_code2: str,
+    exclude_code2: Optional[str] = None,
+) -> Optional[EmbeddedSubtitleTrack]:
     """Return the best compatible non-forced embedded subtitle track matching source_code2."""
+    is_auto = source_code2 == AUTO_SOURCE_LANG
     tracks = [
         track
-        for track in probe_embedded_subtitles(video_path)
-        if track.language_code2 == source_code2 and not track.forced
+        for track in probe_embedded_subtitles(video_path, include_unknown_language=is_auto)
+        if not track.forced
+        and (
+            (is_auto and (not exclude_code2 or track.language_code2 != exclude_code2))
+            or (not is_auto and track.language_code2 == source_code2)
+        )
     ]
     if not tracks:
         return None
-    tracks.sort(key=lambda t: (t.hi, t.stream_index))
+    tracks.sort(key=lambda t: (t.hi, t.language_code2 is None, t.stream_index))
     return tracks[0]
 
 
@@ -296,7 +311,7 @@ def _scan_external_subtitles_on_disk(video_path: str, code2: str) -> list[Extern
                     candidate = os.path.join(target_dir, os.path.basename(candidate))
                 if os.path.isfile(candidate) and candidate not in seen_paths:
                     seen_paths.add(candidate)
-                    matches.append(ExternalSubtitleSource(path=candidate, hi=hi_flag, forced=False))
+                    matches.append(ExternalSubtitleSource(path=candidate, hi=hi_flag, forced=False, language_code2=code2))
     except Exception:
         pass
 
@@ -323,7 +338,55 @@ def _scan_external_subtitles_on_disk(video_path: str, code2: str) -> list[Extern
             if any(tok in lang_tokens for tok in suffix_tokens[:1]):
                 seen_paths.add(full_path)
                 is_hi = any(tok in _HI_MARKERS for tok in suffix_tokens[1:])
-                matches.append(ExternalSubtitleSource(path=full_path, hi=is_hi, forced=False))
+                matches.append(ExternalSubtitleSource(path=full_path, hi=is_hi, forced=False, language_code2=code2))
+
+    return matches
+
+
+def _scan_any_external_subtitles_on_disk(
+    video_path: str,
+    exclude_code2: Optional[str] = None,
+) -> list[ExternalSubtitleSource]:
+    video_stem = os.path.splitext(os.path.basename(video_path))[0]
+    prefix = f'{video_stem}.'
+    exclude_tokens = _language_tokens_for(exclude_code2) if exclude_code2 else set()
+    matches: list[ExternalSubtitleSource] = []
+    seen_paths: set[str] = set()
+
+    for folder in _candidate_subtitle_dirs(video_path):
+        if not os.path.isdir(folder):
+            continue
+        try:
+            entries = sorted(os.listdir(folder))
+        except OSError:
+            continue
+        for entry in entries:
+            full_path = os.path.join(folder, entry)
+            if full_path in seen_paths or not os.path.isfile(full_path):
+                continue
+            stem, ext = os.path.splitext(entry)
+            if ext.lower() not in EXTERNAL_SOURCE_EXTENSIONS:
+                continue
+            if stem == video_stem:
+                seen_paths.add(full_path)
+                matches.append(ExternalSubtitleSource(path=full_path, hi=False, forced=False, language_code2=None))
+                continue
+            if not stem.startswith(prefix):
+                continue
+            suffix_tokens = [tok.lower() for tok in stem[len(prefix):].split('.') if tok]
+            if not suffix_tokens or 'forced' in suffix_tokens:
+                continue
+            if exclude_tokens and suffix_tokens[0] in exclude_tokens:
+                continue
+            detected_code2 = _normalize_embedded_language(suffix_tokens[0])
+            if exclude_code2 and detected_code2 == exclude_code2:
+                continue
+            hi_tokens = suffix_tokens if detected_code2 is None else suffix_tokens[1:]
+            is_hi = any(tok in _HI_MARKERS for tok in hi_tokens)
+            seen_paths.add(full_path)
+            matches.append(
+                ExternalSubtitleSource(path=full_path, hi=is_hi, forced=False, language_code2=detected_code2)
+            )
 
     return matches
 
@@ -332,27 +395,65 @@ def find_external_source_subtitle(
     video_path: str,
     source_code2: str,
     existing_subtitles: Optional[list[dict]] = None,
+    exclude_code2: Optional[str] = None,
 ) -> Optional[ExternalSubtitleSource]:
-    """Locate an existing external subtitle (.srt/.ass/.ssa) in source_code2."""
+    """Locate an existing external subtitle (.srt/.ass/.ssa) in source_code2 (or any non-target when 'auto')."""
+    is_auto = source_code2 == AUTO_SOURCE_LANG
     candidates: list[ExternalSubtitleSource] = []
+    exclude_tokens = _language_tokens_for(exclude_code2) if exclude_code2 else set()
 
     for sub in existing_subtitles or []:
         path = sub.get('path')
-        if not path or not os.path.isfile(path):
-            continue
-        if sub.get('code2') != source_code2 or sub.get('forced'):
+        if not path or not os.path.isfile(path) or sub.get('forced'):
             continue
         if os.path.splitext(path)[1].lower() not in EXTERNAL_SOURCE_EXTENSIONS:
             continue
-        candidates.append(ExternalSubtitleSource(path=path, hi=bool(sub.get('hi')), forced=False))
+        if is_auto:
+            sub_code2 = _normalize_code2(sub.get('code2'))
+            if exclude_code2 and sub_code2 == exclude_code2:
+                continue
+            if sub_code2 is None and exclude_tokens:
+                stem = os.path.splitext(os.path.basename(path))[0]
+                video_stem = os.path.splitext(os.path.basename(video_path))[0]
+                if stem.startswith(f'{video_stem}.'):
+                    first_tok = stem[len(video_stem) + 1:].split('.', 1)[0].lower()
+                    if first_tok in exclude_tokens:
+                        continue
+            candidates.append(
+                ExternalSubtitleSource(
+                    path=path,
+                    hi=bool(sub.get('hi')),
+                    forced=False,
+                    language_code2=sub_code2,
+                )
+            )
+        elif sub.get('code2') == source_code2:
+            candidates.append(
+                ExternalSubtitleSource(
+                    path=path,
+                    hi=bool(sub.get('hi')),
+                    forced=False,
+                    language_code2=source_code2,
+                )
+            )
 
     if not candidates:
-        candidates = _scan_external_subtitles_on_disk(video_path, source_code2)
+        if is_auto:
+            candidates = _scan_any_external_subtitles_on_disk(video_path, exclude_code2=exclude_code2)
+        else:
+            candidates = _scan_external_subtitles_on_disk(video_path, source_code2)
 
     if not candidates:
         return None
 
-    candidates.sort(key=lambda item: (item.hi, EXTERNAL_SOURCE_EXTENSIONS.index(os.path.splitext(item.path)[1].lower())))
+    candidates.sort(
+        key=lambda item: (
+            item.hi,
+            item.language_code2 is None,
+            EXTERNAL_SOURCE_EXTENSIONS.index(os.path.splitext(item.path)[1].lower()),
+            item.path,
+        )
+    )
     return candidates[0]
 
 
@@ -491,14 +592,20 @@ def auto_translate_media(
                 video_path,
                 source_lang,
                 existing_subtitles=existing_subtitles,
+                exclude_code2=target_lang,
             )
 
             try:
                 if ext_source is not None:
+                    effective_from_lang = (
+                        ext_source.language_code2 or AUTO_SOURCE_LANG
+                        if source_lang == AUTO_SOURCE_LANG
+                        else source_lang
+                    )
                     dest_path = translate_subtitles_file(
                         video_path=video_path,
                         source_srt_file=ext_source.path,
-                        from_lang=source_lang,
+                        from_lang=effective_from_lang,
                         to_lang=target_lang,
                         forced=False,
                         hi=ext_source.hi,
@@ -511,19 +618,33 @@ def auto_translate_media(
                         job_id=job_id,
                     )
                 else:
-                    embedded_track = find_embedded_source_track(video_path, source_lang)
+                    embedded_track = find_embedded_source_track(
+                        video_path,
+                        source_lang,
+                        exclude_code2=target_lang,
+                    )
                     if embedded_track is None:
                         logger.debug(
                             f'BAZARR no external or compatible embedded {source_lang} subtitle found for {video_path}.'
                         )
                         continue
 
+                    effective_from_lang = (
+                        embedded_track.language_code2 or AUTO_SOURCE_LANG
+                        if source_lang == AUTO_SOURCE_LANG
+                        else source_lang
+                    )
                     with tempfile.TemporaryDirectory(prefix='bazarr_auto_translate_') as temp_dir:
-                        extracted_path = extract_embedded_track(video_path, embedded_track, temp_dir, source_lang)
+                        extracted_path = extract_embedded_track(
+                            video_path,
+                            embedded_track,
+                            temp_dir,
+                            effective_from_lang,
+                        )
                         dest_path = translate_subtitles_file(
                             video_path=video_path,
                             source_srt_file=extracted_path,
-                            from_lang=source_lang,
+                            from_lang=effective_from_lang,
                             to_lang=target_lang,
                             forced=False,
                             hi=embedded_track.hi,

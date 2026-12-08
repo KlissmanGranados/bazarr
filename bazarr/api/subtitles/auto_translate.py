@@ -23,7 +23,7 @@ class SubtitlesAutoTranslate(Resource):
     post_request_parser = reqparse.RequestParser()
     post_request_parser.add_argument('type', type=str, required=True, help='Media type from ["episode", "movie", "series"]')
     post_request_parser.add_argument('id', type=int, required=True, help='Media ID (sonarrEpisodeId, radarrId, or sonarrSeriesId)')
-    post_request_parser.add_argument('source_language', type=str, required=False, help='Optional source language code2 override')
+    post_request_parser.add_argument('source_language', type=str, required=False, help='Optional source language code2 override or "auto"')
     post_request_parser.add_argument('target_language', type=str, required=False, help='Optional target language code2 override')
     post_request_parser.add_argument('original_format', type=str, required=False, help='Preserve original subtitle format ["True", "False"]')
 

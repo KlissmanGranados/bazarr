@@ -119,6 +119,15 @@ def convert_language_codes(to_lang, forced=False, hi=False):
     return lang_obj, orig_to_lang
 
 
+def format_source_language_name(from_lang):
+    """Return display name for source language, handling 'auto' cleanly."""
+    if not from_lang:
+        return 'Unknown'
+    if str(from_lang).strip().lower() == 'auto':
+        return 'Auto-detected'
+    return language_from_alpha2(from_lang) or str(from_lang)
+
+
 def create_process_result(message, video_path, orig_to_lang, forced, hi, dest_srt_file, media_type, provider=None):
     """Create a ProcessSubtitlesResult object with common parameters."""
     if media_type == 'episode':

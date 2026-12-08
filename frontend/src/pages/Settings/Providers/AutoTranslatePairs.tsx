@@ -49,6 +49,14 @@ const AutoTranslatePairs: FunctionComponent = () => {
       }));
   }, [languages]);
 
+  const sourceSelectOptions = useMemo(
+    () => [
+      { value: "auto", label: "Auto-detect (any language)" },
+      ...selectOptions,
+    ],
+    [selectOptions],
+  );
+
   const normalizedSource = sourceLang?.trim().toLowerCase() ?? "";
   const normalizedTarget = targetLang?.trim().toLowerCase() ?? "";
   const candidatePair =
@@ -92,7 +100,7 @@ const AutoTranslatePairs: FunctionComponent = () => {
           placeholder="Select source language"
           searchable
           clearable
-          data={selectOptions}
+          data={sourceSelectOptions}
           value={sourceLang}
           onChange={setSourceLang}
           style={{ flex: 1, minWidth: 180 }}
@@ -125,7 +133,10 @@ const AutoTranslatePairs: FunctionComponent = () => {
         <Stack gap="xs">
           {pairs.map((pair) => {
             const [src = "", dst = ""] = pair.split(":");
-            const srcLabel = languageMap.get(src.toLowerCase()) ?? src;
+            const srcLabel =
+              src.toLowerCase() === "auto"
+                ? "Auto-detect"
+                : (languageMap.get(src.toLowerCase()) ?? src);
             const dstLabel = languageMap.get(dst.toLowerCase()) ?? dst;
             return (
               <Card key={pair} withBorder padding="xs">
