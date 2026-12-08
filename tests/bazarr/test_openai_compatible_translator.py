@@ -15,9 +15,15 @@ def _service():
 
 
 def _settings(mocker):
-    for name, value in {'openai_base_url': 'http://127.0.0.1/v1', 'openai_model': 'local-model',
-                        'openai_api_key': '', 'openai_timeout': 30}.items():
-        mocker.patch.object(openai_compatible_translator.settings.translator, name, value, create=True)
+    mocker.patch.dict(
+        openai_compatible_translator.settings.translator,
+        {
+            'openai_base_url': 'http://127.0.0.1/v1',
+            'openai_model': 'local-model',
+            'openai_api_key': '',
+            'openai_timeout': 30,
+        },
+    )
 
 
 def _response(mocker, content, finish_reason='stop'):

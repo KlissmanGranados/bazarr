@@ -96,6 +96,7 @@ def test_translate_subtitles_file_falls_back_from_lingarr_to_google_translate_wi
     monkeypatch.setattr(lingarr_translator.jobs_queue, 'update_job_progress', lambda **kw: None)
     monkeypatch.setattr(google_translator.jobs_queue, 'update_job_progress', lambda **kw: None)
 
+    metadata = SimpleNamespace(seriesTitle='Episode', season=1, episode=1, path=str(video_path))
     caplog.set_level(logging.INFO)
     dest = translate_main.translate_subtitles_file(
         video_path=str(video_path),
@@ -108,7 +109,7 @@ def test_translate_subtitles_file_falls_back_from_lingarr_to_google_translate_wi
         sonarr_series_id=10,
         sonarr_episode_id=20,
         radarr_id=None,
-        metadata=None,
+        metadata=metadata,
         original_format=False,
         job_id=101,
     )

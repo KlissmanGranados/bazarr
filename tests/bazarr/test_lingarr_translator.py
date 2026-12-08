@@ -75,8 +75,10 @@ def test_lingarr_request_sends_sonarr_episode_id_for_episodes(mocker, tmp_path):
 def _patch_lingarr_responses(mocker, responses):
     """Patch the Lingarr POST to return or raise each item in order and disable retry sleeps."""
     mocker.patch.object(lingarr_translator, "get_title", return_value="Synthetic title")
-    mocker.patch.object(lingarr_translator.settings.translator, "lingarr_url", "http://lingarr:9876", create=True)
-    mocker.patch.object(lingarr_translator.settings.translator, "lingarr_token", "", create=True)
+    mocker.patch.dict(
+        lingarr_translator.settings.translator,
+        {"lingarr_url": "http://lingarr:9876", "lingarr_token": ""},
+    )
     mocker.patch("time.sleep")
     return mocker.patch.object(lingarr_translator.requests, "post", side_effect=responses)
 
@@ -142,7 +144,7 @@ def test_lingarr_request_uses_configured_timeout(mocker, tmp_path):
     """The content POST must use the timeout from settings instead of a hard-coded value."""
     service = _build_service(tmp_path)
     post = _patch_lingarr_responses(mocker, [_response(200, [{"position": 0, "line": "Bonjour"}])])
-    mocker.patch.object(lingarr_translator.settings.translator, "lingarr_timeout", 600, create=True)
+    mocker.patch.dict(lingarr_translator.settings.translator, {"lingarr_timeout": 600})
 
     service._translate_content(["Hello"], job_id="job-1")
 
