@@ -193,6 +193,7 @@ declare namespace Settings {
     lingarr_token: string;
     translator_info: boolean;
     translator_type: string;
+    fallback_translators: string[];
     use_postprocessing: boolean;
     postprocessing_mode: "global" | "custom";
     postprocessing_cmd: string;

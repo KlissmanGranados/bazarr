@@ -15,7 +15,12 @@ import {
 import { commandOptions } from "@/pages/Settings/SubtitleProcessing/options";
 import { useSettingValue } from "@/pages/Settings/utilities/hooks";
 import AutoTranslatePairs from "./AutoTranslatePairs";
-import { postTranslationModeOptions, translatorOption } from "./options";
+import {
+  normalizeTranslatorKey,
+  postTranslationModeOptions,
+  translatorOption,
+} from "./options";
+import TranslatorFallbacks from "./TranslatorFallbacks";
 
 const postTranslationCommandOptionElements = commandOptions.map((op, idx) => (
   <tr key={idx}>
@@ -43,6 +48,29 @@ const GlobalPostProcessingNote: FunctionComponent = () => {
   );
 };
 
+const ProviderConfigSection: FunctionComponent<{
+  provider: string;
+  children: React.ReactNode;
+}> = ({ provider, children }) => {
+  const rawPrimary = useSettingValue<string>(
+    "settings-translator-translator_type",
+    { defaultValue: "google_translate" },
+  );
+  const rawFallbacks = useSettingValue<string[]>(
+    "settings-translator-fallback_translators",
+    { defaultValue: [] },
+  );
+
+  const primary = normalizeTranslatorKey(rawPrimary) || "google_translate";
+  const fallbacks = (rawFallbacks ?? []).map(normalizeTranslatorKey);
+
+  if (primary !== provider && !fallbacks.includes(provider)) {
+    return null;
+  }
+
+  return <>{children}</>;
+};
+
 const SettingsProvidersTranslationView: FunctionComponent = () => {
   return (
     <Layout name="Providers">
@@ -58,10 +86,8 @@ const SettingsProvidersTranslationView: FunctionComponent = () => {
           placeholder="Default translator"
           settingKey="settings-translator-translator_type"
         ></Selector>
-        <CollapseBox
-          settingKey="settings-translator-translator_type"
-          on={(val) => val === "gemini"}
-        >
+        <TranslatorFallbacks />
+        <ProviderConfigSection provider="gemini">
           <Text
             label="Gemini model"
             settingKey="settings-translator-gemini_model"
@@ -92,11 +118,8 @@ const SettingsProvidersTranslationView: FunctionComponent = () => {
             You can generate keys here: https://aistudio.google.com/apikey. Add
             as many keys as needed; Bazarr rotates across available keys.
           </Message>
-        </CollapseBox>
-        <CollapseBox
-          settingKey="settings-translator-translator_type"
-          on={(val) => val === "lingarr"}
-        >
+        </ProviderConfigSection>
+        <ProviderConfigSection provider="lingarr">
           <Text
             label="Lingarr endpoint"
             settingKey="settings-translator-lingarr_url"
@@ -110,7 +133,7 @@ const SettingsProvidersTranslationView: FunctionComponent = () => {
             Optional API key for authentication. Leave empty if your Lingarr
             instance doesn&apos;t require authentication.
           </Message>
-        </CollapseBox>
+        </ProviderConfigSection>
         <Check
           label="Add translation info at the beginning"
           settingKey="settings-translator-translator_info"

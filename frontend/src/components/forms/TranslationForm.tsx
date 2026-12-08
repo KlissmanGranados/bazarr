@@ -14,6 +14,7 @@ import { useSubtitleAction, useSystemSettings } from "@/apis/hooks";
 import { Selector } from "@/components/inputs";
 import { useModals, withModal } from "@/modules/modals";
 import { notification } from "@/modules/task";
+import { normalizeTranslatorKey } from "@/pages/Settings/Providers/options";
 import { toPython, useSelectorOptions } from "@/utilities";
 import FormUtils from "@/utilities/form";
 import { useEnabledLanguages } from "@/utilities/languages";
@@ -137,6 +138,21 @@ interface TranslationConfig {
   model: string;
 }
 
+const formatProviderLabel = (
+  provider: string,
+  geminiModel?: string,
+): string => {
+  switch (provider) {
+    case "gemini":
+      return `Gemini${geminiModel ? ` (${geminiModel})` : ""}`;
+    case "lingarr":
+      return "Lingarr";
+    case "google_translate":
+    default:
+      return "Google Translate";
+  }
+};
+
 const TranslationForm: FunctionComponent<Props> = ({
   selections,
   onSubmit,
@@ -158,16 +174,33 @@ const TranslationForm: FunctionComponent<Props> = ({
   });
 
   const translatorType = settings?.data?.translator?.translator_type;
-  const isGoogleTranslator = translatorType === "google_translate";
+  const primaryTranslator =
+    normalizeTranslatorKey(translatorType) || "google_translate";
+  const configuredFallbacks = settings?.data?.translator?.fallback_translators;
+
+  const translatorChain = useMemo(() => {
+    const chain = [primaryTranslator];
+    (configuredFallbacks ?? []).forEach((item) => {
+      const normalized = normalizeTranslatorKey(item);
+      if (normalized && !chain.includes(normalized)) {
+        chain.push(normalized);
+      }
+    });
+    return chain;
+  }, [primaryTranslator, configuredFallbacks]);
+
+  const isGoogleOnly = translatorChain.every(
+    (provider) => provider === "google_translate",
+  );
 
   const available = useMemo(() => {
-    // Only filter by translations if using Google Translate
-    if (isGoogleTranslator) {
+    // Only filter by Google Translate supported map when no non-Google fallback exists
+    if (isGoogleOnly) {
       return languages.filter((v) => v.code2 in translations);
     }
-    // For other translators, return all enabled languages
+    // For other translators or mixed chains, return all enabled languages
     return languages;
-  }, [languages, isGoogleTranslator]);
+  }, [languages, isGoogleOnly]);
 
   const options = useSelectorOptions(
     available,
@@ -249,11 +282,25 @@ const TranslationForm: FunctionComponent<Props> = ({
             {translatorService}
             {translatorModel} will be used.
           </div>
+          {translatorChain.length > 1 && (
+            <div>
+              Fallback order:{" "}
+              {translatorChain
+                .slice(1)
+                .map((provider) =>
+                  formatProviderLabel(
+                    provider,
+                    settings?.data?.translator?.gemini_model,
+                  ),
+                )
+                .join(" -> ")}
+            </div>
+          )}
           <div>
             You can choose translation service in the subtitles settings.
           </div>
         </Alert>
-        {isGoogleTranslator && (
+        {isGoogleOnly && (
           <Alert variant="outline">
             Enabled languages not listed here are unsupported by{" "}
             {translatorService}.

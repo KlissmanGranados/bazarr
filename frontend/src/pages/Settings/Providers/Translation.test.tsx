@@ -1,4 +1,4 @@
-import { fireEvent } from "@testing-library/react";
+import { fireEvent, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { Mock, vi, vitest } from "vitest";
 import {
@@ -31,6 +31,7 @@ const baseSettings = {
   },
   translator: {
     translator_type: "gemini",
+    fallback_translators: [],
     gemini_keys: ["key1"],
     use_postprocessing: false,
     postprocessing_mode: "global",
@@ -203,5 +204,87 @@ describe("SettingsProvidersTranslationView", () => {
       screen.getByRole("textbox", { name: "Post-Translation Command" }),
     ).toBeVisible();
     expect(screen.getByText("subtitles_language_code2")).toBeVisible();
+  });
+
+  it("manages ordered fallback translators and reveals provider configs for configured fallbacks", async () => {
+    renderPage({
+      translator: {
+        ...baseSettings.translator,
+        translator_type: "lingarr",
+        fallback_translators: [],
+        lingarr_url: "http://lingarr:9876",
+        gemini_model: "gemini-2.0-flash",
+      },
+    });
+
+    expect(
+      screen.getByRole("textbox", { name: "Lingarr endpoint" }),
+    ).toBeVisible();
+    expect(
+      screen.queryByRole("textbox", { name: "Gemini model" }),
+    ).not.toBeInTheDocument();
+
+    const fallbackInput = screen.getByLabelText("Fallback Translator", {
+      selector: "input",
+    });
+    const addBtn = screen.getByRole("button", { name: /Add Fallback/i });
+    expect(addBtn).toBeDisabled();
+
+    await userEvent.click(fallbackInput);
+    const fallbackDropdown = screen.getByRole("listbox", {
+      hidden: true,
+      name: "Fallback Translator",
+    });
+
+    // Primary provider ("Lingarr") is excluded from fallback candidates
+    expect(
+      within(fallbackDropdown).queryByRole("option", {
+        hidden: true,
+        name: "Lingarr",
+      }),
+    ).not.toBeInTheDocument();
+
+    fireEvent.click(
+      within(fallbackDropdown).getByRole("option", {
+        hidden: true,
+        name: "Google Translate",
+      }),
+    );
+    expect(addBtn).toBeEnabled();
+    await userEvent.click(addBtn);
+
+    expect(screen.getByText("#1")).toBeInTheDocument();
+
+    await userEvent.click(fallbackInput);
+    fireEvent.click(
+      within(fallbackDropdown).getByRole("option", {
+        hidden: true,
+        name: "Gemini",
+      }),
+    );
+    await userEvent.click(addBtn);
+
+    expect(screen.getByText("#2")).toBeInTheDocument();
+    // Adding Gemini as fallback reveals Gemini configuration inputs alongside Lingarr
+    expect(screen.getByRole("textbox", { name: "Gemini model" })).toBeVisible();
+    expect(
+      screen.getByRole("textbox", { name: "Lingarr endpoint" }),
+    ).toBeVisible();
+
+    // Move Gemini up to become priority #1
+    await userEvent.click(
+      screen.getByRole("button", { name: "Move Gemini up" }),
+    );
+    expect(
+      screen.getByRole("button", { name: "Move Gemini up" }),
+    ).toBeDisabled();
+
+    await userEvent.click(
+      screen.getByRole("button", { name: "Remove fallback Google Translate" }),
+    );
+    expect(screen.queryByText("#2")).not.toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "Remove fallback Gemini" }),
+    ).toBeInTheDocument();
   });
 });

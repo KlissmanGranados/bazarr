@@ -45,13 +45,18 @@ const languages = [
   { code2: "zz", name: "Zzz" },
 ] as Language.Info[];
 
-const renderForm = (translatorType: string, geminiModel?: string) => {
+const renderForm = (
+  translatorType: string,
+  geminiModel?: string,
+  fallbackTranslators?: string[],
+) => {
   mockUseSystemSettings.mockReturnValue({
     data: {
       general: { theme: "dark" },
       translator: {
         translator_type: translatorType,
         gemini_model: geminiModel,
+        fallback_translators: fallbackTranslators,
       },
     },
   } as unknown as ReturnType<typeof useSystemSettings>);
@@ -91,5 +96,21 @@ describe("TranslationForm", () => {
     renderForm("lingarr");
 
     expect(screen.getByText(/Lingarr/)).toBeInTheDocument();
+  });
+
+  it("renders configured fallback order and lifts Google-only language restriction when a fallback is set", () => {
+    renderForm("google_translate", "gemini-2.0-flash", ["lingarr", "gemini"]);
+
+    expect(
+      screen.getByText(/Google Translate will be used/),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        /Fallback order: Lingarr -> Gemini \(gemini-2\.0-flash\)/,
+      ),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByText(/Enabled languages not listed here are unsupported/),
+    ).not.toBeInTheDocument();
   });
 });

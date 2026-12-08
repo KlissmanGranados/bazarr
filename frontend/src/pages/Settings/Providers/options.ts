@@ -30,6 +30,14 @@ export const antiCaptchaOption: SelectorOption<string>[] = [
   },
 ];
 
+export const normalizeTranslatorKey = (value?: string | null): string => {
+  const trimmed = (value ?? "").trim().toLowerCase();
+  if (!trimmed) {
+    return "";
+  }
+  return trimmed === "google" ? "google_translate" : trimmed;
+};
+
 export const postTranslationModeOptions: SelectorOption<string>[] = [
   {
     label: "Reuse Global Custom Post-Processing Command",
