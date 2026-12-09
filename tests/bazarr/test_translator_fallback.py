@@ -114,10 +114,10 @@ def test_translate_subtitles_file_falls_back_from_lingarr_to_google_translate_wi
         job_id=101,
     )
 
-    expected_dest = str(tmp_path / 'Episode.S01E01.es.srt')
+    expected_dest = str(tmp_path / 'Episode.S01E01.Translated.es.srt')
     assert dest == expected_dest
     assert os.path.isfile(dest)
-    assert 'Hola mundo' in (tmp_path / 'Episode.S01E01.es.srt').read_text(encoding='utf-8')
+    assert 'Hola mundo' in (tmp_path / 'Episode.S01E01.Translated.es.srt').read_text(encoding='utf-8')
 
     assert len(recorded_history) == 1
     assert recorded_history[0]['result'].provider == 'google_translate'
@@ -204,9 +204,9 @@ def test_failed_primary_cleans_up_partial_output_file_before_fallback(monkeypatc
         job_id=102,
     )
 
-    assert not (tmp_path / 'Movie.es.ass').exists()
-    assert out == str(tmp_path / 'Movie.es.srt')
-    assert 'Hola limpio' in (tmp_path / 'Movie.es.srt').read_text(encoding='utf-8')
+    assert not (tmp_path / 'Movie.Translated.es.ass').exists()
+    assert out == str(tmp_path / 'Movie.Translated.es.srt')
+    assert 'Hola limpio' in (tmp_path / 'Movie.Translated.es.srt').read_text(encoding='utf-8')
 
 
 def test_fallback_to_gemini_recomputes_srt_extension_and_converts_ass_input(monkeypatch, tmp_path):
@@ -289,9 +289,9 @@ def test_fallback_to_gemini_recomputes_srt_extension_and_converts_ass_input(monk
         job_id=103,
     )
 
-    assert out == str(tmp_path / 'Show.es.srt')
+    assert out == str(tmp_path / 'Show.Translated.es.srt')
     assert os.path.isfile(out)
-    assert 'Hola ASS' in (tmp_path / 'Show.es.srt').read_text(encoding='utf-8')
+    assert 'Hola ASS' in (tmp_path / 'Show.Translated.es.srt').read_text(encoding='utf-8')
     assert len(history_calls) == 1
     assert history_calls[0]['result'].provider == 'gemini'
 
@@ -457,7 +457,7 @@ def test_auto_translate_media_inherits_translator_fallback_chain(monkeypatch, tm
             job_id=209,
         )
 
-        expected_dest = str(tmp_path / 'Movie (2026).es.srt')
+        expected_dest = str(tmp_path / 'Movie (2026).Translated.es.srt')
         assert produced == [expected_dest]
         assert os.path.isfile(expected_dest)
         assert len(history_calls) == 1

@@ -345,12 +345,12 @@ def test_real_embedded_srt_end_to_end_lingarr_and_post_translation_hook(monkeypa
         job_id=301,
     )
 
-    expected_dest = str(video_path.parent / f"{video_path.stem}.es.srt")
+    expected_dest = str(video_path.parent / f"{video_path.stem}.Translated.es.srt")
     assert produced == [expected_dest]
     assert os.path.isfile(expected_dest)
     assert "Hola mundo" in open(expected_dest, encoding="utf-8").read()
 
-    # Temporary extracted file directory must be cleaned up, and video dir must only contain video + .es.srt
+    # Temporary extracted file directory must be cleaned up, and video dir must only contain video + .Translated.es.srt
     assert len(created_temp_dirs) == 1
     assert not os.path.exists(created_temp_dirs[0])
     assert not (video_path.parent / f"{video_path.stem}.en.srt").exists()
@@ -597,7 +597,7 @@ def test_auto_source_embedded_untagged_falls_back_from_lingarr_to_google_transla
 
     produced = auto_translate.auto_translate_media('movie', temp_movie_record['radarr_id'], trigger='manual', job_id=604)
 
-    expected_dest = str(video_path.parent / f'{video_path.stem}.es.srt')
+    expected_dest = str(video_path.parent / f'{video_path.stem}.Translated.es.srt')
     assert produced == [expected_dest]
     assert os.path.isfile(expected_dest)
     assert 'Hola auto' in open(expected_dest, encoding='utf-8').read()
@@ -661,7 +661,7 @@ def test_auto_source_embedded_passes_detected_tag_to_lingarr_and_skips_target_tr
     monkeypatch.setattr(lingarr_translator.jobs_queue, 'update_job_progress', lambda **_kw: None)
 
     produced = auto_translate.auto_translate_media('movie', temp_movie_record['radarr_id'], trigger='manual', job_id=605)
-    expected_dest = str(video_path.parent / f'{video_path.stem}.es.srt')
+    expected_dest = str(video_path.parent / f'{video_path.stem}.Translated.es.srt')
     assert produced == [expected_dest]
     assert len(sent_payloads) == 1
     assert sent_payloads[0]['sourceLanguage'] == 'fr'
@@ -682,3 +682,156 @@ def test_auto_source_embedded_passes_detected_tag_to_lingarr_and_skips_target_tr
     )
     assert produced_spa == []
     assert sent_payloads == []
+
+
+def test_has_target_subtitle_recognizes_translated_variants_and_m49(monkeypatch, tmp_path):
+    from subtitles.tools.translate.auto_translate import has_target_subtitle
+
+    monkeypatch.setitem(settings.general, "subfolder", "current")
+    monkeypatch.setitem(settings.general, "use_m49_language_tag", False)
+
+    for idx, sub_name in enumerate(
+        [
+            "Movie.Translated.es.srt",
+            "Movie.Translated.es.hi.srt",
+            "Movie.Translated.es.ass",
+            "Movie.translated.es.srt",
+        ]
+    ):
+        case_dir = tmp_path / f"case_{idx}"
+        case_dir.mkdir()
+        video = case_dir / "Movie.mkv"
+        video.write_bytes(b"video")
+        (case_dir / sub_name).write_text("1\n00:00:01,000 --> 00:00:02,000\nHola\n", encoding="utf-8")
+        assert has_target_subtitle(str(video), "es") is True
+
+    m49_dir = tmp_path / "m49"
+    m49_dir.mkdir()
+    m49_video = m49_dir / "Movie.mkv"
+    m49_video.write_bytes(b"video")
+    (m49_dir / "Movie.Translated.es-419.srt").write_text("1\n", encoding="utf-8")
+    assert has_target_subtitle(str(m49_video), "ea") is True
+
+    neg_dir = tmp_path / "negative"
+    neg_dir.mkdir()
+    neg_video = neg_dir / "Movie.mkv"
+    neg_video.write_bytes(b"video")
+    (neg_dir / "Movie.Translated.es.forced.srt").write_text("1\n", encoding="utf-8")
+    (neg_dir / "Movie.Translated.srt").write_text("1\n", encoding="utf-8")
+    (neg_dir / "Movie.Translated.en.hi.srt").write_text("1\n", encoding="utf-8")
+    assert has_target_subtitle(str(neg_video), "es") is False
+    assert has_target_subtitle(str(neg_video), "hi") is False
+
+
+def test_auto_translate_no_loop_when_translated_target_exists(monkeypatch, temp_movie_record):
+    from subtitles.tools.translate import auto_translate
+
+    video_path = temp_movie_record["video_path"]
+    source_en = video_path.parent / f"{video_path.stem}.en.srt"
+    source_en.write_text("1\n00:00:01,000 --> 00:00:02,000\nHello\n", encoding="utf-8")
+    expected_dest = video_path.parent / f"{video_path.stem}.Translated.es.srt"
+
+    monkeypatch.setitem(settings.translator, "auto_translate_pairs", ["auto:es", "en:es"])
+    monkeypatch.setitem(settings.translator, "auto_translate_manual_enabled", True)
+    monkeypatch.setitem(settings.translator, "auto_translate_original_format", False)
+    monkeypatch.setitem(settings.general, "subfolder", "current")
+    monkeypatch.setattr(auto_translate.jobs_queue, "update_job_name", lambda **_kw: None)
+
+    indexed_rows = []
+    monkeypatch.setattr(auto_translate, "get_subtitles", lambda **_kw: list(indexed_rows))
+
+    calls = []
+
+    def fake_translate(**kw):
+        calls.append(kw["source_srt_file"])
+        expected_dest.write_text("1\n00:00:01,000 --> 00:00:02,000\nHola\n", encoding="utf-8")
+        return str(expected_dest)
+
+    monkeypatch.setattr(auto_translate, "translate_subtitles_file", fake_translate)
+
+    produced_first = auto_translate.auto_translate_media(
+        media_type="movie",
+        media_id=temp_movie_record["radarr_id"],
+        trigger="manual",
+        job_id=901,
+    )
+    assert produced_first == [str(expected_dest)]
+    assert calls == [str(source_en)]
+
+    # Second run without DB row yet must still detect Movie.Translated.es.srt on disk and skip
+    calls.clear()
+    assert (
+        auto_translate.auto_translate_media(
+            media_type="movie",
+            media_id=temp_movie_record["radarr_id"],
+            trigger="manual",
+            job_id=902,
+        )
+        == []
+    )
+    assert calls == []
+
+    # Third run after DB indexer records Movie.Translated.es.srt must also skip
+    indexed_rows.append(
+        {"path": str(expected_dest), "code2": "es", "forced": False, "hi": False, "embedded_track_id": None}
+    )
+    assert (
+        auto_translate.auto_translate_media(
+            media_type="movie",
+            media_id=temp_movie_record["radarr_id"],
+            trigger="manual",
+            job_id=903,
+        )
+        == []
+    )
+    assert calls == []
+
+
+def test_find_external_source_subtitle_auto_handles_translated_marker_and_prefers_original(monkeypatch, tmp_path):
+    from subtitles.tools.translate.auto_translate import find_external_source_subtitle
+
+    monkeypatch.setitem(settings.general, "subfolder", "current")
+
+    video = tmp_path / "Show.mkv"
+    video.write_bytes(b"video")
+    target_es = tmp_path / "Show.Translated.es.srt"
+    target_es_hi = tmp_path / "Show.Translated.es.hi.srt"
+    bogus_translated = tmp_path / "Show.Translated.srt"
+    target_es.write_text("1\n", encoding="utf-8")
+    target_es_hi.write_text("1\n", encoding="utf-8")
+    bogus_translated.write_text("1\n", encoding="utf-8")
+
+    # Never pick Movie.Translated.es.srt, Movie.Translated.es.hi.srt, or Movie.Translated.srt as auto source
+    assert find_external_source_subtitle(str(video), "auto", exclude_code2="es") is None
+
+    # Even when indexed with missing code2, Movie.Translated.es.srt and Movie.Translated.srt must be skipped
+    assert (
+        find_external_source_subtitle(
+            str(video),
+            "auto",
+            existing_subtitles=[
+                {"path": str(target_es), "code2": None, "forced": False, "hi": False},
+                {"path": str(bogus_translated), "code2": None, "forced": False, "hi": False},
+            ],
+            exclude_code2="es",
+        )
+        is None
+    )
+
+    # Non-target translated subtitle is parsed with its real language code
+    translated_fr = tmp_path / "Show.Translated.fr.srt"
+    translated_fr.write_text("1\n", encoding="utf-8")
+    found_fr = find_external_source_subtitle(str(video), "auto", exclude_code2="es")
+    assert found_fr is not None
+    assert found_fr.path == str(translated_fr)
+    assert found_fr.language_code2 == "fr"
+    assert found_fr.is_translated is True
+
+    # When both original and .Translated source exist, prefer original
+    original_fr = tmp_path / "Show.fr.srt"
+    original_fr.write_text("1\n", encoding="utf-8")
+    preferred = find_external_source_subtitle(str(video), "auto", exclude_code2="es")
+    assert preferred is not None
+    assert preferred.path == str(original_fr)
+    assert preferred.language_code2 == "fr"
+    assert preferred.is_translated is False

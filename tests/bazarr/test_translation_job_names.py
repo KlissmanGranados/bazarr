@@ -342,7 +342,7 @@ def test_auto_translate_enqueue_import_and_fallback_keep_readable_job_names(monk
         monkeypatch.setattr(auto_translate, 'get_subtitles', lambda **_kw: [])
 
         produced = auto_translate.auto_translate_media('episode', ep_id, trigger='manual', job_id=888)
-        assert produced == [str(tmp_path / 'Nia.Liston.S01E10.es.srt')]
+        assert produced == [str(tmp_path / 'Nia.Liston.S01E10.Translated.es.srt')]
         assert os.path.isfile(produced[0])
         assert job_name_updates[0] == 'Nia Liston - The Merciless Maiden 1:10 fr->es (Lingarr)'
         assert job_name_updates[-1] == 'Nia Liston - The Merciless Maiden 1:10 fr->es (Google Translate)'

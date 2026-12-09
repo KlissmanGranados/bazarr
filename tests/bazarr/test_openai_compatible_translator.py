@@ -729,9 +729,9 @@ def test_fallback_chain_lingarr_google_to_openai_compatible_with_live_jobs_queue
         job_id=505,
     )
 
-    expected_dest = str(tmp_path / 'Nia.Liston.S01E10.es.srt')
+    expected_dest = str(tmp_path / 'Nia.Liston.S01E10.Translated.es.srt')
     assert dest == expected_dest
-    assert 'Hola' in (tmp_path / 'Nia.Liston.S01E10.es.srt').read_text(encoding='utf-8')
+    assert 'Hola' in (tmp_path / 'Nia.Liston.S01E10.Translated.es.srt').read_text(encoding='utf-8')
     assert [item['new_job_name'] for item in job_names] == [
         'Nia Liston - The Merciless Maiden 1:10 fr->es (Lingarr)',
         'Nia Liston - The Merciless Maiden 1:10 fr->es (Google Translate)',

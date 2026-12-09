@@ -299,7 +299,7 @@ def test_translate_subtitles_file_runs_hook_after_success_and_before_postprocess
         job_id=77,
     )
 
-    expected_dest = os.path.join(str(tmp_path), "Episode.es.srt")
+    expected_dest = os.path.join(str(tmp_path), "Episode.Translated.es.srt")
     assert result == expected_dest
     assert call_order == [
         "translate",

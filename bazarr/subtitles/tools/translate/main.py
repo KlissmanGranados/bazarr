@@ -83,9 +83,16 @@ def resolve_translator_chain(primary=None, fallbacks=None):
     return chain
 
 
+TRANSLATED_SUBTITLE_MARKER = 'Translated'
+
+
 def _resolve_dest_srt_file(video_path, lang_obj, dest_extension, forced, hi):
+    video_root, video_ext = os.path.splitext(video_path)
+    # Insert `.Translated` immediately before the language code while preserving a dummy
+    # extension when video_path has none so get_subtitle_path does not strip `.Translated`.
+    translated_video_path = f'{video_root}.{TRANSLATED_SUBTITLE_MARKER}{video_ext or ".mkv"}'
     dest_srt_file_if_alongside_video = get_subtitle_path(
-        video_path,
+        translated_video_path,
         language=lang_obj if isinstance(lang_obj, Language) else lang_obj.subzero_language(),
         extension=dest_extension,
         forced_tag=forced,

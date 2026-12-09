@@ -44,6 +44,7 @@ _CUSTOM_CODE2_ALIASES = {
 }
 
 _HI_MARKERS = {'hi', 'cc', 'sdh'}
+_TRANSLATED_MARKER = 'translated'
 AUTO_SOURCE_LANG = 'auto'
 
 
@@ -57,6 +58,7 @@ class ExternalSubtitleSource:
     hi: bool = False
     forced: bool = False
     language_code2: Optional[str] = None
+    is_translated: bool = False
 
 
 @dataclass(frozen=True)
@@ -277,6 +279,9 @@ def _candidate_subtitle_dirs(video_path: str) -> list[str]:
 
 def _language_tokens_for(code2: str) -> set[str]:
     tokens = {code2.lower()}
+    for alias, mapped_code2 in _CUSTOM_CODE2_ALIASES.items():
+        if mapped_code2 == code2.lower():
+            tokens.add(alias)
     alpha3 = alpha3_from_alpha2(code2)
     if alpha3:
         tokens.add(alpha3.lower())
@@ -285,6 +290,28 @@ def _language_tokens_for(code2: str) -> set[str]:
         tokens.add(custom.language.lower())
         tokens.add(custom.alpha3.lower())
     return tokens
+
+
+def _normalize_external_language_token(raw_token: str) -> Optional[str]:
+    token = (raw_token or '').strip().lower()
+    if token in ('', 'und', 'unknown'):
+        return None
+    return _normalize_embedded_language(token)
+
+
+def _parse_external_suffix_tokens(suffix_tokens: list[str]) -> tuple[list[str], bool]:
+    if len(suffix_tokens) >= 2 and suffix_tokens[0] == _TRANSLATED_MARKER:
+        return suffix_tokens[1:], True
+    return suffix_tokens, False
+
+
+def _extract_external_suffix_tokens(video_path: str, subtitle_path: str) -> Optional[list[str]]:
+    video_stem = os.path.splitext(os.path.basename(video_path))[0]
+    sub_stem = os.path.splitext(os.path.basename(subtitle_path))[0]
+    prefix = f'{video_stem}.'
+    if not sub_stem.startswith(prefix):
+        return None
+    return [tok.lower() for tok in sub_stem[len(prefix):].split('.') if tok]
 
 
 def _scan_external_subtitles_on_disk(video_path: str, code2: str) -> list[ExternalSubtitleSource]:
@@ -305,6 +332,7 @@ def _scan_external_subtitles_on_disk(video_path: str, code2: str) -> list[Extern
                     extension=ext,
                     forced_tag=False,
                     hi_tag=hi_flag,
+                    m49_language_tag=bool(getattr(settings.general, 'use_m49_language_tag', False)),
                 )
                 target_dir = get_target_folder(video_path)
                 if target_dir:
@@ -315,7 +343,7 @@ def _scan_external_subtitles_on_disk(video_path: str, code2: str) -> list[Extern
     except Exception:
         pass
 
-    # Also scan directory for external files matching <video_stem>.<lang>[.<modifier>].<ext>
+    # Also scan directory for external files matching <video_stem>[.Translated].<lang>[.<modifier>].<ext>
     for folder in _candidate_subtitle_dirs(video_path):
         if not os.path.isdir(folder):
             continue
@@ -332,13 +360,23 @@ def _scan_external_subtitles_on_disk(video_path: str, code2: str) -> list[Extern
                 continue
             if not stem.startswith(prefix):
                 continue
-            suffix_tokens = [tok.lower() for tok in stem[len(prefix):].split('.') if tok]
+            raw_tokens = [tok.lower() for tok in stem[len(prefix):].split('.') if tok]
+            suffix_tokens, is_translated = _parse_external_suffix_tokens(raw_tokens)
             if not suffix_tokens or 'forced' in suffix_tokens:
                 continue
-            if any(tok in lang_tokens for tok in suffix_tokens[:1]):
+            first_tok = suffix_tokens[0]
+            if first_tok in lang_tokens or _normalize_external_language_token(first_tok) == code2:
                 seen_paths.add(full_path)
                 is_hi = any(tok in _HI_MARKERS for tok in suffix_tokens[1:])
-                matches.append(ExternalSubtitleSource(path=full_path, hi=is_hi, forced=False, language_code2=code2))
+                matches.append(
+                    ExternalSubtitleSource(
+                        path=full_path,
+                        hi=is_hi,
+                        forced=False,
+                        language_code2=code2,
+                        is_translated=is_translated,
+                    )
+                )
 
     return matches
 
@@ -373,19 +411,29 @@ def _scan_any_external_subtitles_on_disk(
                 continue
             if not stem.startswith(prefix):
                 continue
-            suffix_tokens = [tok.lower() for tok in stem[len(prefix):].split('.') if tok]
+            raw_tokens = [tok.lower() for tok in stem[len(prefix):].split('.') if tok]
+            if not raw_tokens or raw_tokens == [_TRANSLATED_MARKER]:
+                continue
+            suffix_tokens, is_translated = _parse_external_suffix_tokens(raw_tokens)
             if not suffix_tokens or 'forced' in suffix_tokens:
                 continue
-            if exclude_tokens and suffix_tokens[0] in exclude_tokens:
+            first_tok = suffix_tokens[0]
+            if exclude_tokens and first_tok in exclude_tokens:
                 continue
-            detected_code2 = _normalize_embedded_language(suffix_tokens[0])
+            detected_code2 = _normalize_external_language_token(first_tok)
             if exclude_code2 and detected_code2 == exclude_code2:
                 continue
             hi_tokens = suffix_tokens if detected_code2 is None else suffix_tokens[1:]
             is_hi = any(tok in _HI_MARKERS for tok in hi_tokens)
             seen_paths.add(full_path)
             matches.append(
-                ExternalSubtitleSource(path=full_path, hi=is_hi, forced=False, language_code2=detected_code2)
+                ExternalSubtitleSource(
+                    path=full_path,
+                    hi=is_hi,
+                    forced=False,
+                    language_code2=detected_code2,
+                    is_translated=is_translated,
+                )
             )
 
     return matches
@@ -408,23 +456,29 @@ def find_external_source_subtitle(
             continue
         if os.path.splitext(path)[1].lower() not in EXTERNAL_SOURCE_EXTENSIONS:
             continue
+        raw_tokens = _extract_external_suffix_tokens(video_path, path)
+        suffix_tokens, is_translated = _parse_external_suffix_tokens(raw_tokens or [])
         if is_auto:
             sub_code2 = _normalize_code2(sub.get('code2'))
+            if sub_code2 is None and raw_tokens == [_TRANSLATED_MARKER]:
+                continue
             if exclude_code2 and sub_code2 == exclude_code2:
                 continue
-            if sub_code2 is None and exclude_tokens:
-                stem = os.path.splitext(os.path.basename(path))[0]
-                video_stem = os.path.splitext(os.path.basename(video_path))[0]
-                if stem.startswith(f'{video_stem}.'):
-                    first_tok = stem[len(video_stem) + 1:].split('.', 1)[0].lower()
-                    if first_tok in exclude_tokens:
-                        continue
+            if sub_code2 is None and suffix_tokens:
+                first_tok = suffix_tokens[0]
+                if exclude_tokens and first_tok in exclude_tokens:
+                    continue
+                parsed_code2 = _normalize_external_language_token(first_tok)
+                if exclude_code2 and parsed_code2 == exclude_code2:
+                    continue
+                sub_code2 = parsed_code2
             candidates.append(
                 ExternalSubtitleSource(
                     path=path,
                     hi=bool(sub.get('hi')),
                     forced=False,
                     language_code2=sub_code2,
+                    is_translated=is_translated,
                 )
             )
         elif sub.get('code2') == source_code2:
@@ -434,6 +488,7 @@ def find_external_source_subtitle(
                     hi=bool(sub.get('hi')),
                     forced=False,
                     language_code2=source_code2,
+                    is_translated=is_translated,
                 )
             )
 
@@ -448,6 +503,7 @@ def find_external_source_subtitle(
 
     candidates.sort(
         key=lambda item: (
+            item.is_translated,
             item.hi,
             item.language_code2 is None,
             EXTERNAL_SOURCE_EXTENSIONS.index(os.path.splitext(item.path)[1].lower()),
