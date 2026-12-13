@@ -69,6 +69,15 @@ class SubtitlesAutoTranslate(Resource):
         use_pipeline = bool(getattr(settings.translator, 'use_subtitle_pipeline', False))
         target_langs = list(dict.fromkeys(dst for _, dst in pairs))
 
+        def _enqueue_pipeline(kind, ids):
+            # The pipeline targets what Bazarr reports as missing, unless the caller named a target explicitly.
+            from subtitles.tools import pipeline
+            if source_language and target_language:
+                for item_id in ids:
+                    pipeline.enqueue_for_languages(kind, item_id, target_langs, trigger='manual')
+            else:
+                pipeline.enqueue_pipeline_for_missing(kind, ids, trigger='manual')
+
         try:
             if media_type == 'episode':
                 row = database.execute(
@@ -77,13 +86,7 @@ class SubtitlesAutoTranslate(Resource):
                 if not row:
                     return 'Episode not found', 404
                 if use_pipeline:
-                    from subtitles.tools.pipeline import enqueue_subtitle_pipeline
-                    enqueue_subtitle_pipeline(
-                        media_type='episode',
-                        media_id=media_id,
-                        target_languages=target_langs,
-                        trigger='manual',
-                    )
+                    _enqueue_pipeline('episode', [media_id])
                 else:
                     auto_translate_media(
                         media_type='episode',
@@ -99,13 +102,7 @@ class SubtitlesAutoTranslate(Resource):
                 if not row:
                     return 'Movie not found', 404
                 if use_pipeline:
-                    from subtitles.tools.pipeline import enqueue_subtitle_pipeline
-                    enqueue_subtitle_pipeline(
-                        media_type='movie',
-                        media_id=media_id,
-                        target_languages=target_langs,
-                        trigger='manual',
-                    )
+                    _enqueue_pipeline('movie', [media_id])
                 else:
                     auto_translate_media(
                         media_type='movie',
@@ -124,14 +121,7 @@ class SubtitlesAutoTranslate(Resource):
                     select(TableEpisodes.sonarrEpisodeId).where(TableEpisodes.sonarrSeriesId == media_id)
                 ).all()
                 if use_pipeline:
-                    from subtitles.tools.pipeline import enqueue_subtitle_pipeline
-                    for ep in episodes:
-                        enqueue_subtitle_pipeline(
-                            media_type='episode',
-                            media_id=ep.sonarrEpisodeId,
-                            target_languages=target_langs,
-                            trigger='manual',
-                        )
+                    _enqueue_pipeline('episode', [ep.sonarrEpisodeId for ep in episodes])
                 else:
                     for ep in episodes:
                         auto_translate_media(

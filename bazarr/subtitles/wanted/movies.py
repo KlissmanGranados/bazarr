@@ -307,6 +307,8 @@ def wanted_search_missing_subtitles_movies(job_id=None, wait_for_completion=Fals
 
 
 def _run_wanted_search_missing_subtitles_movies(job_id, pending_failed_attempts):
+    from subtitles.tools import pipeline
+
     job = jobs_queue.get_job(job_id=job_id)
     adaptive_search_policy = get_adaptive_search_policy()
     exclusion_clause = get_exclusion_clause('movie')
@@ -344,6 +346,10 @@ def _run_wanted_search_missing_subtitles_movies(job_id, pending_failed_attempts)
                 processed_count += 1
                 jobs_queue.update_job_progress(job_id=job_id, progress_value=processed_count,
                                                progress_message=movie.title)
+
+                if pipeline.is_enabled():
+                    pipeline.enqueue_for_languages('movie', movie.radarrId, due_languages, trigger='wanted')
+                    continue
 
                 providers = get_providers()
                 if providers:

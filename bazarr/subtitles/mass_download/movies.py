@@ -22,10 +22,15 @@ from ..download import generate_subtitles
 from ..language_utils import has_unindexed_external_subtitle, resolve_audio_language
 from ..serialization import missing_subtitle_to_language_tuple
 from ..wanted_state import get_missing_languages, missing_subtitles_need_calculation
+from .series import _delegate_language_to_pipeline, _delegate_missing_to_pipeline
 
 
 def movies_download_subtitles(no: int | None, job_id: int | None = None, job_sub_function: bool = False,
                                fallback_allowed: bool = False) -> None:
+    # No local variable may be created before add_job_from_function: it binds caller locals to the signature.
+    if _delegate_missing_to_pipeline('movie', no):
+        return
+
     if not job_sub_function and not job_id:
         jobs_queue.add_job_from_function(f"""Downloading missing subtitles for """
                                          f"""{database.scalar(select(TableMovies.title)
@@ -126,6 +131,9 @@ def movies_download_subtitles(no: int | None, job_id: int | None = None, job_sub
 
 
 def movie_download_specific_subtitles(radarr_id, language, hi, forced, job_id=None):
+    if _delegate_language_to_pipeline('movie', radarr_id, language, forced):
+        return
+
     if not job_id:
         return jobs_queue.add_job_from_function("Searching subtitles", progress_max=1, is_progress=False)
 

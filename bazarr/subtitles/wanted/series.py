@@ -292,6 +292,8 @@ def wanted_search_missing_subtitles_series(job_id=None, wait_for_completion=Fals
 
 
 def _run_wanted_search_missing_subtitles_series(job_id, pending_failed_attempts):
+    from subtitles.tools import pipeline
+
     job = jobs_queue.get_job(job_id=job_id)
     adaptive_search_policy = get_adaptive_search_policy()
     exclusion_clause = get_exclusion_clause('series')
@@ -348,6 +350,10 @@ def _run_wanted_search_missing_subtitles_series(job_id, pending_failed_attempts)
                     progress_message=f'{episode.title} - S{season_part}E{episode_part}'
                                      f' - {episode.episodeTitle}',
                 )
+
+                if pipeline.is_enabled():
+                    pipeline.enqueue_for_languages('episode', episode.sonarrEpisodeId, due_languages, trigger='wanted')
+                    continue
 
                 providers = get_providers()
                 if providers:

@@ -82,14 +82,29 @@ def _missing_target_languages(media_type: str, media_id: int) -> list[str]:
     return _extract_missing_target_languages(SimpleNamespace(missing_subtitles=list(raw or [])))
 
 
-def enqueue_pipeline_for_missing(media_type: str, media_ids: Iterable[int], trigger: str = 'manual') -> int:
+def is_enabled() -> bool:
+    """True when every subtitle search must go through this pipeline instead of the classic search."""
+    return bool(getattr(settings.translator, 'use_subtitle_pipeline', False))
+
+
+def enqueue_for_languages(media_type: str, media_id: int, language_tokens: Iterable[str], trigger: str = 'search') -> bool:
+    """Enqueue the pipeline for the given language tokens ('es', 'es:hi'); forced tokens are ignored."""
+    from types import SimpleNamespace
+
+    targets = _extract_missing_target_languages(SimpleNamespace(missing_subtitles=list(language_tokens or [])))
+    if not targets:
+        return False
+    return bool(enqueue_subtitle_pipeline(
+        media_type=media_type, media_id=int(media_id), target_languages=targets, trigger=trigger
+    ))
+
+
+def enqueue_pipeline_for_missing(media_type: str, media_ids: Iterable[int], trigger: str = 'search') -> int:
     """Enqueue the pipeline for each media that has missing languages; return how many were enqueued."""
     enqueued = 0
     for media_id in media_ids:
         targets = _missing_target_languages(media_type, int(media_id))
-        if not targets:
-            continue
-        if enqueue_subtitle_pipeline(
+        if targets and enqueue_subtitle_pipeline(
             media_type=media_type, media_id=int(media_id), target_languages=targets, trigger=trigger
         ):
             enqueued += 1
@@ -577,6 +592,19 @@ def _whisper_path_for(video_path: str, lang_code2: str) -> str:
     return resolve_whisper_subtitle_path(video_path, lang_obj, dest_extension='.srt', forced=False, hi=False)
 
 
+def _find_existing_whisper_subtitle(video_path: str) -> tuple[Optional[str], Optional[str]]:
+    """Return (path, code2) of any Video.Whisper.<lang>.srt already saved for this video."""
+    import glob
+
+    reference = _whisper_path_for(video_path, 'en')
+    prefix = reference[: -len('en.srt')]
+    for candidate in sorted(glob.glob(glob.escape(prefix) + '*.srt')):
+        code2 = _normalize_code2(candidate[len(prefix):-len('.srt')].split('.', 1)[0])
+        if code2:
+            return candidate, code2
+    return None, None
+
+
 def run_pipeline_whisper_stage(
     media_type: str,
     media_id: int,
@@ -590,13 +618,25 @@ def run_pipeline_whisper_stage(
     if not video_path or not os.path.isfile(video_path):
         return {'status': 'missing_video', 'whisper_path': None, 'next_stage': None}
 
-    targets = _normalize_target_list(target_languages)
+    existing_subtitles = _load_existing_subtitles(media_type, int(media_id))
+    targets = [
+        target for target in _normalize_target_list(target_languages)
+        if not has_target_subtitle(video_path, target, existing_subtitles)
+    ]
+    if not targets:
+        # Every target appeared while this job waited in the Whisper lane: nothing left to transcribe.
+        return {'status': 'already_resolved', 'whisper_path': None, 'next_stage': None}
     preferred_audio_lang = _normalize_code2(_detect_primary_audio_language(metadata))
 
-    whisper_path = _whisper_path_for(video_path, preferred_audio_lang) if preferred_audio_lang else None
-    if whisper_path and os.path.isfile(whisper_path):
-        # A previous run already transcribed this audio language: reuse it instead of re-running Whisper.
-        lang_code2 = preferred_audio_lang
+    if preferred_audio_lang:
+        whisper_path = _whisper_path_for(video_path, preferred_audio_lang)
+        existing_lang = preferred_audio_lang if os.path.isfile(whisper_path) else None
+    else:
+        # Unknown audio language: any earlier transcription of this video is the native one.
+        whisper_path, existing_lang = _find_existing_whisper_subtitle(video_path)
+    if whisper_path and existing_lang:
+        # A previous run already transcribed this audio: reuse it instead of re-running Whisper.
+        lang_code2 = existing_lang
         logger.info('Pipeline reusing existing Whisper subtitle: %s', whisper_path)
     else:
         srt_text, detected_code2 = _transcribe_with_whisper_service(

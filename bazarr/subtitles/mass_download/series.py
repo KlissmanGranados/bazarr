@@ -25,7 +25,42 @@ from ..serialization import missing_subtitle_to_language_tuple
 from ..wanted_state import get_missing_languages, get_missing_languages_map, missing_subtitles_need_calculation
 
 
+def _delegate_series_to_pipeline(series_id) -> bool:
+    """Queue the subtitle pipeline for every episode of the series when it is enabled."""
+    from subtitles.tools import pipeline
+    if not pipeline.is_enabled():
+        return False
+    episode_ids = [row.sonarrEpisodeId for row in database.execute(
+        select(TableEpisodes.sonarrEpisodeId)
+        .where(TableEpisodes.sonarrSeriesId == series_id)
+        .order_by(TableEpisodes.season, TableEpisodes.episode))]
+    pipeline.enqueue_pipeline_for_missing('episode', episode_ids, trigger='search')
+    return True
+
+
+def _delegate_missing_to_pipeline(media_type, media_id) -> bool:
+    """Queue the subtitle pipeline for the media's missing languages when it is enabled."""
+    from subtitles.tools import pipeline
+    if not pipeline.is_enabled():
+        return False
+    pipeline.enqueue_pipeline_for_missing(media_type, [media_id], trigger='search')
+    return True
+
+
+def _delegate_language_to_pipeline(media_type, media_id, language, forced) -> bool:
+    """Queue the subtitle pipeline for one language when it is enabled; forced subtitles stay on the classic search."""
+    from subtitles.tools import pipeline
+    if not pipeline.is_enabled() or forced == "True":
+        return False
+    pipeline.enqueue_for_languages(media_type, media_id, [language], trigger='manual')
+    return True
+
+
 def series_download_subtitles(no, job_id=None, job_sub_function=False):
+    # No local variable may be created before add_job_from_function: it binds caller locals to the signature.
+    if _delegate_series_to_pipeline(no):
+        return
+
     if not job_sub_function and not job_id:
         jobs_queue.add_job_from_function(f"""Downloading missing subtitles for {database.scalar(
             select(TableShows.title).where(TableShows.sonarrSeriesId == no)) or 'Unknown Series'}""", is_progress=True, is_cancellable=True)
@@ -105,6 +140,9 @@ def series_download_subtitles(no, job_id=None, job_sub_function=False):
 
 def episode_download_subtitles(no: int | None, job_id: int | None = None, job_sub_function: bool = False, providers_list: list[str] | None = None, fallback_allowed: bool = False,
                                missing_languages: list[str] | None = None) -> None:
+    if _delegate_missing_to_pipeline('episode', no):
+        return
+
     if not job_sub_function and not job_id:
         jobs_queue.add_job_from_function(f"""Downloading missing subtitles for {database.scalar(
             select(TableShows.title).join(TableEpisodes).where(TableEpisodes.sonarrEpisodeId == no)) or 'Unknown Series'}""", is_progress=True)
@@ -216,6 +254,9 @@ def episode_download_subtitles(no: int | None, job_id: int | None = None, job_su
 
 
 def episode_download_specific_subtitles(sonarr_series_id, sonarr_episode_id, language, hi, forced, job_id=None):
+    if _delegate_language_to_pipeline('episode', sonarr_episode_id, language, forced):
+        return
+
     if not job_id:
         return jobs_queue.add_job_from_function("Searching subtitles", progress_max=1, is_progress=False)
 

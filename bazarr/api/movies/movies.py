@@ -8,7 +8,6 @@ from flask_restx import Resource, Namespace, reqparse, fields, marshal
 from app.database import TableMissingSubtitles, TableMovies, database, update, select, func, get_subtitles_map
 from radarr.sync.movies import update_one_movie
 from subtitles.indexer.movies import list_missing_subtitles_movies, movies_scan_subtitles
-from app.config import settings
 from app.event_handler import event_stream
 from subtitles.wanted import wanted_search_missing_subtitles_movies
 from subtitles.wanted_state import get_missing_languages_map
@@ -222,10 +221,6 @@ class Movies(Resource):
             movies_scan_subtitles(radarrid)
             return '', 204
         elif action == "search-missing":
-            if settings.translator.use_subtitle_pipeline:
-                from subtitles.tools import pipeline
-                pipeline.enqueue_pipeline_for_missing('movie', [radarrid], trigger='manual')
-                return '', 204
             try:
                 movies_download_subtitles(radarrid)
             except OSError:

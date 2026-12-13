@@ -9,9 +9,15 @@ from radarr.sync.movies import update_one_movie
 from subtitles.mass_download import movies_download_subtitles
 from subtitles.indexer.movies import store_subtitles_movie
 from subtitles.tools.translate.auto_translate import trigger_auto_translate_on_import
+
 from utilities.path_mappings import path_mappings
 
 from ..utils import authenticate
+
+
+def pipeline_enabled():
+    from subtitles.tools import pipeline
+    return pipeline.is_enabled()
 
 
 api_ns_webhooks_radarr = Namespace(
@@ -105,7 +111,8 @@ class WebHooksRadarr(Resource):
             return message, 200
 
         store_subtitles_movie(movie.radarrId)
-        trigger_auto_translate_on_import('movie', movie.radarrId)
+        if not pipeline_enabled():
+            trigger_auto_translate_on_import('movie', movie.radarrId)
         movies_download_subtitles(
             no=movie.radarrId,
             fallback_allowed=settings.general.use_whisper_fallback
