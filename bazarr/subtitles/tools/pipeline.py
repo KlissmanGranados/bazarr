@@ -329,9 +329,9 @@ def _transcribe_with_whisper_service(
     job_id: Optional[int] = None,
     target_languages: Optional[Iterable[str]] = None,
 ) -> tuple[Optional[str], Optional[str]]:
-    """Transcribe primary audio track in its native language using Whisper ASR Webservice.
+    """Run Whisper ASR Webservice on the primary audio track.
 
-    Returns (srt_text, detected_code2).
+    Returns (srt_text, output_code2): English unless the audio is English or already in a target language.
     """
     endpoint = (getattr(settings.whisperai, 'endpoint', '') or '').strip().rstrip('/')
     if not endpoint:
@@ -339,21 +339,18 @@ def _transcribe_with_whisper_service(
 
     jobs_queue.raise_if_cancel_requested(job_id)
 
+    from app.get_providers import get_providers_auth
     from subliminal_patch.providers.whisperai import WhisperAIProvider
-    from utilities.binaries import get_binary
 
-    ffmpeg_path = get_binary('ffmpeg') or shutil.which('ffmpeg')
-    ffprobe_path = get_binary('ffprobe') or shutil.which('ffprobe')
-    timeout = int(getattr(settings.whisperai, 'timeout', 3600) or 3600)
-    response_timeout = int(getattr(settings.whisperai, 'response', 5) or 5)
+    # Build the provider from the same settings Bazarr uses for the whisperai provider (loglevel,
+    # pass_video_name, ffmpeg/ffprobe paths...), so both stay in step.
+    whisper_config = dict(get_providers_auth()['whisperai'])
+    ffmpeg_path = whisper_config.get('ffmpeg_path') or shutil.which('ffmpeg')
+    whisper_config['ffmpeg_path'] = ffmpeg_path
+    whisper_config['ffprobe_path'] = whisper_config.get('ffprobe_path') or shutil.which('ffprobe')
+    timeout = int(whisper_config.get('timeout') or 3600)
 
-    provider = WhisperAIProvider(
-        endpoint=endpoint,
-        response=response_timeout,
-        timeout=timeout,
-        ffmpeg_path=ffmpeg_path,
-        ffprobe_path=ffprobe_path,
-    )
+    provider = WhisperAIProvider(**whisper_config)
     provider.initialize()
     try:
         audio_code2 = _normalize_code2(preferred_audio_lang)
@@ -366,7 +363,10 @@ def _transcribe_with_whisper_service(
             task, output_code2 = 'translate', 'en'
 
         jobs_queue.raise_if_cancel_requested(job_id)
-        audio_bytes = provider.encode_audio_stream(video_path, ffmpeg_path)
+        # Send the audio track in the language Whisper is told to expect (falls back to the first track).
+        audio_bytes = provider.encode_audio_stream(
+            video_path, ffmpeg_path, alpha3_from_alpha2(audio_code2) if audio_code2 else None
+        )
         params = {'task': task, 'output': 'srt', 'encode': 'false'}
         if audio_code2:
             params['language'] = audio_code2

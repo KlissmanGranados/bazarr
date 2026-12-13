@@ -21,7 +21,7 @@ class _FakeWhisperProvider:
     def detect_language(self, _path):
         pytest.fail('language detection is not needed to translate into English')
 
-    def encode_audio_stream(self, _path, _ffmpeg):
+    def encode_audio_stream(self, _path, _ffmpeg, audio_stream_language=None):
         return b'audio'
 
 
@@ -108,3 +108,35 @@ def test_whisper_stage_reuses_existing_english_whisper_file(monkeypatch, tmp_pat
     assert res['whisper_path'] == str(english)
     assert english.read_text(encoding='utf-8') == 'ORIGINAL'
     assert queued[0]['kwargs']['source_lang'] == 'en'
+
+
+def test_whisper_service_builds_the_real_provider_from_bazarr_settings(monkeypatch):
+    # Regression: the pipeline built WhisperAIProvider without loglevel/pass_video_name and crashed in production.
+    import app.get_providers as get_providers_module
+    import subliminal_patch.providers.whisperai as whisperai
+
+    monkeypatch.setitem(settings.whisperai, 'endpoint', 'http://whisper:9000')
+    monkeypatch.setattr(get_providers_module, '_FFMPEG_BINARY', '/usr/bin/ffmpeg')
+    monkeypatch.setattr(get_providers_module, '_FFPROBE_BINARY', '/usr/bin/ffprobe')
+    encoded = []
+    monkeypatch.setattr(whisperai.WhisperAIProvider, 'encode_audio_stream',
+                        lambda self, path, _ffmpeg, audio_stream_language=None: encoded.append(
+                            (path, audio_stream_language)) or b'audio')
+    calls = []
+
+    def fake_post(url, params=None, files=None, timeout=None):
+        calls.append((url, dict(params)))
+        return SimpleNamespace(text='1\n00:00:01,000 --> 00:00:02,000\nHello\n', raise_for_status=lambda: None)
+
+    monkeypatch.setattr(pipeline.requests, 'post', fake_post)
+
+    text, code = pipeline._transcribe_with_whisper_service(
+        video_path='/x/Video.mkv', preferred_audio_lang='ja', target_languages=['es']
+    )
+
+    assert code == 'en'
+    assert text.startswith('1\n')
+    assert calls == [('http://whisper:9000/asr', {
+        'task': 'translate', 'output': 'srt', 'encode': 'false', 'language': 'ja'})]
+    # The audio track sent to Whisper is the one in the language Whisper is told to expect.
+    assert encoded == [('/x/Video.mkv', 'jpn')]
