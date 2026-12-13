@@ -242,6 +242,7 @@ validators = [
     Validator('translator.auto_translate_manual_enabled', must_exist=True, default=True, is_type_of=bool),
     Validator('translator.auto_translate_on_import', must_exist=True, default=False, is_type_of=bool),
     Validator('translator.auto_translate_original_format', must_exist=True, default=True, is_type_of=bool),
+    Validator('translator.use_subtitle_pipeline', must_exist=True, default=False, is_type_of=bool),
 
     # sonarr section
     Validator('sonarr.ip', must_exist=True, default='127.0.0.1', is_type_of=str),

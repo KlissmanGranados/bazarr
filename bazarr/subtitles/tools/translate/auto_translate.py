@@ -782,9 +782,13 @@ def auto_translate_media(
 
 
 def trigger_auto_translate_on_import(media_type: str, media_id: int, is_signalr: bool = False) -> bool:
-    """Enqueue automatic translation for newly imported/indexed media if import trigger is active."""
+    """Enqueue automatic translation (or unified 3-queue pipeline) for newly imported/indexed media."""
     if not getattr(settings.translator, 'auto_translate_on_import', False):
         return False
+
+    if getattr(settings.translator, 'use_subtitle_pipeline', False):
+        from subtitles.tools.pipeline import trigger_subtitle_pipeline_on_import
+        return trigger_subtitle_pipeline_on_import(media_type, media_id, is_signalr=is_signalr)
 
     pairs = parse_auto_translate_pairs()
     if not pairs:
@@ -802,5 +806,7 @@ def trigger_auto_translate_on_import(media_type: str, media_id: int, is_signalr:
         },
         is_progress=True,
         is_signalr=is_signalr,
+        queue_lane='translate',
+        media_key=(media_type, int(media_id)),
     )
     return bool(queued)

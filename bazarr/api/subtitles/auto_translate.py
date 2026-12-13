@@ -66,6 +66,8 @@ class SubtitlesAutoTranslate(Resource):
             original_format = str(raw_original_format).strip().lower() == 'true'
 
         pair_strings = [f'{src}:{dst}' for src, dst in pairs]
+        use_pipeline = bool(getattr(settings.translator, 'use_subtitle_pipeline', False))
+        target_langs = list(dict.fromkeys(dst for _, dst in pairs))
 
         try:
             if media_type == 'episode':
@@ -74,26 +76,44 @@ class SubtitlesAutoTranslate(Resource):
                 ).first()
                 if not row:
                     return 'Episode not found', 404
-                auto_translate_media(
-                    media_type='episode',
-                    media_id=media_id,
-                    trigger='manual',
-                    pairs=pair_strings,
-                    original_format=original_format,
-                )
+                if use_pipeline:
+                    from subtitles.tools.pipeline import enqueue_subtitle_pipeline
+                    enqueue_subtitle_pipeline(
+                        media_type='episode',
+                        media_id=media_id,
+                        target_languages=target_langs,
+                        trigger='manual',
+                    )
+                else:
+                    auto_translate_media(
+                        media_type='episode',
+                        media_id=media_id,
+                        trigger='manual',
+                        pairs=pair_strings,
+                        original_format=original_format,
+                    )
             elif media_type == 'movie':
                 row = database.execute(
                     select(TableMovies.radarrId).where(TableMovies.radarrId == media_id)
                 ).first()
                 if not row:
                     return 'Movie not found', 404
-                auto_translate_media(
-                    media_type='movie',
-                    media_id=media_id,
-                    trigger='manual',
-                    pairs=pair_strings,
-                    original_format=original_format,
-                )
+                if use_pipeline:
+                    from subtitles.tools.pipeline import enqueue_subtitle_pipeline
+                    enqueue_subtitle_pipeline(
+                        media_type='movie',
+                        media_id=media_id,
+                        target_languages=target_langs,
+                        trigger='manual',
+                    )
+                else:
+                    auto_translate_media(
+                        media_type='movie',
+                        media_id=media_id,
+                        trigger='manual',
+                        pairs=pair_strings,
+                        original_format=original_format,
+                    )
             else:
                 show = database.execute(
                     select(TableShows.sonarrSeriesId).where(TableShows.sonarrSeriesId == media_id)
@@ -103,14 +123,24 @@ class SubtitlesAutoTranslate(Resource):
                 episodes = database.execute(
                     select(TableEpisodes.sonarrEpisodeId).where(TableEpisodes.sonarrSeriesId == media_id)
                 ).all()
-                for ep in episodes:
-                    auto_translate_media(
-                        media_type='episode',
-                        media_id=ep.sonarrEpisodeId,
-                        trigger='manual',
-                        pairs=pair_strings,
-                        original_format=original_format,
-                    )
+                if use_pipeline:
+                    from subtitles.tools.pipeline import enqueue_subtitle_pipeline
+                    for ep in episodes:
+                        enqueue_subtitle_pipeline(
+                            media_type='episode',
+                            media_id=ep.sonarrEpisodeId,
+                            target_languages=target_langs,
+                            trigger='manual',
+                        )
+                else:
+                    for ep in episodes:
+                        auto_translate_media(
+                            media_type='episode',
+                            media_id=ep.sonarrEpisodeId,
+                            trigger='manual',
+                            pairs=pair_strings,
+                            original_format=original_format,
+                        )
         except AutoTranslationDisabledError as error:
             return str(error), 409
 

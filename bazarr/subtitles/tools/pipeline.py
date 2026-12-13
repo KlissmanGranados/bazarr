@@ -1,0 +1,603 @@
+# coding=utf-8
+
+import ast
+import logging
+import os
+import shutil
+import tempfile
+from typing import Iterable, Optional
+
+import requests
+from subliminal_patch.core import get_subtitle_path
+from subzero.language import Language
+
+from app.config import settings
+from app.jobs_queue import JobCanceled, jobs_queue
+from languages.get_languages import alpha2_from_alpha3, alpha3_from_alpha2
+from subtitles.tools.translate.auto_translate import (
+    AUTO_SOURCE_LANG,
+    EmbeddedSubtitleTrack,
+    _load_media_context,
+    _normalize_code2,
+    extract_embedded_track,
+    find_embedded_source_track,
+    find_external_source_subtitle,
+    has_target_subtitle,
+    parse_auto_translate_pairs,
+)
+from subtitles.tools.translate.core.translator_utils import convert_language_codes
+from subtitles.tools.translate.main import (
+    resolve_whisper_subtitle_path,
+    translate_subtitles_file,
+)
+from utilities.helper import get_target_folder
+
+logger = logging.getLogger(__name__)
+
+
+def _normalize_target_list(targets: Optional[Iterable[str]]) -> list[str]:
+    resolved: list[str] = []
+    for item in targets or []:
+        code = _normalize_code2(item)
+        if code and code != AUTO_SOURCE_LANG and code not in resolved:
+            resolved.append(code)
+    return resolved
+
+
+def _extract_missing_target_languages(metadata) -> list[str]:
+    raw_missing = getattr(metadata, 'missing_subtitles', None)
+    if not raw_missing:
+        return []
+    if isinstance(raw_missing, str):
+        try:
+            raw_missing = ast.literal_eval(raw_missing)
+        except (ValueError, SyntaxError):
+            return []
+    targets: list[str] = []
+    for entry in raw_missing or []:
+        if isinstance(entry, dict):
+            if entry.get('forced'):
+                continue
+            code = entry.get('code2') or entry.get('code3')
+        elif isinstance(entry, str):
+            if ':forced' in entry.lower():
+                continue
+            code = entry.split(':', 1)[0]
+        else:
+            continue
+        norm = _normalize_code2(code)
+        if norm and norm not in targets:
+            targets.append(norm)
+    return targets
+
+
+def _configured_sources_for_target(target_code2: str) -> list[str]:
+    """Return user-configured source languages (and optional 'auto') for target_code2 in configured order."""
+    pairs = parse_auto_translate_pairs(getattr(settings.translator, 'auto_translate_pairs', []) or [])
+    sources: list[str] = []
+    for src, dst in pairs:
+        if dst == target_code2 and src not in sources:
+            sources.append(src)
+    return sources
+
+
+def _media_display_label(media_type: str, media_id: int, metadata=None, video_path: str = '') -> str:
+    if metadata is not None:
+        title = getattr(metadata, 'title', None) or getattr(metadata, 'seriesTitle', None)
+        if media_type == 'episode':
+            season = getattr(metadata, 'season', None)
+            episode = getattr(metadata, 'episode', None)
+            if title and season is not None and episode is not None:
+                return f'{title} S{int(season):02d}E{int(episode):02d}'
+        if title:
+            return str(title)
+    if video_path:
+        return os.path.splitext(os.path.basename(video_path))[0]
+    return f'{media_type}:{media_id}'
+
+
+def _resolve_standard_subtitle_path(video_path: str, code2: str, extension: str, hi: bool = False) -> str:
+    lang_obj, _ = convert_language_codes(code2, forced=False, hi=hi)
+    alongside = get_subtitle_path(
+        video_path,
+        language=lang_obj if isinstance(lang_obj, Language) else lang_obj.subzero_language(),
+        extension=extension,
+        forced_tag=False,
+        hi_tag=hi,
+        m49_language_tag=settings.general.use_m49_language_tag,
+    )
+    target_dir = get_target_folder(video_path)
+    if target_dir:
+        return os.path.join(target_dir, os.path.basename(alongside))
+    return alongside
+
+
+def extract_and_persist_embedded_subtitle(
+    video_path: str,
+    track: EmbeddedSubtitleTrack,
+    lang_code2: Optional[str] = None,
+) -> Optional[str]:
+    """Extract an embedded subtitle track and persist it alongside the video without overwriting existing files."""
+    effective_lang = _normalize_code2(lang_code2 or track.language_code2)
+    if effective_lang:
+        dest_path = _resolve_standard_subtitle_path(video_path, effective_lang, track.extension, hi=track.hi)
+    else:
+        base_root = os.path.splitext(video_path)[0]
+        target_dir = get_target_folder(video_path)
+        filename = f'{os.path.basename(base_root)}{track.extension}'
+        dest_path = os.path.join(target_dir, filename) if target_dir else f'{base_root}{track.extension}'
+
+    if os.path.isfile(dest_path) and os.path.getsize(dest_path) > 0:
+        return dest_path
+
+    with tempfile.TemporaryDirectory(prefix='bazarr_pipeline_extract_') as tmpdir:
+        extracted = extract_embedded_track(video_path, track, tmpdir, effective_lang or 'und')
+        if not extracted or not os.path.isfile(extracted):
+            return None
+        os.makedirs(os.path.dirname(dest_path) or '.', exist_ok=True)
+        shutil.copy2(extracted, dest_path)
+        return dest_path
+
+
+def _notify_postprocess(subtitle_path: str, media_type: str, metadata, media_id: int) -> None:
+    if metadata is None or not subtitle_path:
+        return
+    try:
+        from api.subtitles.subtitles import postprocess_subtitles
+        postprocess_subtitles(subtitle_path, media_type, metadata, media_id)
+    except Exception as exc:
+        logger.debug('Pipeline postprocess skipped for %s: %s', subtitle_path, exc)
+
+
+def _search_online_without_whisper(
+    media_type: str,
+    media_id: int,
+    video_path: str,
+    lang_code2: str,
+    metadata,
+    job_id: Optional[int] = None,
+) -> Optional[str]:
+    """Search online subtitle providers (excluding whisperai) for lang_code2 and return downloaded path if any."""
+    enabled = [p for p in (settings.general.enabled_providers or []) if str(p).lower() != 'whisperai']
+    if not enabled:
+        return None
+
+    try:
+        from subtitles.download import generate_subtitles
+        from app.get_providers import get_providers_auth
+    except Exception as exc:
+        logger.debug('Online search unavailable in pipeline: %s', exc)
+        return None
+
+    alpha3 = alpha3_from_alpha2(lang_code2)
+    if not alpha3:
+        return None
+
+    title = getattr(metadata, 'title', None) or os.path.basename(video_path)
+    scene_name = getattr(metadata, 'sceneName', None) or 'None'
+    audio_lang = getattr(metadata, 'audio_language', None) or 'None'
+    sub_media_type = 'series' if media_type == 'episode' else 'movie'
+
+    try:
+        results = generate_subtitles(
+            path=video_path,
+            languages=[(lang_code2, False, False)],
+            audio_language=audio_lang,
+            sceneName=scene_name,
+            title=title,
+            media_type=sub_media_type,
+            providers_list=enabled,
+            providers_auth=get_providers_auth(),
+            job_id=job_id,
+        )
+        for item in results or []:
+            saved_path = getattr(item, 'path', None) or (item[0] if isinstance(item, (tuple, list)) and item else None)
+            if saved_path and os.path.isfile(saved_path):
+                return saved_path
+    except JobCanceled:
+        raise
+    except Exception as exc:
+        logger.warning('Online search (%s) failed for %s: %s', lang_code2, video_path, exc)
+        return None
+
+    # Check if generate_subtitles saved alongside video without returning path directly
+    found = find_external_source_subtitle(video_path, lang_code2)
+    return found.path if found else None
+
+
+def _detect_primary_audio_language(metadata) -> Optional[str]:
+    raw_audio = getattr(metadata, 'audio_language', None)
+    if not raw_audio:
+        return None
+    if isinstance(raw_audio, str):
+        try:
+            parsed = ast.literal_eval(raw_audio)
+            raw_audio = parsed
+        except (ValueError, SyntaxError):
+            raw_audio = [raw_audio]
+    if isinstance(raw_audio, (list, tuple)):
+        for entry in raw_audio:
+            if isinstance(entry, dict):
+                code = _normalize_code2(entry.get('code2') or entry.get('code3') or entry.get('name'))
+            else:
+                code = _normalize_code2(str(entry))
+            if code:
+                return code
+    return None
+
+
+def _transcribe_with_whisper_service(
+    video_path: str,
+    preferred_audio_lang: Optional[str] = None,
+    job_id: Optional[int] = None,
+) -> tuple[Optional[str], Optional[str]]:
+    """Transcribe primary audio track in its native language using Whisper ASR Webservice.
+
+    Returns (srt_text, detected_code2).
+    """
+    endpoint = (getattr(settings.whisperai, 'endpoint', '') or '').strip().rstrip('/')
+    if not endpoint:
+        return None, None
+
+    jobs_queue.raise_if_cancel_requested(job_id)
+
+    from subliminal_patch.providers.whisperai import WhisperAIProvider
+    from utilities.binaries import get_binary
+
+    ffmpeg_path = get_binary('ffmpeg') or shutil.which('ffmpeg')
+    ffprobe_path = get_binary('ffprobe') or shutil.which('ffprobe')
+    timeout = int(getattr(settings.whisperai, 'timeout', 3600) or 3600)
+    response_timeout = int(getattr(settings.whisperai, 'response', 5) or 5)
+
+    provider = WhisperAIProvider(
+        endpoint=endpoint,
+        response=response_timeout,
+        timeout=timeout,
+        ffmpeg_path=ffmpeg_path,
+        ffprobe_path=ffprobe_path,
+    )
+    provider.initialize()
+    try:
+        lang_code2 = _normalize_code2(preferred_audio_lang)
+        if not lang_code2:
+            detected = provider.detect_language(video_path)
+            if detected is not None:
+                lang_code2 = _normalize_code2(getattr(detected, 'alpha2', None) or getattr(detected, 'alpha3', None))
+
+        jobs_queue.raise_if_cancel_requested(job_id)
+        audio_bytes = provider.encode_audio_stream(video_path, ffmpeg_path)
+        params = {'task': 'transcribe', 'output': 'srt', 'encode': 'false'}
+        if lang_code2:
+            params['language'] = lang_code2
+
+        resp = requests.post(
+            f'{endpoint}/asr',
+            params=params,
+            files={'audio_file': ('audio_file', audio_bytes, 'application/octet-stream')},
+            timeout=timeout,
+        )
+        resp.raise_for_status()
+        srt_text = resp.text
+        if not srt_text or not srt_text.strip():
+            return None, lang_code2
+        return srt_text, lang_code2
+    finally:
+        provider.terminate()
+
+
+def enqueue_subtitle_pipeline(
+    media_type: str,
+    media_id: int,
+    target_languages: Optional[Iterable[str]] = None,
+    trigger: str = 'import',
+    is_signalr: bool = False,
+):
+    """Enqueue the unified subtitle pipeline starting in the high-priority 'search' lane."""
+    media_key = (media_type, int(media_id))
+    metadata = None
+    video_path = ''
+    try:
+        metadata, video_path, _ = _load_media_context(media_type, int(media_id))
+    except Exception:
+        logger.debug('Unable to preload metadata for pipeline job name (%s:%s)', media_type, media_id)
+
+    label = _media_display_label(media_type, int(media_id), metadata=metadata, video_path=video_path)
+    return jobs_queue.feed_jobs_pending_queue(
+        job_name=f'[Search] {label}',
+        module='subtitles.tools.pipeline',
+        func='run_pipeline_search_stage',
+        args=[],
+        kwargs={
+            'media_type': media_type,
+            'media_id': int(media_id),
+            'target_languages': _normalize_target_list(target_languages) if target_languages else None,
+            'trigger': trigger,
+        },
+        is_progress=True,
+        is_signalr=is_signalr,
+        is_cancellable=True,
+        queue_lane='search',
+        media_key=media_key,
+    )
+
+
+def trigger_subtitle_pipeline_on_import(media_type: str, media_id: int, is_signalr: bool = False) -> bool:
+    """Trigger the unified pipeline on media import/sync when auto_translate_on_import is enabled."""
+    if not getattr(settings.translator, 'auto_translate_on_import', False):
+        return False
+    job_id = enqueue_subtitle_pipeline(
+        media_type=media_type,
+        media_id=int(media_id),
+        trigger='import',
+        is_signalr=is_signalr,
+    )
+    return bool(job_id)
+
+
+def run_pipeline_search_stage(
+    media_type: str,
+    media_id: int,
+    target_languages: Optional[Iterable[str]] = None,
+    trigger: str = 'import',
+    job_id: Optional[int] = None,
+) -> dict:
+    """Stage 1-3c (lane='search'): local/embedded target -> online target (no Whisper) -> source resolution -> handoff."""
+    jobs_queue.raise_if_cancel_requested(job_id)
+    metadata, video_path, existing_subtitles = _load_media_context(media_type, int(media_id))
+    if not video_path or not os.path.isfile(video_path):
+        return {'status': 'missing_video', 'resolved': [], 'next_stage': None}
+
+    targets = _normalize_target_list(target_languages)
+    if not targets:
+        targets = _extract_missing_target_languages(metadata)
+    if not targets:
+        # Fall back to configured auto_translate_pairs destinations when DB missing_subtitles is empty
+        pairs = parse_auto_translate_pairs(getattr(settings.translator, 'auto_translate_pairs', []) or [])
+        targets = _normalize_target_list([dst for _, dst in pairs])
+    if not targets:
+        return {'status': 'no_targets', 'resolved': [], 'next_stage': None}
+
+    resolved_paths: list[str] = []
+    remaining_targets: list[str] = []
+
+    for target in targets:
+        jobs_queue.raise_if_cancel_requested(job_id)
+        # Step 1: Already present on disk (.target, .Whisper.target, .Translated.target)
+        if has_target_subtitle(video_path, target, existing_subtitles):
+            continue
+
+        # Step 1b: Embedded subtitle directly in target language -> extract & persist
+        embedded_target = find_embedded_source_track(video_path, target)
+        if embedded_target is not None:
+            persisted = extract_and_persist_embedded_subtitle(video_path, embedded_target, lang_code2=target)
+            if persisted:
+                resolved_paths.append(persisted)
+                _notify_postprocess(persisted, media_type, metadata, int(media_id))
+                continue
+
+        # Step 2: Online providers WITHOUT Whisper for target language
+        downloaded_target = _search_online_without_whisper(
+            media_type=media_type,
+            media_id=int(media_id),
+            video_path=video_path,
+            lang_code2=target,
+            metadata=metadata,
+            job_id=job_id,
+        )
+        if downloaded_target:
+            resolved_paths.append(downloaded_target)
+            continue
+
+        remaining_targets.append(target)
+
+    if not remaining_targets:
+        return {'status': 'resolved', 'resolved': resolved_paths, 'next_stage': None}
+
+    # Step 3: Resolve a reusable source subtitle (3a external -> 3b embedded persisted -> 3c online source -> 3d Whisper)
+    label = _media_display_label(media_type, int(media_id), metadata=metadata, video_path=video_path)
+    media_key = (media_type, int(media_id))
+
+    for target in remaining_targets:
+        sources = _configured_sources_for_target(target) or [AUTO_SOURCE_LANG]
+        chosen_path = None
+        chosen_lang = None
+
+        # 3a: Existing external source on disk (human > .Whisper > .Translated)
+        for src in sources:
+            ext_src = find_external_source_subtitle(
+                video_path, src, existing_subtitles=existing_subtitles, exclude_code2=target
+            )
+            if ext_src is not None:
+                chosen_path = ext_src.path
+                chosen_lang = ext_src.language_code2 or (AUTO_SOURCE_LANG if src == AUTO_SOURCE_LANG else src)
+                break
+
+        # 3b: Compatible embedded track in configured source language -> extract & persist
+        if not chosen_path:
+            for src in sources:
+                emb_src = find_embedded_source_track(video_path, src, exclude_code2=target)
+                if emb_src is not None:
+                    persisted_src = extract_and_persist_embedded_subtitle(
+                        video_path, emb_src, lang_code2=emb_src.language_code2 or (None if src == AUTO_SOURCE_LANG else src)
+                    )
+                    if persisted_src:
+                        chosen_path = persisted_src
+                        chosen_lang = emb_src.language_code2 or (AUTO_SOURCE_LANG if src == AUTO_SOURCE_LANG else src)
+                        _notify_postprocess(persisted_src, media_type, metadata, int(media_id))
+                        break
+
+        # 3c: Online providers WITHOUT Whisper for explicit configured source languages
+        if not chosen_path:
+            for src in sources:
+                if src == AUTO_SOURCE_LANG:
+                    continue
+                downloaded_src = _search_online_without_whisper(
+                    media_type=media_type,
+                    media_id=int(media_id),
+                    video_path=video_path,
+                    lang_code2=src,
+                    metadata=metadata,
+                    job_id=job_id,
+                )
+                if downloaded_src:
+                    chosen_path = downloaded_src
+                    chosen_lang = src
+                    break
+
+        if chosen_path:
+            jobs_queue.feed_jobs_pending_queue(
+                job_name=f'[Translate] {label} ({chosen_lang}->{",".join(remaining_targets)})',
+                module='subtitles.tools.pipeline',
+                func='run_pipeline_translate_stage',
+                args=[],
+                kwargs={
+                    'media_type': media_type,
+                    'media_id': int(media_id),
+                    'source_path': chosen_path,
+                    'source_lang': chosen_lang or AUTO_SOURCE_LANG,
+                    'target_languages': remaining_targets,
+                },
+                is_progress=True,
+                is_cancellable=True,
+                queue_lane='translate',
+                media_key=media_key,
+                allow_handoff_from_job_id=job_id,
+            )
+            return {'status': 'queued_translate', 'resolved': resolved_paths, 'next_stage': 'translate'}
+
+    # 3d: No source available anywhere -> hand off to Whisper lane (concurrency=1, low priority)
+    if (getattr(settings.whisperai, 'endpoint', '') or '').strip():
+        jobs_queue.feed_jobs_pending_queue(
+            job_name=f'[Whisper] {label}',
+            module='subtitles.tools.pipeline',
+            func='run_pipeline_whisper_stage',
+            args=[],
+            kwargs={
+                'media_type': media_type,
+                'media_id': int(media_id),
+                'target_languages': remaining_targets,
+                'trigger': trigger,
+            },
+            is_progress=True,
+            is_cancellable=True,
+            queue_lane='whisper',
+            media_key=media_key,
+            allow_handoff_from_job_id=job_id,
+        )
+        return {'status': 'queued_whisper', 'resolved': resolved_paths, 'next_stage': 'whisper'}
+
+    return {'status': 'no_source', 'resolved': resolved_paths, 'next_stage': None}
+
+
+def run_pipeline_whisper_stage(
+    media_type: str,
+    media_id: int,
+    target_languages: Iterable[str],
+    trigger: str = 'import',
+    job_id: Optional[int] = None,
+) -> dict:
+    """Stage 3d (lane='whisper', concurrency=1): transcribe main audio in native language and persist Video.Whisper.<lang>.srt."""
+    jobs_queue.raise_if_cancel_requested(job_id)
+    metadata, video_path, _ = _load_media_context(media_type, int(media_id))
+    if not video_path or not os.path.isfile(video_path):
+        return {'status': 'missing_video', 'whisper_path': None, 'next_stage': None}
+
+    targets = _normalize_target_list(target_languages)
+    preferred_audio_lang = _detect_primary_audio_language(metadata)
+
+    srt_text, detected_code2 = _transcribe_with_whisper_service(
+        video_path=video_path,
+        preferred_audio_lang=preferred_audio_lang,
+        job_id=job_id,
+    )
+    if not srt_text:
+        return {'status': 'whisper_empty', 'whisper_path': None, 'next_stage': None}
+
+    lang_code2 = _normalize_code2(detected_code2 or preferred_audio_lang) or 'en'
+    lang_obj, _ = convert_language_codes(lang_code2, forced=False, hi=False)
+    whisper_path = resolve_whisper_subtitle_path(video_path, lang_obj, dest_extension='.srt', forced=False, hi=False)
+
+    os.makedirs(os.path.dirname(whisper_path) or '.', exist_ok=True)
+    with open(whisper_path, 'w', encoding='utf-8') as fh:
+        fh.write(srt_text)
+
+    logger.info('Pipeline persisted Whisper subtitle: %s (lang=%s)', whisper_path, lang_code2)
+    _notify_postprocess(whisper_path, media_type, metadata, int(media_id))
+
+    pending_translate_targets = [t for t in targets if t != lang_code2]
+    if not pending_translate_targets:
+        return {'status': 'resolved_by_whisper', 'whisper_path': whisper_path, 'next_stage': None}
+
+    label = _media_display_label(media_type, int(media_id), metadata=metadata, video_path=video_path)
+    jobs_queue.feed_jobs_pending_queue(
+        job_name=f'[Translate] {label} ({lang_code2}->{",".join(pending_translate_targets)})',
+        module='subtitles.tools.pipeline',
+        func='run_pipeline_translate_stage',
+        args=[],
+        kwargs={
+            'media_type': media_type,
+            'media_id': int(media_id),
+            'source_path': whisper_path,
+            'source_lang': lang_code2,
+            'target_languages': pending_translate_targets,
+        },
+        is_progress=True,
+        is_cancellable=True,
+        queue_lane='translate',
+        media_key=(media_type, int(media_id)),
+        allow_handoff_from_job_id=job_id,
+    )
+    return {'status': 'queued_translate', 'whisper_path': whisper_path, 'next_stage': 'translate'}
+
+
+def run_pipeline_translate_stage(
+    media_type: str,
+    media_id: int,
+    source_path: str,
+    source_lang: str,
+    target_languages: Iterable[str],
+    original_format: Optional[bool] = None,
+    job_id: Optional[int] = None,
+) -> dict:
+    """Stage 4 (lane='translate', concurrency=1): translate persisted source subtitle to each target language."""
+    jobs_queue.raise_if_cancel_requested(job_id)
+    metadata, video_path, existing_subtitles = _load_media_context(media_type, int(media_id))
+    if not video_path or not source_path or not os.path.isfile(source_path):
+        return {'status': 'missing_source', 'produced': []}
+
+    targets = _normalize_target_list(target_languages)
+    preserve_format = (
+        bool(getattr(settings.translator, 'auto_translate_original_format', True))
+        if original_format is None
+        else bool(original_format)
+    )
+
+    sonarr_series_id = getattr(metadata, 'sonarrSeriesId', None) if media_type == 'episode' else None
+    sonarr_episode_id = int(media_id) if media_type == 'episode' else None
+    radarr_id = int(media_id) if media_type != 'episode' else None
+
+    produced: list[str] = []
+    for target in targets:
+        jobs_queue.raise_if_cancel_requested(job_id)
+        if target == source_lang or has_target_subtitle(video_path, target, existing_subtitles):
+            continue
+
+        result = translate_subtitles_file(
+            video_path=video_path,
+            source_srt_file=source_path,
+            from_lang=source_lang,
+            to_lang=target,
+            forced=False,
+            hi=False,
+            media_type=media_type,
+            sonarr_series_id=sonarr_series_id,
+            sonarr_episode_id=sonarr_episode_id,
+            radarr_id=radarr_id,
+            metadata=metadata,
+            original_format=preserve_format,
+            job_id=job_id,
+        )
+        if isinstance(result, str) and result:
+            produced.append(result)
+
+    return {'status': 'completed', 'produced': produced}
