@@ -352,8 +352,16 @@ def _run_wanted_search_missing_subtitles_series(job_id, pending_failed_attempts)
                 )
 
                 if pipeline.is_enabled():
-                    pipeline.enqueue_for_languages('episode', episode.sonarrEpisodeId, due_languages, trigger='wanted')
-                    continue
+                    pipeline_languages = [lang for lang in due_languages if ':forced' not in str(lang).lower()]
+                    if pipeline_languages and pipeline.enqueue_for_languages(
+                            'episode', episode.sonarrEpisodeId, pipeline_languages, trigger='wanted'):
+                        # Each enqueue counts as an attempt, so adaptive searching backs off instead of
+                        # queueing the same media again on every scheduled run.
+                        pending_failed_attempts[episode.sonarrEpisodeId] = (pipeline_languages, time.time())
+                    # The pipeline never produces forced subtitles: only those keep the classic search.
+                    due_languages = [lang for lang in due_languages if lang not in pipeline_languages]
+                    if not due_languages:
+                        continue
 
                 providers = get_providers()
                 if providers:
@@ -367,7 +375,9 @@ def _run_wanted_search_missing_subtitles_series(job_id, pending_failed_attempts)
                         defer_failed_attempts=True,
                     )
                     if remaining_due_languages:
-                        pending_failed_attempts[episode.sonarrEpisodeId] = (remaining_due_languages, time.time())
+                        previous = pending_failed_attempts.get(episode.sonarrEpisodeId, ([], 0))[0]
+                        pending_failed_attempts[episode.sonarrEpisodeId] = (list(previous) + list(remaining_due_languages),
+                                                             time.time())
 
                     # make sure to override the progress value updated by the subtitles synchronization
                     jobs_queue.update_job_progress(job_id=job_id, progress_value=processed_count,

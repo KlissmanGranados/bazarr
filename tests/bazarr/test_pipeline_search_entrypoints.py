@@ -295,12 +295,26 @@ def test_wanted_search_enqueues_pipeline_instead_of_searching(monkeypatch, langu
             tmdbId=961020, monitored='True', missing_subtitles_calculated=True,
         ))
     database.execute(insert(TableMissingSubtitles).values(media_type=media_type, media_id=media_id, language='es'))
+    database.execute(insert(TableMissingSubtitles).values(
+        media_type=media_type, media_id=media_id, language='en:forced'))
 
     monkeypatch.setitem(settings.translator, 'use_subtitle_pipeline', True)
     monkeypatch.setattr(jobs_queue, 'get_job', lambda job_id: _fake_job())
     monkeypatch.setattr(jobs_queue, 'update_job_progress', lambda **_kw: None)
     monkeypatch.setattr(wanted_module, 'get_exclusion_clause', lambda _t: [])
-    monkeypatch.setattr(wanted_module, search_name, lambda *_a, **_kw: pytest.fail('classic wanted search ran'))
+    classic = []
+
+    def classic_search(media, **kwargs):
+        classic.append((media, kwargs['due_languages']))
+        return kwargs['due_languages']
+
+    monkeypatch.setattr(wanted_module, search_name, classic_search)
+    monkeypatch.setattr(wanted_module, 'get_providers', lambda: ['opensubtitlescom'])
+    recorded = {}
+    record_name = '_record_failed_episode_attempts' if media_type == 'series' else '_record_failed_movie_attempts'
+    monkeypatch.setattr(wanted_module, record_name,
+                        lambda languages, attempted_at=None: recorded.update(
+                            {key: (languages[key], attempted_at[key]) for key in languages}))
     try:
         run(1, {})
     finally:
@@ -308,6 +322,12 @@ def test_wanted_search_enqueues_pipeline_instead_of_searching(monkeypatch, langu
 
     expected_type = 'episode' if media_type == 'series' else 'movie'
     assert (expected_type, media_id, ['es'], 'wanted') in languages_spy
+    # Forced subtitles are never produced by the pipeline: only they go through the classic search.
+    assert classic == [(media_id, ['en:forced'])]
+    # The pipeline enqueue counts as an attempt, so adaptive searching backs off before re-queueing it.
+    languages, attempted_at = recorded[media_id]
+    assert sorted(languages) == ['en:forced', 'es']
+    assert attempted_at > 0
 
 
 @pytest.mark.parametrize('webhook', ['sonarr', 'radarr'])
