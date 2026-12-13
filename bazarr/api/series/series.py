@@ -11,6 +11,7 @@ from sonarr.sync.series import update_one_series
 from subtitles.indexer.series import list_missing_subtitles, series_scan_subtitles
 from subtitles.mass_download import series_download_subtitles
 from subtitles.wanted import wanted_search_missing_subtitles_series
+from app.config import settings
 from app.event_handler import event_stream
 from api.swaggerui import subtitles_model, subtitles_language_model, audio_language_model
 
@@ -270,6 +271,14 @@ class Series(Resource):
             series_scan_subtitles(seriesid)
             return '', 204
         elif action == "search-missing":
+            if settings.translator.use_subtitle_pipeline:
+                from subtitles.tools import pipeline
+                episode_ids = [row.sonarrEpisodeId for row in database.execute(
+                    select(TableEpisodes.sonarrEpisodeId)
+                    .where(TableEpisodes.sonarrSeriesId == seriesid)
+                    .order_by(TableEpisodes.season, TableEpisodes.episode))]
+                pipeline.enqueue_pipeline_for_missing('episode', episode_ids, trigger='manual')
+                return '', 204
             try:
                 series_download_subtitles(seriesid)
             except OSError:

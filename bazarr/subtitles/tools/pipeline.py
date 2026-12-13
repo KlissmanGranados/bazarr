@@ -71,6 +71,31 @@ def _extract_missing_target_languages(metadata) -> list[str]:
     return targets
 
 
+def _missing_target_languages(media_type: str, media_id: int) -> list[str]:
+    """Return the non-forced languages Bazarr reports as missing for this media (code2, profile order)."""
+    from subtitles.wanted_state import get_missing_languages
+
+    table_type = 'series' if media_type == 'episode' else 'movie'
+    raw = get_missing_languages(table_type, int(media_id))
+    from types import SimpleNamespace
+
+    return _extract_missing_target_languages(SimpleNamespace(missing_subtitles=list(raw or [])))
+
+
+def enqueue_pipeline_for_missing(media_type: str, media_ids: Iterable[int], trigger: str = 'manual') -> int:
+    """Enqueue the pipeline for each media that has missing languages; return how many were enqueued."""
+    enqueued = 0
+    for media_id in media_ids:
+        targets = _missing_target_languages(media_type, int(media_id))
+        if not targets:
+            continue
+        if enqueue_subtitle_pipeline(
+            media_type=media_type, media_id=int(media_id), target_languages=targets, trigger=trigger
+        ):
+            enqueued += 1
+    return enqueued
+
+
 def _configured_sources_for_target(target_code2: str) -> list[str]:
     """Return user-configured source languages (and optional 'auto') for target_code2 in configured order."""
     pairs = parse_auto_translate_pairs(getattr(settings.translator, 'auto_translate_pairs', []) or [])
@@ -407,7 +432,7 @@ def run_pipeline_search_stage(
 
     targets = _normalize_target_list(target_languages)
     if not targets:
-        targets = _extract_missing_target_languages(metadata)
+        targets = _missing_target_languages(media_type, int(media_id))
     if not targets:
         # Fall back to configured auto_translate_pairs destinations when DB missing_subtitles is empty
         pairs = parse_auto_translate_pairs(getattr(settings.translator, 'auto_translate_pairs', []) or [])
