@@ -6,6 +6,8 @@ import logging
 import os
 import shutil
 import tempfile
+import threading
+import time
 from typing import Iterable, Optional
 
 import requests
@@ -346,6 +348,65 @@ def _whisper_audio_language(metadata, target_languages: Iterable[str]) -> Option
     return codes[0] if codes else None
 
 
+# Whisper's /asr endpoint gives no progress, so the percentage is an estimate from the audio length and the speed
+# measured on previous runs (processing seconds per audio second).
+_WHISPER_PROGRESS_INTERVAL = 5.0
+_WHISPER_PCM_BYTES_PER_SECOND = 32000  # encode_audio_stream returns 16 kHz mono 16-bit PCM
+_whisper_speed = 0.3
+
+
+def _format_duration(seconds: float) -> str:
+    seconds = int(seconds)
+    hours, rest = divmod(seconds, 3600)
+    minutes, secs = divmod(rest, 60)
+    return f'{hours}:{minutes:02d}:{secs:02d}' if hours else f'{minutes}:{secs:02d}'
+
+
+def _whisper_progress_percent(elapsed: float, audio_seconds: Optional[float], speed: float) -> int:
+    """Estimated progress (5-94) of a running transcription; 100 is only reported once Whisper answers."""
+    if not audio_seconds or audio_seconds <= 0 or speed <= 0:
+        return 5
+    fraction = min(max(elapsed, 0) / (audio_seconds * speed), 1.0)
+    return 5 + int(89 * fraction)
+
+
+def _report_whisper_progress(job_id, value, message):
+    try:
+        jobs_queue.update_job_progress(job_id=job_id, progress_value=value, progress_max=100,
+                                       progress_message=message)
+    except Exception:
+        logger.debug('Could not update Whisper progress for job %s', job_id, exc_info=True)
+
+
+def _post_with_progress(job_id, audio_seconds, post):
+    """Run the blocking Whisper request while a ticker reports the estimated percentage."""
+    global _whisper_speed
+    started = time.monotonic()
+    stop = threading.Event()
+    audio_label = f'{_format_duration(audio_seconds)} of audio' if audio_seconds else 'audio'
+
+    def tick():
+        while not stop.wait(_WHISPER_PROGRESS_INTERVAL):
+            elapsed = time.monotonic() - started
+            percent = _whisper_progress_percent(elapsed, audio_seconds, _whisper_speed)
+            _report_whisper_progress(job_id, percent,
+                                     f'Transcribing {audio_label} · {_format_duration(elapsed)} elapsed (estimate)')
+
+    _report_whisper_progress(job_id, 5, f'Transcribing {audio_label}')
+    ticker = threading.Thread(target=tick, name='whisper-progress', daemon=True) if job_id is not None else None
+    if ticker:
+        ticker.start()
+    try:
+        return post()
+    finally:
+        stop.set()
+        if ticker:
+            ticker.join(timeout=1)
+        elapsed = time.monotonic() - started
+        if audio_seconds and elapsed > 0:
+            _whisper_speed = 0.5 * _whisper_speed + 0.5 * (elapsed / audio_seconds)
+
+
 def _transcribe_with_whisper_service(
     video_path: str,
     preferred_audio_lang: Optional[str] = None,
@@ -387,22 +448,25 @@ def _transcribe_with_whisper_service(
 
         jobs_queue.raise_if_cancel_requested(job_id)
         # Send the audio track in the language Whisper is told to expect (falls back to the first track).
+        _report_whisper_progress(job_id, 2, 'Extracting audio')
         audio_bytes = provider.encode_audio_stream(
             video_path, ffmpeg_path, alpha3_from_alpha2(audio_code2) if audio_code2 else None
         )
+        audio_seconds = len(audio_bytes) / _WHISPER_PCM_BYTES_PER_SECOND if audio_bytes else None
         params = {'task': task, 'output': 'srt', 'encode': 'false'}
         if audio_code2:
             params['language'] = audio_code2
         logger.info('Pipeline Whisper %s (%s audio -> %s) for %s', task, audio_code2 or 'unknown', output_code2,
                     video_path)
 
-        resp = requests.post(
+        resp = _post_with_progress(job_id, audio_seconds, lambda: requests.post(
             f'{endpoint}/asr',
             params=params,
             files={'audio_file': ('audio_file', audio_bytes, 'application/octet-stream')},
             timeout=timeout,
-        )
+        ))
         resp.raise_for_status()
+        _report_whisper_progress(job_id, 95, 'Saving the Whisper subtitle')
         srt_text = resp.text
         if not srt_text or not srt_text.strip():
             return None, output_code2
@@ -700,6 +764,8 @@ def run_pipeline_whisper_stage(
             job_id=job_id,
             target_languages=targets,
         )
+        # A job canceled while Whisper was transcribing must not write a subtitle or queue a translation.
+        jobs_queue.raise_if_cancel_requested(job_id)
         if not srt_text:
             return {'status': 'whisper_empty', 'whisper_path': None, 'next_stage': None}
 
@@ -715,6 +781,7 @@ def run_pipeline_whisper_stage(
             logger.info('Pipeline persisted Whisper subtitle: %s (lang=%s)', whisper_path, lang_code2)
             _notify_postprocess(whisper_path, media_type, metadata, int(media_id))
 
+    _report_whisper_progress(job_id, 100, 'Whisper subtitle saved')
     pending_translate_targets = [t for t in targets if t != lang_code2]
     if not pending_translate_targets:
         return {'status': 'resolved_by_whisper', 'whisper_path': whisper_path, 'next_stage': None}
