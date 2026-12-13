@@ -5,6 +5,7 @@ from typing import cast
 from api.utils import JsonObject
 
 from flask_restx import Resource, Namespace, reqparse, fields, marshal
+from app.config import settings
 from app.database import TableMissingSubtitles, TableMovies, database, update, select, func, get_subtitles_map
 from radarr.sync.movies import update_one_movie
 from subtitles.indexer.movies import list_missing_subtitles_movies, movies_scan_subtitles
@@ -222,7 +223,7 @@ class Movies(Resource):
             return '', 204
         elif action == "search-missing":
             try:
-                movies_download_subtitles(radarrid)
+                movies_download_subtitles(radarrid, fallback_allowed=settings.general.use_whisper_fallback)
             except OSError:
                 return 'Movie file not found. Path mapping issue?', 500
             else:

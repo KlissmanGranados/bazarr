@@ -94,6 +94,7 @@ def test_pipeline_falls_back_to_whisper_persists_whisper_file_and_translates_arb
     video = _setup_video(tmp_path, name='Donghua - S01E03.mkv')
     monkeypatch.setitem(settings.general, 'subfolder', 'current')
     monkeypatch.setitem(settings.general, 'use_m49_language_tag', False)
+    monkeypatch.setitem(settings.general, 'use_whisper_fallback', True)
     monkeypatch.setitem(settings.whisperai, 'endpoint', 'http://whisper:9000')
     monkeypatch.setitem(settings.translator, 'auto_translate_pairs', ['auto:es'])
 

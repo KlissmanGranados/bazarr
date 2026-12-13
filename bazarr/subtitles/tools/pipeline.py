@@ -570,7 +570,7 @@ def run_pipeline_search_stage(
             return {'status': 'queued_translate', 'resolved': resolved_paths, 'next_stage': 'translate'}
 
     # 3d: No source available anywhere -> hand off to Whisper lane (concurrency=1, low priority)
-    if (getattr(settings.whisperai, 'endpoint', '') or '').strip():
+    if settings.general.use_whisper_fallback and (getattr(settings.whisperai, 'endpoint', '') or '').strip():
         jobs_queue.feed_jobs_pending_queue(
             job_name=f'[Whisper] {label}',
             module='subtitles.tools.pipeline',

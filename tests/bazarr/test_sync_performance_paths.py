@@ -379,7 +379,7 @@ def test_get_providers_expired_throttle_cleanup_is_idempotent(monkeypatch):
     racing_tp = _RacingThrottle(providers.tp)
     monkeypatch.setattr(providers, "tp", racing_tp)
     monkeypatch.setattr(providers.provider_registry, "names", lambda: [provider])
-    monkeypatch.setattr(providers, "settings", SimpleNamespace(general=SimpleNamespace(enabled_providers=[provider])))
+    monkeypatch.setattr(providers, "settings", SimpleNamespace(general=SimpleNamespace(enabled_providers=[provider], use_whisper_fallback=False)))
     monkeypatch.setattr(providers, "set_throttled_providers", lambda data: None)
 
     assert providers.get_providers() == [provider]

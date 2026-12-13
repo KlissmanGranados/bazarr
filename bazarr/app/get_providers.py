@@ -208,10 +208,22 @@ def get_language_equals(settings_=None):
     return items
 
 
+def _classic_provider_names(existing_providers):
+    """Enabled providers plus Whisper when its single switch is on.
+
+    Whisper is not a listed provider: use_whisper_fallback adds it to the classic pool, where the pool only ever uses
+    it as the fallback (never in the regular pass). It goes through the same throttling as any other provider.
+    """
+    names = [x for x in settings.general.enabled_providers if x in existing_providers]
+    if settings.general.use_whisper_fallback and 'whisperai' in existing_providers and 'whisperai' not in names:
+        names.append('whisperai')
+    return names
+
+
 def get_providers():
     providers_list = []
     existing_providers = provider_registry.names()
-    providers = [x for x in settings.general.enabled_providers if x in existing_providers]
+    providers = _classic_provider_names(existing_providers)
     for provider in providers:
         reason, until, throttle_desc = tp.get(provider, (None, None, None))
         providers_list.append(provider)
@@ -533,7 +545,7 @@ def throttled_count(name):
 
 def update_throttled_provider():
     existing_providers = provider_registry.names()
-    providers_list = [x for x in settings.general.enabled_providers if x in existing_providers]
+    providers_list = _classic_provider_names(existing_providers)
 
     for provider in list(tp):
         if provider not in providers_list:

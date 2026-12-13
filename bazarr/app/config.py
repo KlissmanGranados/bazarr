@@ -734,6 +734,39 @@ if hasattr(settings, 'movie_scores'):
 if hasattr(settings, 'podnapisi'):
     settings.unset('PODNAPISI')
 
+def migrate_whisper_single_switch() -> None:
+    """
+    Whisper is configured once: ``general.use_whisper_fallback`` is the only switch.
+
+    - ``whisperai`` in ``general.enabled_providers`` is removed and turns the switch on.
+    - A pipeline enabled with a Whisper endpoint turns the switch on, as the pipeline used to enqueue Whisper
+      on the endpoint alone.
+
+    The configuration is only written when something changes, so running it again is a no-op.
+
+    :return: None
+    """
+    changed = False
+
+    enabled_providers = settings.general.enabled_providers
+    if isinstance(enabled_providers, list) and 'whisperai' in enabled_providers:
+        settings.general.enabled_providers = [x for x in enabled_providers if x != 'whisperai']
+        settings.general.use_whisper_fallback = True
+        changed = True
+
+    if (not settings.general.use_whisper_fallback and settings.translator.use_subtitle_pipeline
+            and str(settings.whisperai.endpoint or '').strip()):
+        settings.general.use_whisper_fallback = True
+        changed = True
+
+    if changed:
+        write_config()
+        logging.debug('BAZARR migrated Whisper settings to the single use_whisper_fallback switch')
+
+
+# Whisper is configured once: fold the old provider entry and pipeline endpoint into use_whisper_fallback
+migrate_whisper_single_switch()
+
 # backward compatibility: migrate gemini_key to gemini_keys
 if hasattr(settings.translator, 'gemini_key'):
     legacy_key = str(settings.translator.gemini_key).strip()
@@ -798,6 +831,26 @@ def validate_auth():
             raise ValidationError('A password is required when authentication is enabled.')
 
 
+def convert_whisper_provider_items(settings_items):
+    """
+    Whisper is not a provider: a posted ``enabled_providers`` list containing ``whisperai`` is saved without it
+    and turns ``use_whisper_fallback`` on instead.
+
+    :param settings_items: iterable of (form key, value) pairs.
+    :return: list of (form key, value) pairs.
+    """
+    converted = []
+    whisper_listed = False
+    for key, value in settings_items:
+        if key == 'settings-general-enabled_providers' and isinstance(value, (list, tuple)) and 'whisperai' in value:
+            value = [x for x in value if x != 'whisperai']
+            whisper_listed = True
+        converted.append((key, value))
+    if whisper_listed:
+        converted.append(('settings-general-use_whisper_fallback', True))
+    return converted
+
+
 def save_settings(settings_items):
     configure_debug = False
     configure_captcha = False
@@ -817,6 +870,8 @@ def save_settings(settings_items):
     reset_providers = False
     language_equals_changed = False
     revoke_form_sessions = False
+
+    settings_items = convert_whisper_provider_items(settings_items)
 
     # Subzero Mods
     update_subzero = False

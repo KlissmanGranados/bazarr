@@ -593,6 +593,10 @@ class SZProviderPool(ProviderPool):
         # download best subtitles, falling back on the next on error
         downloaded_subtitles = []
         for subtitle, score, score_without_hash, matches, orig_matches in scored_subtitles:
+            # Whisper generates from audio: it is only ever used by the fallback below, never as a regular provider
+            if subtitle.provider_name == 'whisperai':
+                continue
+
             # check score
             if score < min_score:
                 min_score_in_percent = round(min_score * 100 / max_score, 2) if min_score > 0 else 0

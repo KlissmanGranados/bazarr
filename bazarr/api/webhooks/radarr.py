@@ -115,8 +115,7 @@ class WebHooksRadarr(Resource):
             trigger_auto_translate_on_import('movie', movie.radarrId)
         movies_download_subtitles(
             no=movie.radarrId,
-            fallback_allowed=settings.general.use_whisper_fallback
-            and settings.general.use_whisper_fallback_on_import,
+            fallback_allowed=settings.general.use_whisper_fallback,
         )
 
         return "Finished processing subtitles.", 200

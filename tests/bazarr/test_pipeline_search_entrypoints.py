@@ -166,7 +166,7 @@ def test_movie_search_missing_keeps_classic_search_when_disabled(api_client, api
 
     classic = []
     monkeypatch.setitem(settings.translator, 'use_subtitle_pipeline', False)
-    monkeypatch.setattr(movies_api, 'movies_download_subtitles', lambda radarrid: classic.append(radarrid))
+    monkeypatch.setattr(movies_api, 'movies_download_subtitles', lambda radarrid, **_kw: classic.append(radarrid))
 
     response = api_client.patch(
         '/api/movies', data={'radarrid': 96001, 'action': 'search-missing'}, headers={'X-API-KEY': api_key}
@@ -175,6 +175,24 @@ def test_movie_search_missing_keeps_classic_search_when_disabled(api_client, api
     assert response.status_code == 204
     assert classic == [96001]
     assert pipeline_spy == []
+
+
+@pytest.mark.parametrize('switch', [True, False])
+def test_movie_search_missing_uses_the_whisper_switch_like_series(api_client, api_key, monkeypatch, switch):
+    import api.movies.movies as movies_api
+
+    calls = []
+    monkeypatch.setitem(settings.translator, 'use_subtitle_pipeline', False)
+    monkeypatch.setitem(settings.general, 'use_whisper_fallback', switch)
+    monkeypatch.setattr(movies_api, 'movies_download_subtitles',
+                        lambda radarrid, **kw: calls.append((radarrid, kw.get('fallback_allowed'))))
+
+    response = api_client.patch(
+        '/api/movies', data={'radarrid': 96001, 'action': 'search-missing'}, headers={'X-API-KEY': api_key}
+    )
+
+    assert response.status_code == 204
+    assert calls == [(96001, switch)]
 
 
 # --- Every classic search entrypoint delegates to the pipeline when it is enabled ---

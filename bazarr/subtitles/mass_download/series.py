@@ -121,7 +121,7 @@ def series_download_subtitles(no, job_id=None, job_sub_function=False):
                                                             f'{episode_part} - {episode.episodeTitle}')
 
             providers_list = get_providers()
-            fallback_allowed = settings.general.use_whisper_fallback and settings.general.use_whisper_fallback_series
+            fallback_allowed = settings.general.use_whisper_fallback
             if providers_list:
                 episode_download_subtitles(no=episode.sonarrEpisodeId, job_id=job_id, job_sub_function=True,
                                            providers_list=providers_list, fallback_allowed=fallback_allowed,
