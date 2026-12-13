@@ -69,6 +69,33 @@ def _get_embedded_pool(media_type, profile_id=None):
     return pool
 
 
+_excluding_pools = {}
+
+
+def _get_pool_excluding(media_type, profile_id=None, excluded_providers=None):
+    """Return a cached pool built from the enabled providers minus excluded_providers.
+
+    Used by callers that must not reach some providers (e.g. the subtitle pipeline
+    searches online without whisperai, which runs later in its own lane).
+    """
+    excluded = sorted({str(p).lower() for p in (excluded_providers or [])})
+    providers = [p for p in (get_providers() or []) if str(p).lower() not in excluded]
+    pool_key = f'{media_type}_{profile_id or ""}_without_{"+".join(excluded)}'
+    pool = _excluding_pools.get(pool_key)
+    if pool is None:
+        pool = _init_pool(media_type, profile_id, providers=providers)
+        _excluding_pools[pool_key] = pool
+    else:
+        pool.update(
+            providers,
+            get_providers_auth(),
+            get_blacklist() if media_type == "series" else get_blacklist_movie(),
+            get_ban_list(profile_id),
+            get_language_equals(),
+        )
+    return pool
+
+
 def _update_pool(media_type, profile_id=None):
     pool_key = f'{media_type}_{profile_id or ""}'
     logging.debug("BAZARR updating pool: %s", pool_key)

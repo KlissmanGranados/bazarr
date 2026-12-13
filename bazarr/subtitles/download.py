@@ -22,7 +22,7 @@ from subtitles.serialization import parse_missing_subtitles, missing_subtitle_to
 
 from app.get_providers import blacklist_subtitle
 
-from .pool import update_pools, _get_pool, _get_embedded_pool
+from .pool import update_pools, _get_pool, _get_embedded_pool, _get_pool_excluding
 from .utils import get_video, _get_lang_obj, _get_scores, _set_forced_providers
 from .processing import process_subtitle
 from .tools.translate.main import translate_subtitles_file
@@ -111,7 +111,7 @@ def _extract_and_translate_embedded_fallback(subtitles_id, video_path, from_lang
 def generate_subtitles(path, languages, audio_language, sceneName, title, media_type, profile_id,
                        forced_minimum_score=None, is_upgrade=False, check_if_still_required=False,
                        previous_subtitles_to_delete=None, job_id=None, fallback_allowed=False,
-                       attempted_languages=None):
+                       attempted_languages=None, exclude_providers=None):
     if not languages:
         return None
 
@@ -122,7 +122,10 @@ def generate_subtitles(path, languages, audio_language, sceneName, title, media_
     else:
         os.environ["SZ_KEEP_ENCODING"] = "True"
 
-    pool = _get_pool(media_type, profile_id)
+    if exclude_providers:
+        pool = _get_pool_excluding(media_type, profile_id, exclude_providers)
+    else:
+        pool = _get_pool(media_type, profile_id)
     providers = pool.providers
 
     language_items_by_object = {} if attempted_languages is not None else None

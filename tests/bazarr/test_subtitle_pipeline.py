@@ -202,3 +202,202 @@ def test_trigger_auto_translate_on_import_routes_to_pipeline_when_enabled(monkey
     assert queued[0]['func'] == 'run_pipeline_search_stage'
     assert queued[0]['queue_lane'] == 'search'
     assert queued[0]['media_key'] == ('episode', 999)
+
+
+def _real_generate_subtitles_params():
+    import inspect
+    from subtitles import download
+
+    wrapped = next(
+        cell.cell_contents
+        for cell in download.generate_subtitles.__closure__
+        if callable(cell.cell_contents) and getattr(cell.cell_contents, '__name__', '') == 'generate_subtitles'
+    )
+    return inspect.signature(wrapped)
+
+
+def test_search_online_calls_generate_subtitles_with_its_real_signature(monkeypatch, tmp_path):
+    from subtitles import download
+
+    video = _setup_video(tmp_path)
+    downloaded = tmp_path / 'Anime - S01E01.es.srt'
+    downloaded.write_text('1\n00:00:01,000 --> 00:00:02,000\nHola\n', encoding='utf-8')
+    monkeypatch.setitem(settings.general, 'enabled_providers', ['opensubtitlescom', 'whisperai'])
+
+    signature = _real_generate_subtitles_params()
+    calls = []
+
+    def fake_generate(*args, **kwargs):
+        calls.append(signature.bind(*args, **kwargs).arguments)
+        yield SimpleNamespace(path=str(downloaded))
+
+    indexed = []
+    monkeypatch.setattr(download, 'generate_subtitles', fake_generate)
+    monkeypatch.setattr(
+        pipeline,
+        '_load_search_fields',
+        lambda _t, _id: {'profile_id': 3, 'scene_name': None, 'audio_language': 'Japanese', 'title': 'Anime'},
+    )
+    monkeypatch.setattr(pipeline, '_index_media_subtitles', lambda t, i, r: indexed.append((t, i, r.path)))
+
+    metadata = SimpleNamespace(title='Anime', season=1, episode=1, path=video)
+    found = pipeline._search_online_without_whisper(
+        media_type='episode', media_id=101, video_path=video, lang_code2='es', metadata=metadata, job_id=4
+    )
+
+    assert found == str(downloaded)
+    assert len(calls) == 1
+    bound = calls[0]
+    assert bound['profile_id'] == 3
+    assert bound['media_type'] == 'series'
+    assert bound['exclude_providers'] == ['whisperai']
+    assert bound['fallback_allowed'] is False
+    assert bound['job_id'] == 4
+    assert indexed == [('episode', 101, str(downloaded))]
+
+
+def test_search_online_skips_when_media_has_no_profile(monkeypatch, tmp_path):
+    from subtitles import download
+
+    video = _setup_video(tmp_path)
+    monkeypatch.setitem(settings.general, 'enabled_providers', ['opensubtitlescom'])
+    monkeypatch.setattr(
+        pipeline,
+        '_load_search_fields',
+        lambda _t, _id: {'profile_id': None, 'scene_name': None, 'audio_language': None, 'title': 'Anime'},
+    )
+
+    def fail_generate(*_a, **_kw):
+        raise AssertionError('generate_subtitles must not run without a languages profile')
+
+    monkeypatch.setattr(download, 'generate_subtitles', fail_generate)
+    found = pipeline._search_online_without_whisper(
+        media_type='episode', media_id=101, video_path=video, lang_code2='es', metadata=None
+    )
+    assert found is None
+
+
+def test_search_stage_reads_indexed_subtitles_not_the_media_title(monkeypatch, tmp_path):
+    video = _setup_video(tmp_path)
+    existing = tmp_path / 'subs' / 'existing-es.srt'
+    existing.parent.mkdir()
+    existing.write_text('1\n00:00:01,000 --> 00:00:02,000\nHola\n', encoding='utf-8')
+    monkeypatch.setitem(settings.general, 'subfolder', 'current')
+
+    metadata = SimpleNamespace(title='Anime', season=1, episode=1, path=video)
+    # Real _load_media_context returns (metadata, video_path, media_title)
+    monkeypatch.setattr(pipeline, '_load_media_context', lambda _t, _id: (metadata, video, 'Anime - S01E01'))
+    monkeypatch.setattr(
+        pipeline,
+        '_load_existing_subtitles',
+        lambda _t, _id: [{'code2': 'es', 'path': str(existing), 'forced': False}],
+    )
+
+    def fail_search(**_kw):
+        raise AssertionError('indexed target subtitle must short-circuit the search')
+
+    monkeypatch.setattr(pipeline, '_search_online_without_whisper', fail_search)
+    monkeypatch.setattr(pipeline, 'find_embedded_source_track', lambda *a, **kw: None)
+
+    res = pipeline.run_pipeline_search_stage('episode', 101, target_languages=['es'], job_id=1)
+    assert res['status'] == 'resolved'
+
+
+def test_whisper_stage_never_overwrites_existing_whisper_file(monkeypatch, tmp_path):
+    video = _setup_video(tmp_path, name='Anime - S01E05.mkv')
+    monkeypatch.setitem(settings.general, 'subfolder', 'current')
+    monkeypatch.setitem(settings.general, 'use_m49_language_tag', False)
+    existing = tmp_path / 'Anime - S01E05.Whisper.ja.srt'
+    existing.write_text('ORIGINAL', encoding='utf-8')
+
+    metadata = SimpleNamespace(title='Anime', season=1, episode=5, path=video, audio_language=None)
+    monkeypatch.setattr(pipeline, '_load_media_context', lambda _t, _id: (metadata, video, 'Anime - S01E05'))
+    monkeypatch.setattr(pipeline, '_notify_postprocess', lambda *_a, **_kw: None)
+    monkeypatch.setattr(
+        pipeline, '_transcribe_with_whisper_service', lambda **_kw: ('1\n00:00:01,000 --> 00:00:02,000\nNEW\n', 'ja')
+    )
+    queued = []
+    monkeypatch.setattr(pipeline.jobs_queue, 'feed_jobs_pending_queue', lambda **kw: queued.append(kw) or 7)
+
+    res = pipeline.run_pipeline_whisper_stage('episode', 105, target_languages=['es'], job_id=3)
+
+    assert existing.read_text(encoding='utf-8') == 'ORIGINAL'
+    assert res['whisper_path'] == str(existing)
+    assert queued[0]['kwargs']['source_path'] == str(existing)
+
+
+def test_whisper_stage_reuses_existing_whisper_file_without_transcribing(monkeypatch, tmp_path):
+    video = _setup_video(tmp_path, name='Anime - S01E06.mkv')
+    monkeypatch.setitem(settings.general, 'subfolder', 'current')
+    monkeypatch.setitem(settings.general, 'use_m49_language_tag', False)
+    existing = tmp_path / 'Anime - S01E06.Whisper.ja.srt'
+    existing.write_text('ORIGINAL', encoding='utf-8')
+
+    metadata = SimpleNamespace(title='Anime', season=1, episode=6, path=video, audio_language="['Japanese']")
+    monkeypatch.setattr(pipeline, '_load_media_context', lambda _t, _id: (metadata, video, 'Anime - S01E06'))
+    monkeypatch.setattr(pipeline, '_notify_postprocess', lambda *_a, **_kw: None)
+
+    def fail_transcribe(**_kw):
+        raise AssertionError('existing Whisper subtitle must be reused')
+
+    monkeypatch.setattr(pipeline, '_transcribe_with_whisper_service', fail_transcribe)
+    monkeypatch.setattr(pipeline.jobs_queue, 'feed_jobs_pending_queue', lambda **kw: 8)
+
+    res = pipeline.run_pipeline_whisper_stage('episode', 106, target_languages=['es'], job_id=3)
+    assert res['whisper_path'] == str(existing)
+    assert existing.read_text(encoding='utf-8') == 'ORIGINAL'
+
+
+def test_pool_excluding_providers_drops_whisperai(monkeypatch):
+    from subtitles import pool as pool_module
+
+    created = []
+    monkeypatch.setattr(pool_module, 'get_providers', lambda: ['opensubtitlescom', 'whisperai', 'embeddedsubtitles'])
+    monkeypatch.setattr(
+        pool_module, '_init_pool', lambda media_type, profile_id=None, providers=None: created.append(providers) or 'P'
+    )
+    monkeypatch.setattr(pool_module, '_excluding_pools', {})
+
+    assert pool_module._get_pool_excluding('series', 2, ['whisperai']) == 'P'
+    assert created == [['opensubtitlescom', 'embeddedsubtitles']]
+
+
+def test_load_search_fields_reads_profile_scene_and_audio_from_database():
+    from app.database import TableEpisodes, TableLanguagesProfiles, TableMovies, TableShows, database, delete, insert
+
+    profile_id, series_id, episode_id, movie_id = 94001, 94002, 94003, 94004
+
+    def cleanup():
+        database.execute(delete(TableEpisodes).where(TableEpisodes.sonarrSeriesId == series_id))
+        database.execute(delete(TableShows).where(TableShows.sonarrSeriesId == series_id))
+        database.execute(delete(TableMovies).where(TableMovies.radarrId == movie_id))
+        database.execute(delete(TableLanguagesProfiles).where(TableLanguagesProfiles.profileId == profile_id))
+
+    cleanup()
+    try:
+        database.execute(insert(TableLanguagesProfiles).values(profileId=profile_id, items='[]', name='Pipeline'))
+        database.execute(insert(TableShows).values(
+            sonarrSeriesId=series_id, title='Pipeline Show', path='/tv/Pipeline Show', tvdbId=940002,
+            profileId=profile_id, audio_language="['Japanese']",
+        ))
+        database.execute(insert(TableEpisodes).values(
+            sonarrEpisodeId=episode_id, sonarrSeriesId=series_id, episode_file_id=9401,
+            path='/tv/Pipeline Show/S01E01.mkv', season=1, episode=1, title='Ep 1', monitored='True',
+            sceneName='Pipeline.Show.S01E01', audio_language="['Japanese']",
+        ))
+        database.execute(insert(TableMovies).values(
+            radarrId=movie_id, movie_file_id=9402, title='Pipeline Movie', path='/movies/Pipeline Movie.mkv',
+            tmdbId=940004, monitored='True', sceneName=None, audio_language="['French']", profileId=profile_id,
+        ))
+
+        assert pipeline._load_search_fields('episode', episode_id) == {
+            'profile_id': profile_id, 'scene_name': 'Pipeline.Show.S01E01', 'audio_language': 'Japanese',
+            'title': 'Ep 1',
+        }
+        assert pipeline._load_search_fields('movie', movie_id) == {
+            'profile_id': profile_id, 'scene_name': None, 'audio_language': 'French', 'title': 'Pipeline Movie',
+        }
+        assert pipeline._load_search_fields('movie', 999999999) is None
+        assert pipeline._detect_primary_audio_language(SimpleNamespace(audio_language="['Japanese']")) == 'ja'
+    finally:
+        cleanup()

@@ -149,6 +149,64 @@ def _notify_postprocess(subtitle_path: str, media_type: str, metadata, media_id:
         logger.debug('Pipeline postprocess skipped for %s: %s', subtitle_path, exc)
 
 
+def _load_existing_subtitles(media_type: str, media_id: int) -> list[dict]:
+    """Return the subtitles Bazarr has indexed for this media (list of dicts with code2/path/forced)."""
+    from app.database import get_subtitles
+
+    if media_type == 'episode':
+        return get_subtitles(sonarr_episode_id=int(media_id), radarr_id=None) or []
+    return get_subtitles(sonarr_episode_id=None, radarr_id=int(media_id)) or []
+
+
+def _load_search_fields(media_type: str, media_id: int) -> Optional[dict]:
+    """Return the fields generate_subtitles needs (profile, scene name, audio language, title)."""
+    from app.database import (
+        TableEpisodes, TableMovies, TableShows, database, get_audio_profile_languages, select,
+    )
+    from subtitles.language_utils import resolve_audio_language
+
+    if media_type == 'episode':
+        row = database.execute(
+            select(TableShows.profileId, TableEpisodes.sceneName, TableEpisodes.audio_language, TableEpisodes.title)
+            .join(TableShows, TableShows.sonarrSeriesId == TableEpisodes.sonarrSeriesId)
+            .where(TableEpisodes.sonarrEpisodeId == int(media_id))
+        ).first()
+    else:
+        row = database.execute(
+            select(TableMovies.profileId, TableMovies.sceneName, TableMovies.audio_language, TableMovies.title)
+            .where(TableMovies.radarrId == int(media_id))
+        ).first()
+    if not row:
+        return None
+    return {
+        'profile_id': row.profileId,
+        'scene_name': row.sceneName or None,
+        'audio_language': resolve_audio_language(get_audio_profile_languages(row.audio_language)),
+        'title': row.title,
+    }
+
+
+def _index_media_subtitles(media_type: str, media_id: int, result) -> None:
+    """Index a subtitle downloaded by the pipeline and record it in history, like wanted searches do."""
+    if media_type == 'episode':
+        from app.database import TableEpisodes, database, select
+        from sonarr.history import history_log
+        from subtitles.indexer.series import store_subtitles
+
+        store_subtitles(int(media_id))
+        row = database.execute(
+            select(TableEpisodes.sonarrSeriesId).where(TableEpisodes.sonarrEpisodeId == int(media_id))
+        ).first()
+        if row:
+            history_log(1, row.sonarrSeriesId, int(media_id), result)
+    else:
+        from radarr.history import history_log_movie
+        from subtitles.indexer.movies import store_subtitles_movie
+
+        store_subtitles_movie(int(media_id))
+        history_log_movie(1, int(media_id), result)
+
+
 def _search_online_without_whisper(
     media_type: str,
     media_id: int,
@@ -164,35 +222,37 @@ def _search_online_without_whisper(
 
     try:
         from subtitles.download import generate_subtitles
-        from app.get_providers import get_providers_auth
     except Exception as exc:
         logger.debug('Online search unavailable in pipeline: %s', exc)
         return None
 
-    alpha3 = alpha3_from_alpha2(lang_code2)
-    if not alpha3:
+    fields = _load_search_fields(media_type, int(media_id))
+    if not fields or fields.get('profile_id') is None:
+        logger.debug('Pipeline online search skipped for %s %s: no languages profile', media_type, media_id)
         return None
 
-    title = getattr(metadata, 'title', None) or os.path.basename(video_path)
-    scene_name = getattr(metadata, 'sceneName', None) or 'None'
-    audio_lang = getattr(metadata, 'audio_language', None) or 'None'
     sub_media_type = 'series' if media_type == 'episode' else 'movie'
+    title = fields.get('title') or getattr(metadata, 'title', None) or os.path.basename(video_path)
 
     try:
-        results = generate_subtitles(
-            path=video_path,
-            languages=[(lang_code2, False, False)],
-            audio_language=audio_lang,
-            sceneName=scene_name,
-            title=title,
-            media_type=sub_media_type,
-            providers_list=enabled,
-            providers_auth=get_providers_auth(),
+        for result in generate_subtitles(
+            video_path,
+            [(lang_code2, 'False', 'False')],
+            fields.get('audio_language'),
+            fields.get('scene_name'),
+            title,
+            sub_media_type,
+            fields['profile_id'],
             job_id=job_id,
-        )
-        for item in results or []:
-            saved_path = getattr(item, 'path', None) or (item[0] if isinstance(item, (tuple, list)) and item else None)
+            fallback_allowed=False,
+            exclude_providers=['whisperai'],
+        ):
+            saved_path = getattr(result, 'path', None) if result else None
             if saved_path and os.path.isfile(saved_path):
+                try:
+                    _index_media_subtitles(media_type, int(media_id), result)
+                except Exception:
+                    logger.warning('Unable to index pipeline subtitle %s', saved_path, exc_info=True)
                 return saved_path
     except JobCanceled:
         raise
@@ -200,9 +260,7 @@ def _search_online_without_whisper(
         logger.warning('Online search (%s) failed for %s: %s', lang_code2, video_path, exc)
         return None
 
-    # Check if generate_subtitles saved alongside video without returning path directly
-    found = find_external_source_subtitle(video_path, lang_code2)
-    return found.path if found else None
+    return None
 
 
 def _detect_primary_audio_language(metadata) -> Optional[str]:
@@ -210,11 +268,10 @@ def _detect_primary_audio_language(metadata) -> Optional[str]:
     if not raw_audio:
         return None
     if isinstance(raw_audio, str):
-        try:
-            parsed = ast.literal_eval(raw_audio)
-            raw_audio = parsed
-        except (ValueError, SyntaxError):
-            raw_audio = [raw_audio]
+        # Bazarr stores audio languages as a list of language names, e.g. "['Japanese']".
+        from app.database import get_audio_profile_languages
+
+        raw_audio = get_audio_profile_languages(raw_audio) or [raw_audio]
     if isinstance(raw_audio, (list, tuple)):
         for entry in raw_audio:
             if isinstance(entry, dict):
@@ -343,9 +400,10 @@ def run_pipeline_search_stage(
 ) -> dict:
     """Stage 1-3c (lane='search'): local/embedded target -> online target (no Whisper) -> source resolution -> handoff."""
     jobs_queue.raise_if_cancel_requested(job_id)
-    metadata, video_path, existing_subtitles = _load_media_context(media_type, int(media_id))
+    metadata, video_path, _ = _load_media_context(media_type, int(media_id))
     if not video_path or not os.path.isfile(video_path):
         return {'status': 'missing_video', 'resolved': [], 'next_stage': None}
+    existing_subtitles = _load_existing_subtitles(media_type, int(media_id))
 
     targets = _normalize_target_list(target_languages)
     if not targets:
@@ -489,6 +547,11 @@ def run_pipeline_search_stage(
     return {'status': 'no_source', 'resolved': resolved_paths, 'next_stage': None}
 
 
+def _whisper_path_for(video_path: str, lang_code2: str) -> str:
+    lang_obj, _ = convert_language_codes(lang_code2, forced=False, hi=False)
+    return resolve_whisper_subtitle_path(video_path, lang_obj, dest_extension='.srt', forced=False, hi=False)
+
+
 def run_pipeline_whisper_stage(
     media_type: str,
     media_id: int,
@@ -503,26 +566,33 @@ def run_pipeline_whisper_stage(
         return {'status': 'missing_video', 'whisper_path': None, 'next_stage': None}
 
     targets = _normalize_target_list(target_languages)
-    preferred_audio_lang = _detect_primary_audio_language(metadata)
+    preferred_audio_lang = _normalize_code2(_detect_primary_audio_language(metadata))
 
-    srt_text, detected_code2 = _transcribe_with_whisper_service(
-        video_path=video_path,
-        preferred_audio_lang=preferred_audio_lang,
-        job_id=job_id,
-    )
-    if not srt_text:
-        return {'status': 'whisper_empty', 'whisper_path': None, 'next_stage': None}
+    whisper_path = _whisper_path_for(video_path, preferred_audio_lang) if preferred_audio_lang else None
+    if whisper_path and os.path.isfile(whisper_path):
+        # A previous run already transcribed this audio language: reuse it instead of re-running Whisper.
+        lang_code2 = preferred_audio_lang
+        logger.info('Pipeline reusing existing Whisper subtitle: %s', whisper_path)
+    else:
+        srt_text, detected_code2 = _transcribe_with_whisper_service(
+            video_path=video_path,
+            preferred_audio_lang=preferred_audio_lang,
+            job_id=job_id,
+        )
+        if not srt_text:
+            return {'status': 'whisper_empty', 'whisper_path': None, 'next_stage': None}
 
-    lang_code2 = _normalize_code2(detected_code2 or preferred_audio_lang) or 'en'
-    lang_obj, _ = convert_language_codes(lang_code2, forced=False, hi=False)
-    whisper_path = resolve_whisper_subtitle_path(video_path, lang_obj, dest_extension='.srt', forced=False, hi=False)
-
-    os.makedirs(os.path.dirname(whisper_path) or '.', exist_ok=True)
-    with open(whisper_path, 'w', encoding='utf-8') as fh:
-        fh.write(srt_text)
-
-    logger.info('Pipeline persisted Whisper subtitle: %s (lang=%s)', whisper_path, lang_code2)
-    _notify_postprocess(whisper_path, media_type, metadata, int(media_id))
+        lang_code2 = _normalize_code2(detected_code2 or preferred_audio_lang) or 'en'
+        whisper_path = _whisper_path_for(video_path, lang_code2)
+        if os.path.isfile(whisper_path):
+            # Never overwrite an intermediate subtitle that is already on disk.
+            logger.info('Pipeline keeping existing Whisper subtitle: %s', whisper_path)
+        else:
+            os.makedirs(os.path.dirname(whisper_path) or '.', exist_ok=True)
+            with open(whisper_path, 'x', encoding='utf-8') as fh:
+                fh.write(srt_text)
+            logger.info('Pipeline persisted Whisper subtitle: %s (lang=%s)', whisper_path, lang_code2)
+            _notify_postprocess(whisper_path, media_type, metadata, int(media_id))
 
     pending_translate_targets = [t for t in targets if t != lang_code2]
     if not pending_translate_targets:
@@ -561,9 +631,10 @@ def run_pipeline_translate_stage(
 ) -> dict:
     """Stage 4 (lane='translate', concurrency=1): translate persisted source subtitle to each target language."""
     jobs_queue.raise_if_cancel_requested(job_id)
-    metadata, video_path, existing_subtitles = _load_media_context(media_type, int(media_id))
+    metadata, video_path, _ = _load_media_context(media_type, int(media_id))
     if not video_path or not source_path or not os.path.isfile(source_path):
         return {'status': 'missing_source', 'produced': []}
+    existing_subtitles = _load_existing_subtitles(media_type, int(media_id))
 
     targets = _normalize_target_list(target_languages)
     preserve_format = (
