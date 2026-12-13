@@ -327,6 +327,7 @@ def _transcribe_with_whisper_service(
     video_path: str,
     preferred_audio_lang: Optional[str] = None,
     job_id: Optional[int] = None,
+    target_languages: Optional[Iterable[str]] = None,
 ) -> tuple[Optional[str], Optional[str]]:
     """Transcribe primary audio track in its native language using Whisper ASR Webservice.
 
@@ -355,17 +356,22 @@ def _transcribe_with_whisper_service(
     )
     provider.initialize()
     try:
-        lang_code2 = _normalize_code2(preferred_audio_lang)
-        if not lang_code2:
-            detected = provider.detect_language(video_path)
-            if detected is not None:
-                lang_code2 = _normalize_code2(getattr(detected, 'alpha2', None) or getattr(detected, 'alpha3', None))
+        audio_code2 = _normalize_code2(preferred_audio_lang)
+        targets = _normalize_target_list(target_languages)
+        if audio_code2 and (audio_code2 == 'en' or audio_code2 in targets):
+            # English audio, or audio already in a missing language: write it as spoken.
+            task, output_code2 = 'transcribe', audio_code2
+        else:
+            # Any other (or unknown) audio language is written in English by Whisper itself, in the same pass.
+            task, output_code2 = 'translate', 'en'
 
         jobs_queue.raise_if_cancel_requested(job_id)
         audio_bytes = provider.encode_audio_stream(video_path, ffmpeg_path)
-        params = {'task': 'transcribe', 'output': 'srt', 'encode': 'false'}
-        if lang_code2:
-            params['language'] = lang_code2
+        params = {'task': task, 'output': 'srt', 'encode': 'false'}
+        if audio_code2:
+            params['language'] = audio_code2
+        logger.info('Pipeline Whisper %s (%s audio -> %s) for %s', task, audio_code2 or 'unknown', output_code2,
+                    video_path)
 
         resp = requests.post(
             f'{endpoint}/asr',
@@ -376,8 +382,8 @@ def _transcribe_with_whisper_service(
         resp.raise_for_status()
         srt_text = resp.text
         if not srt_text or not srt_text.strip():
-            return None, lang_code2
-        return srt_text, lang_code2
+            return None, output_code2
+        return srt_text, output_code2
     finally:
         provider.terminate()
 
@@ -612,7 +618,10 @@ def run_pipeline_whisper_stage(
     trigger: str = 'import',
     job_id: Optional[int] = None,
 ) -> dict:
-    """Stage 3d (lane='whisper', concurrency=1): transcribe main audio in native language and persist Video.Whisper.<lang>.srt."""
+    """Stage 3d (lane='whisper', concurrency=1): run Whisper on the main audio and persist Video.Whisper.<lang>.srt.
+
+    Whisper writes English (Video.Whisper.en.srt) unless the audio is English or already in a missing language.
+    """
     jobs_queue.raise_if_cancel_requested(job_id)
     metadata, video_path, _ = _load_media_context(media_type, int(media_id))
     if not video_path or not os.path.isfile(video_path):
@@ -628,26 +637,31 @@ def run_pipeline_whisper_stage(
         return {'status': 'already_resolved', 'whisper_path': None, 'next_stage': None}
     preferred_audio_lang = _normalize_code2(_detect_primary_audio_language(metadata))
 
-    if preferred_audio_lang:
-        whisper_path = _whisper_path_for(video_path, preferred_audio_lang)
-        existing_lang = preferred_audio_lang if os.path.isfile(whisper_path) else None
-    else:
-        # Unknown audio language: any earlier transcription of this video is the native one.
+    whisper_path, existing_lang = None, None
+    for candidate in dict.fromkeys(c for c in (
+            preferred_audio_lang if preferred_audio_lang in targets else None, 'en') if c):
+        candidate_path = _whisper_path_for(video_path, candidate)
+        if os.path.isfile(candidate_path):
+            whisper_path, existing_lang = candidate_path, candidate
+            break
+    if not existing_lang:
+        # Any earlier Whisper output for this video (e.g. a native transcription) avoids running Whisper again.
         whisper_path, existing_lang = _find_existing_whisper_subtitle(video_path)
     if whisper_path and existing_lang:
         # A previous run already transcribed this audio: reuse it instead of re-running Whisper.
         lang_code2 = existing_lang
         logger.info('Pipeline reusing existing Whisper subtitle: %s', whisper_path)
     else:
-        srt_text, detected_code2 = _transcribe_with_whisper_service(
+        srt_text, output_code2 = _transcribe_with_whisper_service(
             video_path=video_path,
             preferred_audio_lang=preferred_audio_lang,
             job_id=job_id,
+            target_languages=targets,
         )
         if not srt_text:
             return {'status': 'whisper_empty', 'whisper_path': None, 'next_stage': None}
 
-        lang_code2 = _normalize_code2(detected_code2 or preferred_audio_lang) or 'en'
+        lang_code2 = _normalize_code2(output_code2) or 'en'
         whisper_path = _whisper_path_for(video_path, lang_code2)
         if os.path.isfile(whisper_path):
             # Never overwrite an intermediate subtitle that is already on disk.

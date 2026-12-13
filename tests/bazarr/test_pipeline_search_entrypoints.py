@@ -6,6 +6,15 @@ from app.config import settings
 from subtitles.tools import pipeline
 
 
+@pytest.fixture(autouse=True)
+def _stub_init_module(monkeypatch):
+    # Importing the api package imports init, which boots the whole app; stub it like the other API tests do.
+    import sys
+    from types import SimpleNamespace
+
+    monkeypatch.setitem(sys.modules, 'init', SimpleNamespace(startTime=0))
+
+
 def test_missing_target_languages_reads_missing_table_and_skips_forced(monkeypatch):
     seen = []
 
