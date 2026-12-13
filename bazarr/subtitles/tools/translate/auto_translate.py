@@ -45,6 +45,8 @@ _CUSTOM_CODE2_ALIASES = {
 
 _HI_MARKERS = {'hi', 'cc', 'sdh'}
 _TRANSLATED_MARKER = 'translated'
+_WHISPER_MARKER = 'whisper'
+_PRE_LANG_MARKERS = (_TRANSLATED_MARKER, _WHISPER_MARKER)
 AUTO_SOURCE_LANG = 'auto'
 
 
@@ -59,6 +61,7 @@ class ExternalSubtitleSource:
     forced: bool = False
     language_code2: Optional[str] = None
     is_translated: bool = False
+    is_whisper: bool = False
 
 
 @dataclass(frozen=True)
@@ -299,10 +302,12 @@ def _normalize_external_language_token(raw_token: str) -> Optional[str]:
     return _normalize_embedded_language(token)
 
 
-def _parse_external_suffix_tokens(suffix_tokens: list[str]) -> tuple[list[str], bool]:
+def _parse_external_suffix_tokens(suffix_tokens: list[str]) -> tuple[list[str], bool, bool]:
     if len(suffix_tokens) >= 2 and suffix_tokens[0] == _TRANSLATED_MARKER:
-        return suffix_tokens[1:], True
-    return suffix_tokens, False
+        return suffix_tokens[1:], True, False
+    if len(suffix_tokens) >= 2 and suffix_tokens[0] == _WHISPER_MARKER:
+        return suffix_tokens[1:], False, True
+    return suffix_tokens, False, False
 
 
 def _extract_external_suffix_tokens(video_path: str, subtitle_path: str) -> Optional[list[str]]:
@@ -361,7 +366,7 @@ def _scan_external_subtitles_on_disk(video_path: str, code2: str) -> list[Extern
             if not stem.startswith(prefix):
                 continue
             raw_tokens = [tok.lower() for tok in stem[len(prefix):].split('.') if tok]
-            suffix_tokens, is_translated = _parse_external_suffix_tokens(raw_tokens)
+            suffix_tokens, is_translated, is_whisper = _parse_external_suffix_tokens(raw_tokens)
             if not suffix_tokens or 'forced' in suffix_tokens:
                 continue
             first_tok = suffix_tokens[0]
@@ -375,6 +380,7 @@ def _scan_external_subtitles_on_disk(video_path: str, code2: str) -> list[Extern
                         forced=False,
                         language_code2=code2,
                         is_translated=is_translated,
+                        is_whisper=is_whisper,
                     )
                 )
 
@@ -412,9 +418,9 @@ def _scan_any_external_subtitles_on_disk(
             if not stem.startswith(prefix):
                 continue
             raw_tokens = [tok.lower() for tok in stem[len(prefix):].split('.') if tok]
-            if not raw_tokens or raw_tokens == [_TRANSLATED_MARKER]:
+            if not raw_tokens or (len(raw_tokens) == 1 and raw_tokens[0] in _PRE_LANG_MARKERS):
                 continue
-            suffix_tokens, is_translated = _parse_external_suffix_tokens(raw_tokens)
+            suffix_tokens, is_translated, is_whisper = _parse_external_suffix_tokens(raw_tokens)
             if not suffix_tokens or 'forced' in suffix_tokens:
                 continue
             first_tok = suffix_tokens[0]
@@ -433,6 +439,7 @@ def _scan_any_external_subtitles_on_disk(
                     forced=False,
                     language_code2=detected_code2,
                     is_translated=is_translated,
+                    is_whisper=is_whisper,
                 )
             )
 
@@ -457,10 +464,10 @@ def find_external_source_subtitle(
         if os.path.splitext(path)[1].lower() not in EXTERNAL_SOURCE_EXTENSIONS:
             continue
         raw_tokens = _extract_external_suffix_tokens(video_path, path)
-        suffix_tokens, is_translated = _parse_external_suffix_tokens(raw_tokens or [])
+        suffix_tokens, is_translated, is_whisper = _parse_external_suffix_tokens(raw_tokens or [])
         if is_auto:
             sub_code2 = _normalize_code2(sub.get('code2'))
-            if sub_code2 is None and raw_tokens == [_TRANSLATED_MARKER]:
+            if sub_code2 is None and raw_tokens and len(raw_tokens) == 1 and raw_tokens[0] in _PRE_LANG_MARKERS:
                 continue
             if exclude_code2 and sub_code2 == exclude_code2:
                 continue
@@ -479,6 +486,7 @@ def find_external_source_subtitle(
                     forced=False,
                     language_code2=sub_code2,
                     is_translated=is_translated,
+                    is_whisper=is_whisper,
                 )
             )
         elif sub.get('code2') == source_code2:
@@ -489,6 +497,7 @@ def find_external_source_subtitle(
                     forced=False,
                     language_code2=source_code2,
                     is_translated=is_translated,
+                    is_whisper=is_whisper,
                 )
             )
 
@@ -503,7 +512,7 @@ def find_external_source_subtitle(
 
     candidates.sort(
         key=lambda item: (
-            item.is_translated,
+            2 if item.is_translated else (1 if item.is_whisper else 0),
             item.hi,
             item.language_code2 is None,
             EXTERNAL_SOURCE_EXTENSIONS.index(os.path.splitext(item.path)[1].lower()),

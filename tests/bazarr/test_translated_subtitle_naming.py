@@ -229,3 +229,74 @@ def test_search_external_subtitles_video_stem_ending_with_translated(tmp_path):
     assert set(found) == set(names)
     assert found["Movie.Translated.es.srt"].alpha3 == "spa"
     assert found["Movie.Translated.Translated.es.srt"].alpha3 == "spa"
+
+
+def test_resolve_whisper_subtitle_path_variants(monkeypatch, tmp_path):
+    from subzero.language import Language
+
+    video = tmp_path / "Anime - S01E01.mkv"
+    monkeypatch.setitem(settings.general, "subfolder", "current")
+    monkeypatch.setitem(settings.general, "use_m49_language_tag", False)
+
+    assert translate_main.resolve_whisper_subtitle_path(
+        str(video), Language("jpn"), ".srt", False, False
+    ) == str(tmp_path / "Anime - S01E01.Whisper.ja.srt")
+    assert translate_main.resolve_whisper_subtitle_path(
+        str(video), Language("spa"), ".srt", False, True
+    ) == str(tmp_path / "Anime - S01E01.Whisper.es.hi.srt")
+
+
+def test_search_external_subtitles_recognizes_whisper_coexistence_and_rejects_malformed(tmp_path):
+    video = tmp_path / "Movie.mkv"
+    video.write_bytes(b"")
+    valid = (
+        "Movie.es.srt",
+        "Movie.Whisper.ja.srt",
+        "Movie.whisper.es.hi.srt",
+        "Movie.Translated.es.srt",
+    )
+    for name in valid:
+        _touch(tmp_path / name)
+    for bogus in ("OtherMovie.Whisper.es.srt", "Movie.Whisper.srt", "Movie.es.Whisper.srt"):
+        _touch(tmp_path / bogus)
+
+    found = core._search_external_subtitles(str(video), match_strictness="strict")
+
+    assert set(found) == set(valid)
+    assert found["Movie.Whisper.ja.srt"].alpha3 == "jpn"
+    assert found["Movie.whisper.es.hi.srt"].alpha3 == "spa"
+    assert found["Movie.whisper.es.hi.srt"].hi is True
+
+
+def test_auto_translate_source_priority_and_target_detection_with_whisper(tmp_path):
+    from subtitles.tools.translate.auto_translate import (
+        find_external_source_subtitle,
+        has_target_subtitle,
+    )
+
+    video = tmp_path / "Show - S01E01.mkv"
+    video.write_bytes(b"")
+    whisper_ja = tmp_path / "Show - S01E01.Whisper.ja.srt"
+    translated_fr = tmp_path / "Show - S01E01.Translated.fr.srt"
+    _touch(whisper_ja)
+    _touch(translated_fr)
+
+    # Whisper source is preferred over a Translated source when no human original exists
+    picked = find_external_source_subtitle(str(video), "auto", exclude_code2="es")
+    assert picked is not None
+    assert picked.path == str(whisper_ja)
+    assert picked.is_whisper is True
+    assert picked.language_code2 == "ja"
+
+    # Human original beats Whisper source
+    human_en = tmp_path / "Show - S01E01.en.srt"
+    _touch(human_en)
+    picked_human = find_external_source_subtitle(str(video), "auto", exclude_code2="es")
+    assert picked_human is not None
+    assert picked_human.path == str(human_en)
+    assert picked_human.is_whisper is False
+
+    # has_target_subtitle detects Movie.Whisper.<target>.srt
+    assert has_target_subtitle(str(video), "es") is False
+    _touch(tmp_path / "Show - S01E01.Whisper.es.srt")
+    assert has_target_subtitle(str(video), "es") is True

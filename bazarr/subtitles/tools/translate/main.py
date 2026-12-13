@@ -84,15 +84,16 @@ def resolve_translator_chain(primary=None, fallbacks=None):
 
 
 TRANSLATED_SUBTITLE_MARKER = 'Translated'
+WHISPER_SUBTITLE_MARKER = 'Whisper'
 
 
-def _resolve_dest_srt_file(video_path, lang_obj, dest_extension, forced, hi):
+def _resolve_marked_subtitle_file(video_path, lang_obj, dest_extension, forced, hi, marker):
     video_root, video_ext = os.path.splitext(video_path)
-    # Insert `.Translated` immediately before the language code while preserving a dummy
-    # extension when video_path has none so get_subtitle_path does not strip `.Translated`.
-    translated_video_path = f'{video_root}.{TRANSLATED_SUBTITLE_MARKER}{video_ext or ".mkv"}'
+    # Insert `.<marker>` immediately before the language code while preserving a dummy
+    # extension when video_path has none so get_subtitle_path does not strip `.<marker>`.
+    marked_video_path = f'{video_root}.{marker}{video_ext or ".mkv"}'
     dest_srt_file_if_alongside_video = get_subtitle_path(
-        translated_video_path,
+        marked_video_path,
         language=lang_obj if isinstance(lang_obj, Language) else lang_obj.subzero_language(),
         extension=dest_extension,
         forced_tag=forced,
@@ -103,6 +104,18 @@ def _resolve_dest_srt_file(video_path, lang_obj, dest_extension, forced, hi):
     if dest_dir_for_srt:
         return os.path.join(dest_dir_for_srt, os.path.basename(dest_srt_file_if_alongside_video))
     return dest_srt_file_if_alongside_video
+
+
+def _resolve_dest_srt_file(video_path, lang_obj, dest_extension, forced, hi):
+    return _resolve_marked_subtitle_file(
+        video_path, lang_obj, dest_extension, forced, hi, marker=TRANSLATED_SUBTITLE_MARKER
+    )
+
+
+def resolve_whisper_subtitle_path(video_path, lang_obj, dest_extension='.srt', forced=False, hi=False):
+    return _resolve_marked_subtitle_file(
+        video_path, lang_obj, dest_extension, forced, hi, marker=WHISPER_SUBTITLE_MARKER
+    )
 
 
 def _cleanup_partial_output(dest_path, existed_before):
