@@ -92,7 +92,7 @@ describe("SettingsSubtitleProcessingView", () => {
     renderPage();
 
     expect(
-      screen.getByRole("heading", { name: "Whisper As Fallback" }),
+      screen.getByRole("heading", { name: "Generate from audio" }),
     ).toBeInTheDocument();
     expect(
       screen.getByRole("heading", {
@@ -110,14 +110,10 @@ describe("SettingsSubtitleProcessingView", () => {
   it("renders feature controls inside the sections", async () => {
     renderPage();
 
+    expect(screen.getByText(/Whisper: Moved to Subtitle flow/)).toBeVisible();
     expect(
-      screen.getByText(/Use Whisper as Fallback for Single Series Searches/i),
-    ).toBeInTheDocument();
-    expect(
-      screen.getByText(
-        /Use Whisper as Fallback for Searches Triggered by Imports/i,
-      ),
-    ).toBeInTheDocument();
+      screen.queryByText(/Use Whisper as Fallback/i),
+    ).not.toBeInTheDocument();
 
     // The post-processing command field lives in a collapsed section.
     expect(

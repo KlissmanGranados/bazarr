@@ -231,6 +231,25 @@ describe("Settings form", () => {
     });
   });
 
+  describe("slider unit and label", () => {
+    it("labels the thumb and appends the suffix to values", () => {
+      formRender(
+        <Slider
+          label="Minimum score"
+          suffix="%"
+          settingKey="test-slider"
+          min={0}
+          max={100}
+        ></Slider>,
+      );
+
+      expect(
+        screen.getByRole("slider", { name: "Minimum score" }),
+      ).toBeInTheDocument();
+      expect(screen.getByText("100%")).toBeInTheDocument();
+    });
+  });
+
   describe("chips component", () => {
     it("should be able to render", () => {
       formRender(<Chips settingKey="test-chips" label="Chips"></Chips>);

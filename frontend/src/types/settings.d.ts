@@ -216,6 +216,7 @@ declare namespace Settings {
     libretranslate_api_key: string;
     libretranslate_batch_size: number;
     translator_info: boolean;
+    use_subtitle_pipeline: boolean;
     translator_type: string;
     fallback_translators: string[];
     use_postprocessing: boolean;

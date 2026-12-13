@@ -4,6 +4,7 @@ import {
   CollapseBox,
   Layout,
   Message,
+  MovedToSubtitleFlow,
   Section,
   Selector,
   Text,
@@ -82,23 +83,22 @@ const SettingsSubtitlesFilesView: FunctionComponent = () => {
           Enable support for .strm files. Bazarr will read the stream URL from
           the file and analyze it for embedded tracks.
         </Message>
-        <Check
-          label="Treat Embedded Subtitles as Downloaded"
-          settingKey="settings-general-use_embedded_subs"
-        ></Check>
-        <Message>
-          Treat embedded subtitles in media files as already downloaded when
-          determining missing ones.
-        </Message>
+        <MovedToSubtitleFlow
+          what="Count embedded subtitles"
+          step="Already have it"
+        ></MovedToSubtitleFlow>
         <CollapseBox indent settingKey="settings-general-use_embedded_subs">
           <Selector
+            label="Embedded subtitles parser"
             settingKey="settings-general-embedded_subtitles_parser"
             settingOptions={{
               onSaved: (v) => (v === undefined ? "ffprobe" : v),
             }}
             options={embeddedSubtitlesParserOption}
           ></Selector>
-          <Message>Embedded Subtitles video parser.</Message>
+          <Message>
+            Parser used to detect embedded subtitles in video files.
+          </Message>
           <Check
             label="Ignore Embedded PGS Subtitles"
             settingKey="settings-general-ignore_pgs_subs"

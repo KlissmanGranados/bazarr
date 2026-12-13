@@ -88,6 +88,16 @@ describe("TranslationForm", () => {
     ).toBeInTheDocument();
   });
 
+  it("points to Subtitle flow for choosing the translation service", () => {
+    renderForm("google_translate");
+
+    expect(
+      screen.getByText(
+        "You can choose the translation service in Settings → Subtitle flow → Translate.",
+      ),
+    ).toBeInTheDocument();
+  });
+
   it("renders the Gemini service text with the model name", () => {
     renderForm("gemini", "gemini-pro");
 

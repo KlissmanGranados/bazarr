@@ -120,19 +120,19 @@ const SettingsSchedulerView: FunctionComponent = () => {
       </Section>
       <Section header="Search and Upgrade Subtitles">
         <Selector
-          label="Search for Missing Series Subtitles"
+          label="Search for missing series subtitles"
           settingKey="settings-general-wanted_search_frequency"
           options={upgradeOptions}
         ></Selector>
 
         <Selector
-          label="Search for Missing Movies Subtitles"
+          label="Search for missing movies subtitles"
           options={upgradeOptions}
           settingKey="settings-general-wanted_search_frequency_movie"
         ></Selector>
 
         <Selector
-          label="Upgrade Previously Downloaded Subtitles"
+          label="Upgrade previously downloaded subtitles"
           options={upgradeOptions}
           settingKey="settings-general-upgrade_frequency"
         ></Selector>
@@ -156,7 +156,7 @@ const SettingsSchedulerView: FunctionComponent = () => {
           }
         ></Number>
         <Selector
-          label="Backup Database and Configuration File"
+          label="Back up database and configuration file"
           settingKey="settings-backup-frequency"
           options={backupOptions}
         ></Selector>

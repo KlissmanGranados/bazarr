@@ -44,6 +44,7 @@ import SettingsProvidersTranslationView from "@/pages/Settings/Providers/Transla
 import SettingsRadarrView from "@/pages/Settings/Radarr";
 import SettingsSchedulerView from "@/pages/Settings/Scheduler";
 import SettingsSonarrView from "@/pages/Settings/Sonarr";
+import SettingsSubtitleFlowView from "@/pages/Settings/SubtitleFlow";
 import SettingsSubtitleProcessingView from "@/pages/Settings/SubtitleProcessing";
 import SettingsSubtitlesFilesView from "@/pages/Settings/Subtitles/Files";
 import SettingsSubtitlesLayout from "@/pages/Settings/Subtitles/Layout";
@@ -292,6 +293,11 @@ const useRoutes = (): CustomRouteObject[] => {
                     ),
                   },
                 ],
+              },
+              {
+                path: "subtitle-flow",
+                name: "Subtitle flow",
+                element: <SettingsSubtitleFlowView></SettingsSubtitleFlowView>,
               },
               {
                 path: "providers",

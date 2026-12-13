@@ -112,11 +112,11 @@ const TranslatorFallbacks: FunctionComponent = () => {
   return (
     <Stack gap="xs" mt="xs">
       <Text size="sm" fw={500}>
-        Fallback Translators (Priority Order)
+        Fallback translators, in order
       </Text>
       <Group align="flex-end" wrap="wrap">
         <Select
-          label="Fallback Translator"
+          label="Fallback translator"
           placeholder="Select fallback translator"
           clearable
           data={availableOptions}
@@ -129,7 +129,7 @@ const TranslatorFallbacks: FunctionComponent = () => {
           disabled={!canAdd}
           onClick={handleAdd}
         >
-          Add Fallback
+          Add fallback translator
         </Button>
       </Group>
 

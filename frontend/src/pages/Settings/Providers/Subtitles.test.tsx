@@ -2,7 +2,6 @@ import { fireEvent, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { Mock, vi, vitest } from "vitest";
 import { useSettingsMutation, useSystemSettings } from "@/apis/hooks/system";
-import api from "@/apis/raw";
 import { customRender, screen } from "@/tests";
 import SettingsProvidersSubtitlesView from "./Subtitles";
 
@@ -56,7 +55,7 @@ describe("SettingsProvidersSubtitlesView", () => {
     renderPage();
 
     expect(
-      screen.getByRole("heading", { name: "Enabled Providers" }),
+      screen.getByRole("heading", { name: "Enabled providers" }),
     ).toBeInTheDocument();
   });
 
@@ -110,19 +109,10 @@ describe("SettingsProvidersSubtitlesView", () => {
 
     const option = screen.getByRole("option", {
       hidden: true,
-      name: /Whisper/i,
+      name: /TVSubtitles/i,
     });
 
     fireEvent.click(option);
-
-    expect(
-      modalScope.getByRole("textbox", {
-        name: "Whisper ASR Docker Endpoint",
-      }),
-    ).toBeInTheDocument();
-    expect(
-      modalScope.getByRole("button", { name: "Test Connection" }),
-    ).toBeInTheDocument();
 
     await userEvent.click(modalScope.getByRole("button", { name: "Enable" }));
 
@@ -131,7 +121,7 @@ describe("SettingsProvidersSubtitlesView", () => {
     );
 
     expect(
-      screen.getByRole("button", { name: /Whisper/i }),
+      screen.getByRole("button", { name: /TVSubtitles/i }),
     ).toBeInTheDocument();
   });
 
@@ -235,11 +225,7 @@ describe("SettingsProvidersSubtitlesView", () => {
     ).toBeInTheDocument();
   });
 
-  it("should test a provider connection from the modal", async () => {
-    const providerTestSpy = vi
-      .spyOn(api.utils, "providerUrlTest")
-      .mockResolvedValue({ status: true, version: "1", code: 200 });
-
+  it("should not offer Whisper as a provider", async () => {
     renderPage();
 
     await userEvent.click(getEnabledProviderAddButton());
@@ -247,29 +233,24 @@ describe("SettingsProvidersSubtitlesView", () => {
     const modal = await screen.findByRole("dialog");
     const modalScope = within(modal);
 
-    const providerSelect = modalScope.getByPlaceholderText(
-      "Click to Select a Provider",
-    );
-
-    await userEvent.click(providerSelect);
-
-    const option = screen.getByRole("option", {
-      hidden: true,
-      name: /Whisper/i,
-    });
-
-    fireEvent.click(option);
-
-    const endpointInput = modalScope.getByRole("textbox", {
-      name: "Whisper ASR Docker Endpoint",
-    });
-
-    await userEvent.type(endpointInput, "http://127.0.0.1:9000");
-
     await userEvent.click(
-      modalScope.getByRole("button", { name: "Test Connection" }),
+      modalScope.getByPlaceholderText("Click to Select a Provider"),
     );
 
-    expect(providerTestSpy).toHaveBeenCalledWith("http", "127.0.0.1:9000/");
+    expect(
+      screen.getAllByRole("option", { hidden: true }).length,
+    ).toBeGreaterThan(0);
+    expect(
+      screen.queryByRole("option", { hidden: true, name: /Whisper/i }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("should point to Subtitle flow for Whisper", () => {
+    renderPage();
+
+    expect(screen.getByText(/Whisper is not a search provider/)).toBeVisible();
+    expect(
+      screen.getByRole("link", { name: /Subtitle flow → Generate from audio/ }),
+    ).toHaveAttribute("href", "/settings/subtitle-flow");
   });
 });

@@ -134,21 +134,29 @@ export const MultiSelector = <T extends string | number>(
 type SliderProps = BaseInput<number> &
   Omit<MantineSliderProps, "onChange" | "onChangeEnd" | "marks" | "label"> & {
     label?: ReactNode;
+    /** Unit appended to the thumb value and the end marks, e.g. "%". */
+    suffix?: string;
   };
 
 export const Slider: FunctionComponent<SliderProps> = (props) => {
   const { value, update, rest } = useBaseInput(props);
-  const { label, ...sliderProps } = rest;
+  const { label, suffix, ...sliderProps } = rest;
 
   const { min = 0, max = 100 } = props;
 
   const marks = useSliderMarks([min, max]);
+  const unit = suffix ?? "";
+  const suffixedMarks = unit
+    ? (marks ?? []).map((mark) => ({ ...mark, label: `${mark.label}${unit}` }))
+    : marks;
 
   return (
     <Input.Wrapper label={label}>
       <MantineSlider
         {...sliderProps}
-        marks={marks}
+        thumbLabel={typeof label === "string" ? label : undefined}
+        marks={suffixedMarks}
+        label={unit ? (v) => `${v}${unit}` : undefined}
         labelAlwaysOn
         onChange={update}
         value={value ?? 0}

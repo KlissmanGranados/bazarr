@@ -1,5 +1,3 @@
-import { fireEvent } from "@testing-library/react";
-import userEvent from "@testing-library/user-event";
 import { Mock, vi, vitest } from "vitest";
 import { useSettingsMutation, useSystemSettings } from "@/apis/hooks";
 import { customRender, screen } from "@/tests";
@@ -57,42 +55,7 @@ describe("SettingsSubtitlesSearchView", () => {
       ),
     ).toBeInTheDocument();
     expect(
-      screen.getByText(
-        /The delay from the first search to adaptive searching taking effect/i,
-      ),
-    ).toBeInTheDocument();
-  });
-
-  it("should trigger onSaved when selecting adaptive searching delay", async () => {
-    renderPage();
-
-    const selects = screen.getAllByTestId("input-selector");
-    const delaySelect = selects[0];
-
-    await userEvent.click(delaySelect);
-
-    const options = screen.getAllByRole("option", {
-      hidden: true,
-      name: "3 weeks",
-    });
-
-    fireEvent.click(options[0]);
-
-    expect(delaySelect).toHaveValue("3 weeks");
-  });
-
-  it("should trigger onSaved when selecting adaptive searching delta", async () => {
-    renderPage();
-
-    const selects = screen.getAllByTestId("input-selector");
-    const deltaSelect = selects[1];
-
-    await userEvent.click(deltaSelect);
-
-    const option = screen.getByRole("option", { hidden: true, name: "3 days" });
-
-    fireEvent.click(option);
-
-    expect(deltaSelect).toHaveValue("3 days");
+      screen.getAllByText(/Moved to Subtitle flow/).length,
+    ).toBeGreaterThanOrEqual(2);
   });
 });

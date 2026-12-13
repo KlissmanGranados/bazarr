@@ -57,7 +57,10 @@ describe("SettingsSubtitlesFilesView", () => {
       screen.getByRole("heading", { name: "Embedded Subtitles Handling" }),
     ).toBeInTheDocument();
     expect(
-      screen.getByText(/Embedded Subtitles video parser/i),
+      screen.getByText(/Parser used to detect embedded subtitles/i),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(/Count embedded subtitles: Moved to Subtitle flow/),
     ).toBeInTheDocument();
   });
 

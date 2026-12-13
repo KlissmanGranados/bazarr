@@ -15,6 +15,7 @@ import {
   CollapseBox,
   Layout,
   Message,
+  MovedToSubtitleFlow,
   MultiSelector,
   Section,
   Selector,
@@ -98,61 +99,11 @@ const SettingsSubtitleProcessingView: FunctionComponent = () => {
 
   return (
     <Layout name="Subtitle Processing">
-      <Section
-        header="Whisper As Fallback"
-        collapsible
-        defaultCollapsed
-        summary="AI transcription fallback for low-scoring results"
-      >
-        <Check
-          label="Use Whisper as Fallback for Automated Searches"
-          settingKey="settings-general-use_whisper_fallback"
-        ></Check>
-        <CollapseBox settingKey={"settings-general-use_whisper_fallback"}>
-          <Message>
-            When enabled, Bazarr will ignore the Radarr/Sonarr minimum score and
-            fall back to a Whisper generated subtitle when no provider reaches
-            that minimum score. To avoid overloading Whisper, this fallback is
-            used only during automated tasks like Search for Missing Movie
-            Subtitles and Search for Missing Series Subtitles, or by invoking
-            Search from the Wanted menu. You are responsible for ensuring that
-            only one Whisper transcription or translation runs at a time, unless
-            your hardware can handle more.
-          </Message>
-        </CollapseBox>
-        <CollapseBox settingKey={"settings-general-use_whisper_fallback"}>
-          <Check
-            label="Use Whisper as Fallback for Single Series Searches"
-            settingKey="settings-general-use_whisper_fallback_series"
-          ></Check>
-          <CollapseBox
-            settingKey={"settings-general-use_whisper_fallback_series"}
-          >
-            <Message>
-              When enabled, Bazarr will also use Whisper fallback for single
-              series subtitle searches. All of the warnings about overloading
-              Whisper from the previous setting also apply to this one.
-            </Message>
-          </CollapseBox>
-          <Check
-            label="Use Whisper as Fallback for Searches Triggered by Imports"
-            settingKey="settings-general-use_whisper_fallback_on_import"
-          ></Check>
-          <CollapseBox
-            settingKey={"settings-general-use_whisper_fallback_on_import"}
-          >
-            <Message>
-              When enabled, Bazarr will also use Whisper fallback for the
-              subtitle search triggered by the Sonarr or Radarr webhook when a
-              file is imported. Searches queued by the SignalR sync are not
-              affected. Other providers often have nothing yet right after a
-              release, so Whisper may be used where waiting a few hours would
-              have found a human-made subtitle. All of the warnings about
-              overloading Whisper from the previous settings also apply to this
-              one.
-            </Message>
-          </CollapseBox>
-        </CollapseBox>
+      <Section header="Generate from audio">
+        <MovedToSubtitleFlow
+          what="Whisper"
+          step="Generate from audio"
+        ></MovedToSubtitleFlow>
       </Section>
 
       <Section

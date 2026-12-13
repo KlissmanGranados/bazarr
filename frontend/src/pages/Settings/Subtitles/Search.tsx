@@ -4,21 +4,17 @@ import {
   CollapseBox,
   Layout,
   Message,
+  MovedToSubtitleFlow,
   Section,
-  Selector,
   Slider,
 } from "@/pages/Settings/components";
-import {
-  adaptiveSearchingDelayOption,
-  adaptiveSearchingDeltaOption,
-} from "./options";
 
 const SettingsSubtitlesSearchView: FunctionComponent = () => {
   return (
     <Layout name="Subtitles">
-      <Section header="Upgrading Subtitles">
+      <Section header="Upgrading subtitles">
         <Check
-          label="Upgrade Previously Downloaded Subtitles"
+          label="Upgrade previously downloaded subtitles"
           settingKey="settings-general-upgrade_subs"
         ></Check>
         <Message>
@@ -26,6 +22,8 @@ const SettingsSubtitlesSearchView: FunctionComponent = () => {
         </Message>
         <CollapseBox settingKey="settings-general-upgrade_subs">
           <Slider
+            label="Days to look back"
+            suffix=" days"
             settingKey="settings-general-days_to_upgrade_subs"
             max={30}
             mb="lg"
@@ -34,7 +32,7 @@ const SettingsSubtitlesSearchView: FunctionComponent = () => {
             Number of days to go back in history to upgrade subtitles.
           </Message>
           <Check
-            label="Upgrade Manually Downloaded or Translated Subtitles"
+            label="Upgrade manually downloaded or translated subtitles"
             settingKey="settings-general-upgrade_manual"
           ></Check>
           <Message>
@@ -43,53 +41,19 @@ const SettingsSubtitlesSearchView: FunctionComponent = () => {
           </Message>
         </CollapseBox>
       </Section>
-      <Section header="Search Scores">
-        <Slider
-          label="Minimum Score For Episodes"
-          settingKey="settings-general-minimum_score"
-        ></Slider>
-        <Slider
-          label="Minimum Score For Movies"
-          settingKey="settings-general-minimum_score_movie"
-        ></Slider>
-        <Message>
-          Subtitles with a score below the minimum will not be downloaded
-          automatically.
-        </Message>
+      <Section header="Search scores">
+        <MovedToSubtitleFlow
+          what="Minimum scores"
+          step="Search online"
+        ></MovedToSubtitleFlow>
       </Section>
-      <Section header="Performance / Optimization">
+      <Section header="Performance / optimization">
+        <MovedToSubtitleFlow
+          what="Adaptive searching"
+          step="Search online"
+        ></MovedToSubtitleFlow>
         <Check
-          label="Adaptive Searching"
-          settingKey="settings-general-adaptive_searching"
-        ></Check>
-        <Message>
-          When enabled, Bazarr will skip searching providers for subtitles which
-          have been searched recently.
-        </Message>
-        <CollapseBox settingKey="settings-general-adaptive_searching">
-          <Selector
-            settingKey="settings-general-adaptive_searching_delay"
-            settingOptions={{ onSaved: (v) => (v === undefined ? "3w" : v) }}
-            options={adaptiveSearchingDelayOption}
-          ></Selector>
-          <Message>
-            The delay from the first search to adaptive searching taking effect.
-            During this time window Bazarr will continue to search for
-            subtitles, even if they have been searched for recently.
-          </Message>
-          <Selector
-            settingKey="settings-general-adaptive_searching_delta"
-            settingOptions={{ onSaved: (v) => (v === undefined ? "1w" : v) }}
-            options={adaptiveSearchingDeltaOption}
-          ></Selector>
-          <Message>
-            The delay between Bazarr searching for subtitles in adaptive search
-            mode. If the media has been searched for more recently than this
-            value, Bazarr will skip searching for subtitles.
-          </Message>
-        </CollapseBox>
-        <Check
-          label="Search Enabled Providers Simultaneously"
+          label="Search enabled providers simultaneously"
           settingKey="settings-general-multithreading"
         ></Check>
         <Message>

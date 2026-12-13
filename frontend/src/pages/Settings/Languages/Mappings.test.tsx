@@ -1,8 +1,9 @@
 import { waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { vi, vitest } from "vitest";
+import { Layout } from "@/pages/Settings/components";
 import { customRender, screen } from "@/tests";
-import SettingsLanguageMappingsView from "./Mappings";
+import SettingsLanguageMappingsView, { MappingsEditor } from "./Mappings";
 import {
   baseLanguages,
   baseSettings,
@@ -35,7 +36,11 @@ const renderPage = (
   mutate?: ReturnType<typeof vitest.fn>,
 ) => {
   setupMocks(overrides, mutate);
-  return customRender(<SettingsLanguageMappingsView />);
+  return customRender(
+    <Layout name="Subtitle flow">
+      <MappingsEditor />
+    </Layout>,
+  );
 };
 
 describe("SettingsLanguageMappingsView", () => {
@@ -43,11 +48,21 @@ describe("SettingsLanguageMappingsView", () => {
     vitest.clearAllMocks();
   });
 
-  it("should render the mappings section", () => {
+  it("should point the old Mappings tab to the Subtitle flow page", () => {
+    setupMocks();
+    customRender(<SettingsLanguageMappingsView />);
+
+    expect(screen.getByText(/Moved to Subtitle flow/)).toBeInTheDocument();
+    expect(
+      screen.getByRole("link", { name: "Open Subtitle flow" }),
+    ).toHaveAttribute("href", "/settings/subtitle-flow");
+  });
+
+  it("should render the mappings editor", () => {
     renderPage();
 
     expect(
-      screen.getByRole("heading", { name: "Language Mappings" }),
+      screen.getByText(/Accept subtitles reported as one language/),
     ).toBeInTheDocument();
   });
 

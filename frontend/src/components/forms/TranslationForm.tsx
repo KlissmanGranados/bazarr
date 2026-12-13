@@ -14,7 +14,10 @@ import { useSubtitleAction, useSystemSettings } from "@/apis/hooks";
 import { Selector } from "@/components/inputs";
 import { useModals, withModal } from "@/modules/modals";
 import { notification } from "@/modules/task";
-import { normalizeTranslatorKey } from "@/pages/Settings/Providers/options";
+import {
+  normalizeTranslatorKey,
+  resolveTranslatorChain,
+} from "@/pages/Settings/Providers/options";
 import { toPython, useSelectorOptions } from "@/utilities";
 import FormUtils from "@/utilities/form";
 import { useEnabledLanguages } from "@/utilities/languages";
@@ -179,20 +182,12 @@ const TranslationForm: FunctionComponent<Props> = ({
   });
 
   const translatorType = settings?.data?.translator?.translator_type;
-  const primaryTranslator =
-    normalizeTranslatorKey(translatorType) || "google_translate";
   const configuredFallbacks = settings?.data?.translator?.fallback_translators;
 
-  const translatorChain = useMemo(() => {
-    const chain = [primaryTranslator];
-    (configuredFallbacks ?? []).forEach((item) => {
-      const normalized = normalizeTranslatorKey(item);
-      if (normalized && !chain.includes(normalized)) {
-        chain.push(normalized);
-      }
-    });
-    return chain;
-  }, [primaryTranslator, configuredFallbacks]);
+  const translatorChain = useMemo(
+    () => resolveTranslatorChain(translatorType, configuredFallbacks),
+    [translatorType, configuredFallbacks],
+  );
 
   const isGoogleOnly = translatorChain.every(
     (provider) => provider === "google_translate",
@@ -318,7 +313,8 @@ const TranslationForm: FunctionComponent<Props> = ({
             </div>
           )}
           <div>
-            You can choose translation service in the subtitles settings.
+            You can choose the translation service in Settings → Subtitle flow →
+            Translate.
           </div>
         </Alert>
         {isGoogleOnly && (

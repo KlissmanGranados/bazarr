@@ -92,11 +92,11 @@ const AutoTranslatePairs: FunctionComponent = () => {
   return (
     <Stack gap="xs">
       <Text size="sm" fw={500}>
-        Language Pairs
+        Pairs (source → target)
       </Text>
       <Group align="flex-end" wrap="wrap">
         <Select
-          label="Source Language"
+          label="Source language"
           placeholder="Select source language"
           searchable
           clearable
@@ -106,7 +106,7 @@ const AutoTranslatePairs: FunctionComponent = () => {
           style={{ flex: 1, minWidth: 180 }}
         />
         <Select
-          label="Target Language"
+          label="Target language"
           placeholder="Select target language"
           searchable
           clearable
@@ -120,14 +120,14 @@ const AutoTranslatePairs: FunctionComponent = () => {
           disabled={!canAdd}
           onClick={handleAdd}
         >
-          Add Pair
+          Add pair
         </Button>
       </Group>
 
       {pairs.length === 0 ? (
         <Text size="xs" c="dimmed">
-          No language pairs configured. Add at least one source to target pair
-          to enable automatic translation.
+          No pairs configured. Add at least one source to target pair to enable
+          automatic translation.
         </Text>
       ) : (
         <Stack gap="xs">

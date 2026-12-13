@@ -55,7 +55,7 @@ const SettingsLanguagesGeneralView: FunctionComponent = () => {
           <Selector
             clearable
             settingKey={defaultUndAudioLang}
-            label="Treat unknown language audio track as (changing this will trigger missing subtitles calculation)"
+            label="Treat unknown language audio track as"
             placeholder="Select languages"
             options={undAudioLanguages.map((v) => {
               return { label: v.name, value: v.code2 };
@@ -64,11 +64,14 @@ const SettingsLanguagesGeneralView: FunctionComponent = () => {
               onSubmit: (v) => (v === null ? "" : v),
             }}
           ></Selector>
+          <Message type="warning">
+            Changing this triggers a recalculation of missing subtitles.
+          </Message>
         </CollapseBox>
         <Selector
           clearable
           settingKey={defaultUndEmbeddedSubtitlesLang}
-          label="Treat unknown language embedded subtitles track as (changing this will trigger full subtitles indexing using cache)"
+          label="Treat unknown language embedded subtitles track as"
           placeholder="Select languages"
           options={undEmbeddedSubtitlesLanguages.map((v) => {
             return { label: v.name, value: v.code2 };
@@ -77,6 +80,9 @@ const SettingsLanguagesGeneralView: FunctionComponent = () => {
             onSubmit: (v) => (v === null ? "" : v),
           }}
         ></Selector>
+        <Message type="warning">
+          Changing this triggers a full subtitles indexing using the cache.
+        </Message>
       </Section>
     </Layout>
   );

@@ -69,3 +69,21 @@ export const postTranslationModeOptions: SelectorOption<string>[] = [
     value: "custom",
   },
 ];
+
+/**
+ * Translator order used for a translation: the primary translator (default
+ * Google Translate) followed by the unique fallback translators.
+ */
+export const resolveTranslatorChain = (
+  primary?: string | null,
+  fallbacks?: readonly string[] | null,
+): string[] => {
+  const chain = [normalizeTranslatorKey(primary) || "google_translate"];
+  (fallbacks ?? []).forEach((item) => {
+    const normalized = normalizeTranslatorKey(item);
+    if (normalized && !chain.includes(normalized)) {
+      chain.push(normalized);
+    }
+  });
+  return chain;
+};
