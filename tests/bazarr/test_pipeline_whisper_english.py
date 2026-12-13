@@ -140,3 +140,23 @@ def test_whisper_service_builds_the_real_provider_from_bazarr_settings(monkeypat
         'task': 'translate', 'output': 'srt', 'encode': 'false', 'language': 'ja'})]
     # The audio track sent to Whisper is the one in the language Whisper is told to expect.
     assert encoded == [('/x/Video.mkv', 'jpn')]
+
+
+@pytest.mark.parametrize('audio_language, expected', [
+    ("['Japanese', 'English']", 'en'),             # dual audio: transcribe the English dub instead of translating
+    ("['Japanese', 'English', 'Spanish']", 'es'),  # a track already in the missing language wins
+    ("['Japanese']", 'ja'),                        # single track: unchanged
+])
+def test_whisper_stage_prefers_a_target_or_english_audio_track(monkeypatch, tmp_path, audio_language, expected):
+    _whisper_stage_setup(monkeypatch, tmp_path, 'Anime - S00E24.mkv', audio_language)
+    seen = []
+
+    def fake_whisper(**kw):
+        seen.append(kw)
+        return '1\n00:00:01,000 --> 00:00:02,000\nHello\n', 'en'
+
+    monkeypatch.setattr(pipeline, '_transcribe_with_whisper_service', fake_whisper)
+
+    pipeline.run_pipeline_whisper_stage('episode', 24, target_languages=['es'], job_id=2)
+
+    assert seen[0]['preferred_audio_lang'] == expected

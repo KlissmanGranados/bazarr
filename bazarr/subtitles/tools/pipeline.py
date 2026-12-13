@@ -304,24 +304,46 @@ def _search_online_without_whisper(
     return None
 
 
-def _detect_primary_audio_language(metadata) -> Optional[str]:
+def _audio_languages(metadata) -> list[str]:
+    """Audio track languages of the media as ISO 639-1 codes, in track order."""
     raw_audio = getattr(metadata, 'audio_language', None)
     if not raw_audio:
-        return None
+        return []
     if isinstance(raw_audio, str):
         # Bazarr stores audio languages as a list of language names, e.g. "['Japanese']".
         from app.database import get_audio_profile_languages
 
         raw_audio = get_audio_profile_languages(raw_audio) or [raw_audio]
+    codes = []
     if isinstance(raw_audio, (list, tuple)):
         for entry in raw_audio:
             if isinstance(entry, dict):
                 code = _normalize_code2(entry.get('code2') or entry.get('code3') or entry.get('name'))
             else:
                 code = _normalize_code2(str(entry))
-            if code:
-                return code
-    return None
+            if code and code not in codes:
+                codes.append(code)
+    return codes
+
+
+def _detect_primary_audio_language(metadata) -> Optional[str]:
+    codes = _audio_languages(metadata)
+    return codes[0] if codes else None
+
+
+def _whisper_audio_language(metadata, target_languages: Iterable[str]) -> Optional[str]:
+    """Pick the audio track Whisper should listen to.
+
+    A track already in a missing language is transcribed straight into it; otherwise an English track (e.g. a dub)
+    is transcribed, which is more accurate and lighter than translating another language; otherwise the first track.
+    """
+    codes = _audio_languages(metadata)
+    for target in _normalize_target_list(target_languages):
+        if target in codes:
+            return target
+    if 'en' in codes:
+        return 'en'
+    return codes[0] if codes else None
 
 
 def _transcribe_with_whisper_service(
@@ -655,7 +677,7 @@ def run_pipeline_whisper_stage(
     if not targets:
         # Every target appeared while this job waited in the Whisper lane: nothing left to transcribe.
         return {'status': 'already_resolved', 'whisper_path': None, 'next_stage': None}
-    preferred_audio_lang = _normalize_code2(_detect_primary_audio_language(metadata))
+    preferred_audio_lang = _normalize_code2(_whisper_audio_language(metadata, targets))
 
     whisper_path, existing_lang = None, None
     for candidate in dict.fromkeys(c for c in (
