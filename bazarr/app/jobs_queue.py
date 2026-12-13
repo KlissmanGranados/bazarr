@@ -19,6 +19,20 @@ from app.database import database
 bazarr_dir = os.path.dirname(os.path.dirname(os.path.dirname(__file__)))
 
 
+LANE_PRIORITY = {
+    None: 0,
+    'search': 0,
+    'translate': 1,
+    'whisper': 2,
+}
+
+LANE_CONCURRENCY_LIMITS = {
+    'search': 2,
+    'translate': 1,
+    'whisper': 1,
+}
+
+
 class Job:
     """
     Represents a job with details necessary for its identification and execution.
@@ -64,7 +78,8 @@ class Job:
     :type cancel_event: Event
     """
     def __init__(self, job_id: int, job_name: str, module: str, func: str, args: list = None, kwargs: dict = None,
-                 is_progress: bool = False, is_signalr: bool = False, progress_max: int = 0, job_returned_value=None, is_cancellable: bool = False,):
+                 is_progress: bool = False, is_signalr: bool = False, progress_max: int = 0, job_returned_value=None,
+                 is_cancellable: bool = False, queue_lane: str = None, media_key=None):
         self.job_id = job_id
         self.job_name = job_name
         self.module = module
@@ -82,6 +97,8 @@ class Job:
         self.is_cancellable = is_cancellable
         self.cancel_event = Event()
         self.duration = 0
+        self.queue_lane = queue_lane
+        self.media_key = media_key
 
     def __eq__(self, other):
         """
@@ -146,7 +163,8 @@ class JobsQueue:
         self._import_lock = Lock()  # Lock for module imports
 
     def feed_jobs_pending_queue(self, job_name, module, func, args: list = None, kwargs: dict = None,
-                                is_progress=False, is_signalr=False, progress_max: int = 0, is_cancellable=False,):
+                                is_progress=False, is_signalr=False, progress_max: int = 0, is_cancellable=False,
+                                queue_lane: str = None, media_key=None, allow_handoff_from_job_id: int = None):
         """
         Adds a new job to the pending jobs queue with specified details and triggers an event
         to notify about the queue update. Each job is uniquely identified by a job ID,
@@ -171,6 +189,10 @@ class JobsQueue:
         :type progress_max: int
         :param is_cancellable: Indicates whether the job is cancelable, defaults to False.
         :type is_cancellable: bool
+        :param queue_lane: Optional lane name ('search', 'translate', 'whisper') for priority and concurrency limits.
+        :type queue_lane: str | None
+        :param media_key: Optional (media_type, media_id) key enforcing single-stage execution per media item.
+        :param allow_handoff_from_job_id: Optional running job ID allowed to enqueue the next stage for its media_key.
         :return: The unique job ID assigned to the newly queued job.
         :rtype: int | bool
         """
@@ -180,6 +202,10 @@ class JobsQueue:
             kwargs = {}
 
         with self._queue_lock:
+            if media_key is not None and self._has_active_media_key(media_key, exclude_running_job_id=allow_handoff_from_job_id):
+                logging.debug(f"Media {media_key} already has an active pipeline job in queue; skipping {job_name}")
+                return False
+
             if self._is_an_existing_job(module, func, args, kwargs):
                 logging.debug(f"Task {job_name} already exists in pending and running queue")
                 return False
@@ -197,13 +223,24 @@ class JobsQueue:
                     is_progress=is_progress,
                     is_signalr=is_signalr,
                     progress_max=progress_max,
-                    is_cancellable=is_cancellable,)
+                    is_cancellable=is_cancellable,
+                    queue_lane=queue_lane,
+                    media_key=media_key)
             )
 
         logging.debug(f"Task {job_name} ({new_job_id}) added to queue")
         event_stream(type='jobs', action='update', payload={"job_id": new_job_id, "progress_value": None,
                                                             "status": "pending"})
         return new_job_id
+
+    def _has_active_media_key(self, media_key, exclude_running_job_id: int = None) -> bool:
+        for job in self.jobs_pending_queue:
+            if job.media_key == media_key:
+                return True
+        for job in self.jobs_running_queue:
+            if job.media_key == media_key and job.job_id != exclude_running_job_id:
+                return True
+        return False
 
     def list_jobs_from_queue(self, job_id: int = None, status: str = None):
         """
@@ -676,8 +713,10 @@ class JobsQueue:
 
     def _reserve_next_runnable_job(self):
         """
-        Picks the first pending job allowed to run given the concurrent jobs limit and the concurrent syncs limit,
-        then moves it to the running queue. Doing both under the same lock prevents starting more jobs than allowed.
+        Picks the highest-priority pending job allowed to run given the concurrent jobs limit,
+        the concurrent syncs limit, per-lane concurrency limits, and per-media exclusion,
+        then moves it to the running queue. Doing both under the same lock prevents starting
+        more jobs than allowed.
 
         :return: The reserved job, or None if no job can be started right now.
         :rtype: Job | None
@@ -686,12 +725,32 @@ class JobsQueue:
             if len(self.jobs_running_queue) >= settings.general.concurrent_jobs:
                 return None
 
-            running_syncs = sum(1 for job in list(self.jobs_running_queue) if job.is_sync)
+            running_jobs = list(self.jobs_running_queue)
+            running_syncs = sum(1 for job in running_jobs if job.is_sync)
             can_run_sync = running_syncs < settings.subsync.concurrent_syncs
 
-            for job in self.jobs_pending_queue:
+            running_by_lane = {}
+            running_media_keys = set()
+            for running_job in running_jobs:
+                if running_job.queue_lane is not None:
+                    running_by_lane[running_job.queue_lane] = running_by_lane.get(running_job.queue_lane, 0) + 1
+                if running_job.media_key is not None:
+                    running_media_keys.add(running_job.media_key)
+
+            # Python's sort is stable, so FIFO order is preserved within the same priority tier.
+            ordered_candidates = sorted(
+                self.jobs_pending_queue,
+                key=lambda candidate: LANE_PRIORITY.get(candidate.queue_lane, 0),
+            )
+
+            for job in ordered_candidates:
                 if job.is_sync and not can_run_sync:
                     continue
+                if job.media_key is not None and job.media_key in running_media_keys:
+                    continue
+                if job.queue_lane in LANE_CONCURRENCY_LIMITS:
+                    if running_by_lane.get(job.queue_lane, 0) >= LANE_CONCURRENCY_LIMITS[job.queue_lane]:
+                        continue
                 self.jobs_pending_queue.remove(job)
                 job.status = 'running'
                 self.jobs_running_queue.append(job)

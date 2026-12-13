@@ -1,0 +1,101 @@
+# coding=utf-8
+
+from app.config import settings
+from app.jobs_queue import JobsQueue
+
+
+def _make_queue(monkeypatch, concurrent_jobs=5):
+    monkeypatch.setitem(settings.general, 'concurrent_jobs', concurrent_jobs)
+    monkeypatch.setattr('app.jobs_queue.event_stream', lambda **_kw: None)
+    return JobsQueue()
+
+
+def test_lane_priority_order_search_before_translate_before_whisper(monkeypatch):
+    q = _make_queue(monkeypatch, concurrent_jobs=1)
+
+    w_id = q.feed_jobs_pending_queue('[Whisper] Ep 1', 'm', 'f1', queue_lane='whisper', media_key=('episode', 1))
+    t_id = q.feed_jobs_pending_queue('[Translate] Ep 2', 'm', 'f2', queue_lane='translate', media_key=('episode', 2))
+    s_id = q.feed_jobs_pending_queue('[Search] Ep 3', 'm', 'f3', queue_lane='search', media_key=('episode', 3))
+
+    assert all(isinstance(x, int) for x in (w_id, t_id, s_id))
+
+    first = q._reserve_next_runnable_job()
+    assert first.job_id == s_id
+    q.jobs_running_queue.remove(first)
+
+    second = q._reserve_next_runnable_job()
+    assert second.job_id == t_id
+    q.jobs_running_queue.remove(second)
+
+    third = q._reserve_next_runnable_job()
+    assert third.job_id == w_id
+
+
+def test_lane_concurrency_limits_search_2_translate_1_whisper_1(monkeypatch):
+    q = _make_queue(monkeypatch, concurrent_jobs=6)
+
+    s1 = q.feed_jobs_pending_queue('[Search] 1', 'm', 's1', queue_lane='search', media_key=('episode', 1))
+    s2 = q.feed_jobs_pending_queue('[Search] 2', 'm', 's2', queue_lane='search', media_key=('episode', 2))
+    s3 = q.feed_jobs_pending_queue('[Search] 3', 'm', 's3', queue_lane='search', media_key=('episode', 3))
+    t1 = q.feed_jobs_pending_queue('[Translate] 4', 'm', 't1', queue_lane='translate', media_key=('episode', 4))
+    t2 = q.feed_jobs_pending_queue('[Translate] 5', 'm', 't2', queue_lane='translate', media_key=('episode', 5))
+    w1 = q.feed_jobs_pending_queue('[Whisper] 6', 'm', 'w1', queue_lane='whisper', media_key=('episode', 6))
+    w2 = q.feed_jobs_pending_queue('[Whisper] 7', 'm', 'w2', queue_lane='whisper', media_key=('episode', 7))
+
+    r1 = q._reserve_next_runnable_job()
+    r2 = q._reserve_next_runnable_job()
+    r3 = q._reserve_next_runnable_job()
+    r4 = q._reserve_next_runnable_job()
+    r5 = q._reserve_next_runnable_job()
+
+    assert [r1.job_id, r2.job_id] == [s1, s2]
+    # 3rd search is blocked (max 2), so translate (1) and whisper (1) run next
+    assert r3.job_id == t1
+    assert r4.job_id == w1
+    # All 3 lanes are now at capacity (search=2, translate=1, whisper=1)
+    assert r5 is None
+
+    # Releasing one search slot unblocks s3
+    q.jobs_running_queue.remove(r1)
+    r6 = q._reserve_next_runnable_job()
+    assert r6.job_id == s3
+
+    # Releasing translate slot unblocks t2; releasing whisper slot unblocks w2
+    q.jobs_running_queue.remove(r3)
+    assert q._reserve_next_runnable_job().job_id == t2
+    q.jobs_running_queue.remove(r4)
+    assert q._reserve_next_runnable_job().job_id == w2
+
+
+def test_media_key_deduplication_and_stage_handoff(monkeypatch):
+    q = _make_queue(monkeypatch, concurrent_jobs=4)
+
+    s_id = q.feed_jobs_pending_queue('[Search] Ep 10', 'm', 'stage_search', queue_lane='search', media_key=('episode', 10))
+    assert isinstance(s_id, int)
+
+    # Duplicate media_key in another lane is rejected while pending
+    assert q.feed_jobs_pending_queue('[Whisper] Ep 10', 'm', 'stage_whisper', queue_lane='whisper', media_key=('episode', 10)) is False
+
+    # Move search job to running
+    running = q._reserve_next_runnable_job()
+    assert running.job_id == s_id
+
+    # Unrelated caller cannot enqueue another stage for ('episode', 10)
+    assert q.feed_jobs_pending_queue('[Translate] Ep 10', 'm', 'stage_translate', queue_lane='translate', media_key=('episode', 10)) is False
+
+    # Handoff from the running job itself succeeds, but waits in pending until running finishes
+    t_id = q.feed_jobs_pending_queue(
+        '[Translate] Ep 10',
+        'm',
+        'stage_translate',
+        queue_lane='translate',
+        media_key=('episode', 10),
+        allow_handoff_from_job_id=s_id,
+    )
+    assert isinstance(t_id, int)
+    assert q._reserve_next_runnable_job() is None
+
+    # Once search job exits running queue, translate stage becomes runnable
+    q.jobs_running_queue.remove(running)
+    next_job = q._reserve_next_runnable_job()
+    assert next_job.job_id == t_id
