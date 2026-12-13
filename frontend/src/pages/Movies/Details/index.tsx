@@ -1,4 +1,4 @@
-import { FunctionComponent, useCallback, useRef } from "react";
+import { FunctionComponent, useCallback, useMemo, useRef } from "react";
 import { Navigate, useParams } from "react-router";
 import { Container, Group, Menu, Stack } from "@mantine/core";
 import { useDocumentTitle } from "@mantine/hooks";
@@ -20,6 +20,7 @@ import { isNumber } from "lodash";
 import {
   useAutoTranslateSubtitle,
   useDownloadMovieSubtitles,
+  useFlowStatus,
   useIsMovieActionRunning,
   useMoviesProvider,
   useSystemSettings,
@@ -32,6 +33,7 @@ import {
 import { useInstanceName } from "@/apis/hooks/site";
 import { Action, Toolbox, UploadDropzone } from "@/components";
 import { QueryOverlay } from "@/components/async";
+import FlowStatusBadge from "@/components/FlowStatusBadge";
 import { ItemEditModal } from "@/components/forms/ItemEditForm";
 import { MovieUploadModal } from "@/components/forms/MovieUploadForm";
 import { MovieHistoryModal, SubtitleToolsModal } from "@/components/modals";
@@ -113,11 +115,19 @@ const MovieDetailView: FunctionComponent = () => {
 
   const hasTask = useIsMovieActionRunning();
 
+  const flowStatusIds = useMemo(() => (isNaN(id) ? [] : [id]), [id]);
+  const { byId: flowStatusById, dataUpdatedAt: flowStatusAt } = useFlowStatus(
+    "movie",
+    flowStatusIds,
+  );
+
   useDocumentTitle(
     `${movie?.title ?? "Unknown Movie"} - ${useInstanceName()} (Movies)`,
   );
 
   const openDropzone = useRef<VoidFunction>(null);
+
+  const flowStatus = flowStatusById.get(id);
 
   if (isNaN(id) || (isFetched && !movie)) {
     return <Navigate to={RouterNames.NotFound}></Navigate>;
@@ -288,6 +298,14 @@ const MovieDetailView: FunctionComponent = () => {
           </Group>
         </Toolbox>
         <Stack>
+          {flowStatus && flowStatus.state !== "resolved" && (
+            <Group gap="xs">
+              <FlowStatusBadge
+                status={flowStatus}
+                now={flowStatusAt || undefined}
+              />
+            </Group>
+          )}
           <ItemOverview item={movie ?? null} details={[]}></ItemOverview>
           <Table movie={movie ?? null} disabled={hasTask}></Table>
         </Stack>

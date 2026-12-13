@@ -53,6 +53,19 @@ class SubtitlesApi extends BaseApi {
     await this.post("/auto-translate", cleaned);
   }
 
+  async flowStatus(type: "episode" | "movie", ids: number[]) {
+    const response = await this.get<DataWrapper<FlowStatus.RawItem[]>>(
+      "/flow-status",
+      { type, id: ids },
+    );
+    return response.data.map(
+      ({ next_attempt_at: nextAttemptAt, ...rest }): FlowStatus.Item => ({
+        ...rest,
+        nextAttemptAt,
+      }),
+    );
+  }
+
   async contents(subtitlePath: string) {
     const response = await this.get<DataWrapper<SubtitleContents.RawLine[]>>(
       "/contents",

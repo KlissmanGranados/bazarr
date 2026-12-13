@@ -13,10 +13,12 @@ import {
   useAutoTranslateSubtitle,
   useDownloadEpisodeSubtitles,
   useEpisodesProvider,
+  useFlowStatus,
   useSystemSettings,
 } from "@/apis/hooks";
 import { Action, GroupTable } from "@/components";
 import { AudioList } from "@/components/bazarr";
+import FlowStatusBadge from "@/components/FlowStatusBadge";
 import { EpisodeHistoryModal } from "@/components/modals";
 import { EpisodeSearchModal } from "@/components/modals/ManualSearchModal";
 import {
@@ -49,6 +51,15 @@ const Table = forwardRef<TableInstance<Item.Episode> | null, Props>(
       settings?.translator?.auto_translate_manual_enabled ?? false;
     const hasAutoTranslatePairs =
       (settings?.translator?.auto_translate_pairs?.length ?? 0) > 0;
+
+    const episodeIds = useMemo(
+      () => episodes?.map((episode) => episode.sonarrEpisodeId) ?? [],
+      [episodes],
+    );
+    const { byId: flowStatusById, dataUpdatedAt: flowStatusAt } = useFlowStatus(
+      "episode",
+      episodeIds,
+    );
 
     const modals = useModals();
 
@@ -186,6 +197,16 @@ const Table = forwardRef<TableInstance<Item.Episode> | null, Props>(
           },
         },
         {
+          header: "Status",
+          id: "flowStatus",
+          cell: ({ row: { original } }) => (
+            <FlowStatusBadge
+              status={flowStatusById.get(original.sonarrEpisodeId)}
+              now={flowStatusAt || undefined}
+            />
+          ),
+        },
+        {
           header: "Actions",
           cell: ({ row }) => {
             return (
@@ -258,6 +279,8 @@ const Table = forwardRef<TableInstance<Item.Episode> | null, Props>(
         autoTranslateEnabled,
         disabled,
         download,
+        flowStatusAt,
+        flowStatusById,
         hasAutoTranslatePairs,
         isAutoTranslating,
         modals,

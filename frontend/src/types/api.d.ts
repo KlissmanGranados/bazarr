@@ -525,3 +525,30 @@ type BackendError = {
   code: number;
   message: string;
 };
+
+declare namespace FlowStatus {
+  type State = "resolved" | "running" | "queued" | "backoff" | "idle";
+  type Lane = "search" | "translate" | "whisper";
+
+  interface RawItem {
+    id: number;
+    state: State;
+    lane: Lane | null;
+    position: number | null;
+    next_attempt_at: string | null;
+    missing: string[];
+    last: { stage: Lane; status: string; at: string } | null;
+    reasons: string[];
+  }
+
+  interface Item {
+    id: number;
+    state: State;
+    lane: Lane | null;
+    position: number | null;
+    nextAttemptAt: string | null;
+    missing: string[];
+    last: { stage: Lane; status: string; at: string } | null;
+    reasons: string[];
+  }
+}

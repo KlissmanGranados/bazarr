@@ -1,6 +1,7 @@
 # coding=utf-8
 
 import ast
+import functools
 import logging
 import os
 import shutil
@@ -437,6 +438,24 @@ def trigger_subtitle_pipeline_on_import(media_type: str, media_id: int, is_signa
     return bool(job_id)
 
 
+def _records_outcome(stage: str):
+    """Record each stage result for the per-media flow status; a status-store failure never breaks the stage."""
+    def decorator(func):
+        @functools.wraps(func)
+        def wrapper(media_type, media_id, *args, **kwargs):
+            result = func(media_type, media_id, *args, **kwargs)
+            try:
+                from subtitles.tools import pipeline_status
+                pipeline_status.record_stage_outcome(media_type, media_id, stage, result)
+            except Exception:
+                logger.debug('Could not record %s stage outcome for %s %s', stage, media_type, media_id,
+                             exc_info=True)
+            return result
+        return wrapper
+    return decorator
+
+
+@_records_outcome('search')
 def run_pipeline_search_stage(
     media_type: str,
     media_id: int,
@@ -611,6 +630,7 @@ def _find_existing_whisper_subtitle(video_path: str) -> tuple[Optional[str], Opt
     return None, None
 
 
+@_records_outcome('whisper')
 def run_pipeline_whisper_stage(
     media_type: str,
     media_id: int,
@@ -699,6 +719,7 @@ def run_pipeline_whisper_stage(
     return {'status': 'queued_translate', 'whisper_path': whisper_path, 'next_stage': 'translate'}
 
 
+@_records_outcome('translate')
 def run_pipeline_translate_stage(
     media_type: str,
     media_id: int,

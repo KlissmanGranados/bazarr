@@ -1,3 +1,4 @@
+import { useMemo } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { QueryKeys } from "@/apis/queries/keys";
 import api from "@/apis/raw";
@@ -208,3 +209,27 @@ export const useRefTracksByMovieId = (
       api.subtitles.getRefTracksByMovieId(subtitlesPath, radarrMovieId),
     enabled: isMovie,
   });
+
+const FLOW_STATUS_POLL_MS = 15_000;
+
+export const useFlowStatus = (type: "episode" | "movie", ids: number[]) => {
+  const query = useQuery({
+    queryKey: [QueryKeys.Subtitles, QueryKeys.FlowStatus, type, ids],
+    queryFn: () => api.subtitles.flowStatus(type, ids),
+    enabled: ids.length > 0,
+    refetchInterval: (q) =>
+      q.state.data?.some(
+        (item) => item.state === "queued" || item.state === "running",
+      )
+        ? FLOW_STATUS_POLL_MS
+        : false,
+  });
+
+  const byId = useMemo(() => {
+    const map = new Map<number, FlowStatus.Item>();
+    query.data?.forEach((item) => map.set(item.id, item));
+    return map;
+  }, [query.data]);
+
+  return { ...query, byId };
+};
