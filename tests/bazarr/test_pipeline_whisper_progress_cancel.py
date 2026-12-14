@@ -32,6 +32,7 @@ def progress(monkeypatch):
     import subliminal_patch.providers.whisperai as whisperai
 
     monkeypatch.setitem(settings.whisperai, 'endpoint', 'http://whisper:9000')
+    monkeypatch.setitem(settings.whisperai, 'engine', 'local')
     monkeypatch.setattr(whisperai, 'WhisperAIProvider', _FakeWhisperProvider)
     monkeypatch.setattr(pipeline, '_WHISPER_PROGRESS_INTERVAL', 0.01)
     updates = []
@@ -45,7 +46,8 @@ def progress(monkeypatch):
 def test_whisper_job_reports_an_increasing_percentage_while_transcribing(monkeypatch, progress):
     def slow_post(url, params=None, files=None, timeout=None):
         time.sleep(0.1)
-        return SimpleNamespace(text='1\n00:00:01,000 --> 00:00:02,000\nHi\n', raise_for_status=lambda: None)
+        payload = {'language': 'en', 'segments': [{'start': 1, 'end': 2, 'text': 'Hi'}]}
+        return SimpleNamespace(json=lambda: payload, raise_for_status=lambda: None)
 
     monkeypatch.setattr(pipeline.requests, 'post', slow_post)
 

@@ -16,6 +16,7 @@ from subzero.language import Language
 
 from app.config import settings
 from app.jobs_queue import JobCanceled, jobs_queue
+from subtitles.tools import groq_transcriber
 from languages.get_languages import alpha2_from_alpha3, alpha3_from_alpha2
 from subtitles.tools.translate.auto_translate import (
     AUTO_SOURCE_LANG,
@@ -428,18 +429,48 @@ def _post_with_progress(job_id, audio_seconds, post):
             _whisper_speed = 0.5 * _whisper_speed + 0.5 * (elapsed / audio_seconds)
 
 
+def _whisper_engine_settings() -> tuple[str, bool]:
+    """Return (local endpoint, groq selected with a key)."""
+    endpoint = (getattr(settings.whisperai, 'endpoint', '') or '').strip().rstrip('/')
+    use_groq = (getattr(settings.whisperai, 'engine', 'local') == 'groq'
+                and bool((getattr(settings.whisperai, 'groq_api_key', '') or '').strip()))
+    return endpoint, use_groq
+
+
+def _whisper_lane_available() -> bool:
+    """The Whisper lane needs the switch on plus Groq (with a key) or a local endpoint."""
+    if not settings.general.use_whisper_fallback:
+        return False
+    endpoint, use_groq = _whisper_engine_settings()
+    return bool(endpoint) or use_groq
+
+
+def _detected_language_code2(raw) -> Optional[str]:
+    """ISO 639-1 code from an engine-reported language (a code like 'ja' or a name like 'japanese')."""
+    if not raw or not isinstance(raw, str):
+        return None
+    code = _normalize_code2(raw)
+    if code:
+        return code
+    try:
+        return _normalize_code2(Language.fromname(raw.strip().title()).alpha2)
+    except Exception:
+        return None
+
+
 def _transcribe_with_whisper_service(
     video_path: str,
     preferred_audio_lang: Optional[str] = None,
     job_id: Optional[int] = None,
     target_languages: Optional[Iterable[str]] = None,
 ) -> tuple[Optional[str], Optional[str]]:
-    """Run Whisper ASR Webservice on the primary audio track.
+    """Transcribe the primary audio track in its own language (never translating), with Groq or local Whisper.
 
-    Returns (srt_text, output_code2): English unless the audio is English or already in a target language.
+    Returns (srt_text, output_code2). output_code2 is the track language, or the engine-detected one when the
+    track has no language tag (None if it could not be determined).
     """
-    endpoint = (getattr(settings.whisperai, 'endpoint', '') or '').strip().rstrip('/')
-    if not endpoint:
+    endpoint, use_groq = _whisper_engine_settings()
+    if not endpoint and not use_groq:
         return None, None
 
     jobs_queue.raise_if_cancel_requested(job_id)
@@ -459,13 +490,6 @@ def _transcribe_with_whisper_service(
     provider.initialize()
     try:
         audio_code2 = _normalize_code2(preferred_audio_lang)
-        targets = _normalize_target_list(target_languages)
-        if audio_code2 and (audio_code2 == 'en' or audio_code2 in targets):
-            # English audio, or audio already in a missing language: write it as spoken.
-            task, output_code2 = 'transcribe', audio_code2
-        else:
-            # Any other (or unknown) audio language is written in English by Whisper itself, in the same pass.
-            task, output_code2 = 'translate', 'en'
 
         jobs_queue.raise_if_cancel_requested(job_id)
         # Send the audio track in the language Whisper is told to expect (falls back to the first track).
@@ -474,24 +498,45 @@ def _transcribe_with_whisper_service(
             video_path, ffmpeg_path, alpha3_from_alpha2(audio_code2) if audio_code2 else None
         )
         audio_seconds = len(audio_bytes) / _WHISPER_PCM_BYTES_PER_SECOND if audio_bytes else None
-        params = {'task': task, 'output': 'srt', 'encode': 'false'}
-        if audio_code2:
-            params['language'] = audio_code2
-        logger.info('Pipeline Whisper %s (%s audio -> %s) for %s', task, audio_code2 or 'unknown', output_code2,
-                    video_path)
 
-        resp = _post_with_progress(job_id, audio_seconds, lambda: requests.post(
-            f'{endpoint}/asr',
-            params=params,
-            files={'audio_file': ('audio_file', audio_bytes, 'application/octet-stream')},
-            timeout=timeout,
-        ))
-        resp.raise_for_status()
+        segments, detected = None, None
+        if use_groq:
+            logger.info('Pipeline Groq transcribe (%s audio) for %s', audio_code2 or 'unknown', video_path)
+            try:
+                segments, detected = _post_with_progress(job_id, audio_seconds, lambda: groq_transcriber.transcribe(
+                    audio_bytes, ffmpeg_path, settings.whisperai.groq_api_key.strip(),
+                    getattr(settings.whisperai, 'groq_model', None) or 'whisper-large-v3-turbo',
+                    audio_code2, timeout))
+            except JobCanceled:
+                raise
+            except Exception as exc:
+                # Never log the key: only the exception text (status or error class), no headers.
+                logger.warning('Groq transcription failed (%s)%s', exc,
+                               '; falling back to local Whisper' if endpoint else '')
+                if not endpoint:
+                    return None, None
+                segments = None
+        if segments is None:
+            logger.info('Pipeline Whisper transcribe (%s audio) for %s', audio_code2 or 'unknown', video_path)
+            # task=transcribe always: the translator chain handles other languages. JSON gives the segments
+            # and the detected language.
+            params = {'task': 'transcribe', 'output': 'json', 'encode': 'false'}
+            if audio_code2:
+                params['language'] = audio_code2
+            resp = _post_with_progress(job_id, audio_seconds, lambda: requests.post(
+                f'{endpoint}/asr',
+                params=params,
+                files={'audio_file': ('audio_file', audio_bytes, 'application/octet-stream')},
+                timeout=timeout,
+            ))
+            resp.raise_for_status()
+            payload = resp.json()
+            segments, detected = list(payload.get('segments') or []), payload.get('language')
+
         _report_whisper_progress(job_id, 95, 'Saving the Whisper subtitle')
-        srt_text = resp.text
-        if not srt_text or not srt_text.strip():
-            return None, output_code2
-        return srt_text, output_code2
+        output_code2 = audio_code2 or _detected_language_code2(detected)
+        srt_text = groq_transcriber.segments_to_srt(segments)
+        return (srt_text or None), output_code2
     finally:
         provider.terminate()
 
@@ -696,7 +741,7 @@ def run_pipeline_search_stage(
             return {'status': 'queued_translate', 'resolved': resolved_paths, 'next_stage': 'translate'}
 
     # 3d: No source available anywhere -> hand off to Whisper lane (concurrency=1, low priority)
-    if settings.general.use_whisper_fallback and (getattr(settings.whisperai, 'endpoint', '') or '').strip():
+    if _whisper_lane_available():
         jobs_queue.feed_jobs_pending_queue(
             job_name=f'[Whisper] {label}',
             module='subtitles.tools.pipeline',
@@ -747,7 +792,7 @@ def run_pipeline_whisper_stage(
 ) -> dict:
     """Stage 3d (lane='whisper', concurrency=1): run Whisper on the main audio and persist Video.Whisper.<lang>.srt.
 
-    Whisper writes English (Video.Whisper.en.srt) unless the audio is English or already in a missing language.
+    Whisper always transcribes in the audio language (the track's, else the engine-detected one).
     """
     jobs_queue.raise_if_cancel_requested(job_id)
     metadata, video_path, _ = _load_media_context(media_type, int(media_id))
@@ -765,8 +810,7 @@ def run_pipeline_whisper_stage(
     preferred_audio_lang = _normalize_code2(_whisper_audio_language(metadata, targets))
 
     whisper_path, existing_lang = None, None
-    for candidate in dict.fromkeys(c for c in (
-            preferred_audio_lang if preferred_audio_lang in targets else None, 'en') if c):
+    for candidate in dict.fromkeys(c for c in (preferred_audio_lang,) if c):
         candidate_path = _whisper_path_for(video_path, candidate)
         if os.path.isfile(candidate_path):
             whisper_path, existing_lang = candidate_path, candidate
@@ -790,7 +834,11 @@ def run_pipeline_whisper_stage(
         if not srt_text:
             return {'status': 'whisper_empty', 'whisper_path': None, 'next_stage': None}
 
-        lang_code2 = _normalize_code2(output_code2) or 'en'
+        lang_code2 = _normalize_code2(output_code2)
+        if not lang_code2:
+            logger.warning('Pipeline Whisper could not determine the audio language for %s; nothing written',
+                           video_path)
+            return {'status': 'whisper_unknown_language', 'whisper_path': None, 'next_stage': None}
         whisper_path = _whisper_path_for(video_path, lang_code2)
         if os.path.isfile(whisper_path):
             # Never overwrite an intermediate subtitle that is already on disk.
