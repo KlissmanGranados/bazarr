@@ -9,6 +9,7 @@ interface Settings {
   radarr: Settings.Radarr;
   backup: Settings.Backup;
   translator: Settings.Translator;
+  whisperai: Settings.WhisperAI;
   // Anitcaptcha
   anticaptcha: Settings.Anticaptcha;
   deathbycaptcha: Settings.DeathByCaptche;
@@ -226,6 +227,17 @@ declare namespace Settings {
     auto_translate_manual_enabled: boolean;
     auto_translate_on_import: boolean;
     auto_translate_original_format: boolean;
+  }
+
+  interface WhisperAI {
+    endpoint: string;
+    response: number;
+    timeout: number;
+    loglevel: string;
+    pass_video_name: boolean;
+    engine: "local" | "groq";
+    groq_api_key: string;
+    groq_model: string;
   }
 
   interface Plex {

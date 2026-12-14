@@ -25,6 +25,9 @@ const base: FlowConfig = {
   translatorSettings: { gemini_keys: ["k"] },
   whisperEnabled: true,
   whisperEndpoint: "http://asr:9000",
+  whisperEngine: "local",
+  groqApiKey: "",
+  groqModel: "whisper-large-v3-turbo",
   translateFallbackEnabled: false,
   translateFallbackSource: "en",
 };
@@ -38,7 +41,7 @@ describe("buildLanguageSummary", () => {
       "Search 2 providers (minimum score 90% for episodes, 70% for movies).",
       "Translate from English with Gemini → Google Translate.",
       "Generate from audio with Whisper at http://asr:9000.",
-      "Save as .es (downloaded), .Translated.es (translated) or .Whisper.en (generated).",
+      "Save as .es (downloaded), .Translated.es (translated) or .Whisper.<audio language> (generated).",
     ]);
   });
 
@@ -63,6 +66,17 @@ describe("buildLanguageSummary", () => {
       "Translate from French, or from any language already on disk, with Gemini → Google Translate.",
     );
     expect(lines[3]).toBe("Generate from audio: skipped, Whisper is off.");
+  });
+
+  it("names Groq and the local fallback in the audio line", () => {
+    const groq = { ...base, whisperEngine: "groq" as const };
+    const lang = base.wantedLanguages[0];
+    expect(buildLanguageSummary(groq, lang)[3]).toBe(
+      "Generate from audio with Groq (whisper-large-v3-turbo), falling back to Whisper at http://asr:9000.",
+    );
+    expect(
+      buildLanguageSummary({ ...groq, whisperEndpoint: "" }, lang)[3],
+    ).toBe("Generate from audio with Groq (whisper-large-v3-turbo).");
   });
 
   it("skips translation when no pair targets the language", () => {
@@ -102,6 +116,33 @@ describe("validateFlow", () => {
     expect(warnings).toContain(
       "Whisper is on but no endpoint is set. Generating from audio will be skipped.",
     );
+  });
+
+  it("warns when Groq is selected without an API key", () => {
+    const warnings = validateFlow({
+      ...base,
+      whisperEngine: "groq",
+      groqApiKey: " ",
+    });
+
+    expect(warnings).toContain("Groq is selected but has no API key.");
+  });
+
+  it("does not warn about the endpoint when Groq has a key", () => {
+    const warnings = validateFlow({
+      ...base,
+      whisperEngine: "groq",
+      groqApiKey: "gsk_x",
+      whisperEndpoint: "",
+    });
+
+    expect(warnings).toEqual([]);
+  });
+
+  it("does not warn about Groq when Whisper is off", () => {
+    expect(
+      validateFlow({ ...base, whisperEnabled: false, whisperEngine: "groq" }),
+    ).toEqual([]);
   });
 
   it("warns about translators missing required settings", () => {

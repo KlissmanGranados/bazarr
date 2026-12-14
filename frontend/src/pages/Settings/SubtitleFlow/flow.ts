@@ -27,6 +27,9 @@ export interface FlowConfig {
   translatorSettings: Record<string, unknown>;
   whisperEnabled: boolean;
   whisperEndpoint: string;
+  whisperEngine: "local" | "groq";
+  groqApiKey: string;
+  groqModel: string;
   translateFallbackEnabled: boolean;
   translateFallbackSource: string;
 }
@@ -57,6 +60,22 @@ const pairsTargeting = (config: FlowConfig, code: string) =>
   config.pairs
     .map(splitPair)
     .filter(([source, target]) => source && target === code.toLowerCase());
+
+const audioLine = (config: FlowConfig): string => {
+  if (!config.whisperEnabled) {
+    return "Generate from audio: skipped, Whisper is off.";
+  }
+  const endpoint = config.whisperEndpoint.trim();
+  if (config.whisperEngine === "groq") {
+    const groq = `Groq (${config.groqModel.trim() || "whisper-large-v3-turbo"})`;
+    return endpoint
+      ? `Generate from audio with ${groq}, falling back to Whisper at ${endpoint}.`
+      : `Generate from audio with ${groq}.`;
+  }
+  return endpoint
+    ? `Generate from audio with Whisper at ${endpoint}.`
+    : "Generate from audio: skipped, Whisper has no endpoint.";
+};
 
 /** What Bazarr does, step by step, for one missing language. */
 export const buildLanguageSummary = (
@@ -101,16 +120,10 @@ export const buildLanguageSummary = (
     lines.push(`Translate ${from} with ${chainText(config)}.`);
   }
 
-  lines.push(
-    config.whisperEnabled
-      ? config.whisperEndpoint.trim()
-        ? `Generate from audio with Whisper at ${config.whisperEndpoint.trim()}.`
-        : "Generate from audio: skipped, Whisper has no endpoint."
-      : "Generate from audio: skipped, Whisper is off.",
-  );
+  lines.push(audioLine(config));
 
   lines.push(
-    `Save as .${language.code} (downloaded), .Translated.${language.code} (translated) or .Whisper.en (generated).`,
+    `Save as .${language.code} (downloaded), .Translated.${language.code} (translated) or .Whisper.<audio language> (generated).`,
   );
 
   return lines;
@@ -158,7 +171,18 @@ const translatorRequirements: Record<
 export const validateFlow = (config: FlowConfig): string[] => {
   const warnings: string[] = [];
 
-  if (config.whisperEnabled && !config.whisperEndpoint.trim()) {
+  if (
+    config.whisperEnabled &&
+    config.whisperEngine === "groq" &&
+    !config.groqApiKey.trim()
+  ) {
+    warnings.push("Groq is selected but has no API key.");
+  }
+  if (
+    config.whisperEnabled &&
+    config.whisperEngine !== "groq" &&
+    !config.whisperEndpoint.trim()
+  ) {
     warnings.push(
       "Whisper is on but no endpoint is set. Generating from audio will be skipped.",
     );

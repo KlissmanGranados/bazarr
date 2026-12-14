@@ -9,11 +9,14 @@ import {
   Stack,
 } from "@mantine/core";
 import { useLanguages } from "@/apis/hooks";
+import { SelectorOption } from "@/components";
 import {
   Check,
+  CollapseBox,
   Layout,
   Message,
   Number,
+  Password,
   ProviderTestButton,
   Section,
   Selector,
@@ -198,6 +201,19 @@ const SearchStep: FunctionComponent = () => {
   );
 };
 
+const whisperEngineOptions: SelectorOption<string>[] = [
+  { label: "Local Whisper", value: "local" },
+  { label: "Groq (cloud)", value: "groq" },
+];
+
+const groqModelOptions: SelectorOption<string>[] = [
+  {
+    label: "whisper-large-v3-turbo (faster, cheaper)",
+    value: "whisper-large-v3-turbo",
+  },
+  { label: "whisper-large-v3 (most accurate)", value: "whisper-large-v3" },
+];
+
 const WhisperStep: FunctionComponent = () => (
   <>
     <Check
@@ -205,10 +221,34 @@ const WhisperStep: FunctionComponent = () => (
       settingKey="settings-general-use_whisper_fallback"
     ></Check>
     <Message>
-      Series and movies share one Whisper queue. Non-English audio is written in
-      English, then translated.
+      Series and movies share one Whisper queue. Whisper or Groq writes what is
+      spoken, in the audio&apos;s language; the translators then translate it.
     </Message>
     <Message>Whisper is not a search provider.</Message>
+    <Selector
+      label="Engine"
+      settingKey="settings-whisperai-engine"
+      options={whisperEngineOptions}
+    ></Selector>
+    <Message>
+      With Groq, a failed or rate-limited request falls back to the local
+      Whisper endpoint when one is set.
+    </Message>
+    <CollapseBox
+      settingKey="settings-whisperai-engine"
+      on={(value) => value === "groq"}
+    >
+      <Password
+        label="Groq API key"
+        settingKey="settings-whisperai-groq_api_key"
+      ></Password>
+      <Message>Create one at console.groq.com. Audio is sent to Groq.</Message>
+      <Selector
+        label="Groq model"
+        settingKey="settings-whisperai-groq_model"
+        options={groqModelOptions}
+      ></Selector>
+    </CollapseBox>
     <Text label="Endpoint" settingKey="settings-whisperai-endpoint"></Text>
     <Group>
       <ProviderTestButton category="whisperai"></ProviderTestButton>

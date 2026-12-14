@@ -243,6 +243,49 @@ describe("SettingsSubtitleFlowView", () => {
     ).toBeInTheDocument();
   });
 
+  it("binds the engine select to whisperai.engine and hides Groq fields for local", () => {
+    renderPage({ whisperai: { engine: "local" } });
+
+    expect(screen.getByRole("combobox", { name: "Engine" })).toHaveValue(
+      "Local Whisper",
+    );
+    expect(screen.getByLabelText("Groq API key")).not.toBeVisible();
+  });
+
+  it("shows the Groq key (password) and model when the engine is groq", () => {
+    renderPage({
+      whisperai: {
+        engine: "groq",
+        groq_api_key: "gsk_secret",
+        groq_model: "whisper-large-v3",
+      },
+    });
+
+    expect(screen.getByRole("combobox", { name: "Engine" })).toHaveValue(
+      "Groq (cloud)",
+    );
+    const key = screen.getByLabelText("Groq API key");
+    expect(key).toHaveAttribute("type", "password");
+    expect(key).toHaveValue("gsk_secret");
+    expect(screen.getByRole("combobox", { name: "Groq model" })).toHaveValue(
+      "whisper-large-v3 (most accurate)",
+    );
+    expect(
+      screen.getByText(/falls back to the local Whisper endpoint/),
+    ).toBeInTheDocument();
+    // the local endpoint stays visible as the fallback
+    expect(screen.getByRole("textbox", { name: "Endpoint" })).toBeVisible();
+  });
+
+  it("uses the audio-language wording", () => {
+    renderPage();
+
+    expect(
+      screen.getByText(/writes what is spoken, in the audio's language/),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/written in English/)).not.toBeInTheDocument();
+  });
+
   it("does not render the retired per-media Whisper switches", () => {
     renderPage();
 
@@ -343,6 +386,24 @@ describe("SettingsSubtitleFlowView", () => {
 
       expect(
         summary().getByText("Generate from audio: skipped, Whisper is off."),
+      ).toBeInTheDocument();
+    });
+
+    it("names Groq and the fallback in the summary", () => {
+      renderPage({ whisperai: { engine: "groq", groq_api_key: "k" } });
+
+      expect(
+        summary().getByText(
+          "Generate from audio with Groq (whisper-large-v3-turbo), falling back to Whisper at http://asr:9000.",
+        ),
+      ).toBeInTheDocument();
+    });
+
+    it("warns when Groq is selected without a key", () => {
+      renderPage({ whisperai: { engine: "groq", groq_api_key: "" } });
+
+      expect(
+        summary().getByText("Groq is selected but has no API key."),
       ).toBeInTheDocument();
     });
 
