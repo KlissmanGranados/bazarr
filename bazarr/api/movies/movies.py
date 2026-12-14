@@ -229,7 +229,7 @@ class Movies(Resource):
             else:
                 return '', 204
         elif action == "search-wanted":
-            wanted_search_missing_subtitles_movies(force=True)
+            wanted_search_missing_subtitles_movies()
             return '', 204
         elif action == "sync":
             update_one_movie(radarrid, 'updated', True)
