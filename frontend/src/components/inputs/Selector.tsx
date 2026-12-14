@@ -54,7 +54,6 @@ export const GroupedSelector = <T,>({
 }: GroupedSelectorProps<T>) => (
   <Select
     data-testid="input-selector"
-    comboboxProps={{ withinPortal: true }}
     data={options as unknown as ComboboxItemGroup<string>[]}
     {...select}
   ></Select>
@@ -117,7 +116,6 @@ export const Selector = <T,>({
   return (
     <Select
       data-testid="input-selector"
-      comboboxProps={{ withinPortal: true }}
       data={data}
       defaultValue={wrappedDefaultValue}
       value={wrappedValue}

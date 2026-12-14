@@ -1,4 +1,12 @@
 import { createContext, FunctionComponent } from "react";
+import {
+  Autocomplete,
+  createTheme,
+  MantineThemeProvider,
+  MultiSelect,
+  Select,
+  TagsInput,
+} from "@mantine/core";
 import { ContextModalProps, ModalSettings } from "@mantine/modals";
 
 export type ModalComponent<P extends Record<string, unknown> = {}> =
@@ -11,6 +19,20 @@ export const StaticModals: ModalComponent[] = [];
 
 export const ModalIdContext = createContext<string | null>(null);
 
+// Render dropdowns inside the modal instead of portaling them to <body>. In the
+// full-screen modals used on phones, a portaled dropdown flickered open and closed
+// every frame (its position alternated between two references), so nothing could
+// be picked.
+const inModalDropdowns = { comboboxProps: { withinPortal: false } };
+const modalTheme = createTheme({
+  components: {
+    Select: Select.extend({ defaultProps: inModalDropdowns }),
+    MultiSelect: MultiSelect.extend({ defaultProps: inModalDropdowns }),
+    Autocomplete: Autocomplete.extend({ defaultProps: inModalDropdowns }),
+    TagsInput: TagsInput.extend({ defaultProps: inModalDropdowns }),
+  },
+});
+
 const withModal = <T extends {}>(
   Content: FunctionComponent<T>,
   key: string,
@@ -21,7 +43,9 @@ const withModal = <T extends {}>(
 
     return (
       <ModalIdContext.Provider value={id}>
-        <Content {...innerProps}></Content>
+        <MantineThemeProvider theme={modalTheme}>
+          <Content {...innerProps}></Content>
+        </MantineThemeProvider>
       </ModalIdContext.Provider>
     );
   };
