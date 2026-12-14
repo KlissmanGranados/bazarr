@@ -279,7 +279,8 @@ const WhenItRunsStep: FunctionComponent = () => {
 const SettingsSubtitleFlowView: FunctionComponent = () => {
   return (
     <Layout name="Subtitle flow">
-      <Grid gap="xl">
+      {/* Grid pulls its first row up by half its gap; the top margin keeps it clear of the Save/Discard bar. */}
+      <Grid gap="xl" mt="xl">
         <Grid.Col span={{ base: 12, lg: 8 }}>
           <Check
             label="Use subtitle flow"
