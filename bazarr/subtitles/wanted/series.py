@@ -1,6 +1,7 @@
 # coding=utf-8
 # fmt: off
 
+from contextlib import nullcontext
 from typing import cast
 
 import logging
@@ -25,7 +26,7 @@ from app.event_handler import event_stream
 from app.jobs_queue import jobs_queue, JobCanceled
 from app.config import settings
 
-from ..adaptive_searching import AdaptiveSearchPolicy, get_adaptive_search_policy
+from ..adaptive_searching import AdaptiveSearchPolicy, get_adaptive_search_policy, ignore_adaptive_searching
 from ..download import generate_subtitles
 from ..language_utils import format_episode_part, has_unindexed_external_subtitle, resolve_audio_language
 from subtitles.wanted_state import (
@@ -275,14 +276,16 @@ def _record_pending_failed_episode_attempts(pending_failed_attempts):
     pending_failed_attempts.clear()
 
 
-def wanted_search_missing_subtitles_series(job_id=None, wait_for_completion=False):
+def wanted_search_missing_subtitles_series(job_id=None, wait_for_completion=False, force=False):
+    """Search wanted series subtitles; force=True (\"Search All\") ignores the adaptive searching backoff."""
     if not job_id:
         jobs_queue.add_job_from_function("Searching for missing series subtitles", is_progress=True,
                                          wait_for_completion=wait_for_completion, is_cancellable=True)
         return
     pending_failed_attempts = {}
     try:
-        _run_wanted_search_missing_subtitles_series(job_id, pending_failed_attempts)
+        with ignore_adaptive_searching() if force else nullcontext():
+            _run_wanted_search_missing_subtitles_series(job_id, pending_failed_attempts)
     except Exception:
         try:
             _record_pending_failed_episode_attempts(pending_failed_attempts)

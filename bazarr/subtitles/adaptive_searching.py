@@ -3,6 +3,8 @@
 
 import logging
 import re
+import threading
+from contextlib import contextmanager
 
 from datetime import datetime, timedelta
 from functools import lru_cache
@@ -179,7 +181,27 @@ def _get_cached_policy_components(adaptive_searching_enabled, adaptive_searching
     return extended_search_delay, extended_search_delta
 
 
+_ignore_adaptive = threading.local()
+
+
+@contextmanager
+def ignore_adaptive_searching():
+    """Search every wanted item now, in this thread only (the Wanted page "Search All" button).
+
+    Scheduled searches run in other threads and keep the adaptive backoff.
+    """
+    previous = getattr(_ignore_adaptive, 'active', False)
+    _ignore_adaptive.active = True
+    try:
+        yield
+    finally:
+        _ignore_adaptive.active = previous
+
+
 def get_adaptive_search_policy() -> ConfiguredAdaptiveSearchPolicy | None:
+    if getattr(_ignore_adaptive, 'active', False):
+        return None
+
     settings_key = (
         settings.general.adaptive_searching,
         settings.general.adaptive_searching_delay,

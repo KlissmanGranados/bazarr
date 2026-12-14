@@ -277,7 +277,7 @@ class Series(Resource):
             else:
                 return '', 204
         elif action == "search-wanted":
-            wanted_search_missing_subtitles_series()
+            wanted_search_missing_subtitles_series(force=True)
             return '', 204
         elif action == "sync":
             update_one_series(seriesid, 'updated')
