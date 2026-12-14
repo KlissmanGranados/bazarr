@@ -34,6 +34,7 @@ from subtitles.tools.translate.main import (
     translate_subtitles_file,
 )
 from utilities.helper import get_target_folder
+from utilities.path_mappings import path_mappings
 
 logger = logging.getLogger(__name__)
 
@@ -250,6 +251,26 @@ def _index_media_subtitles(media_type: str, media_id: int, result) -> None:
         history_log_movie(1, int(media_id), result)
 
 
+def _downloaded_subtitle_path(result, media_type: str, video_path: str) -> Optional[str]:
+    """Local path of the subtitle file a provider download wrote, or None when there is no usable file.
+
+    Bazarr's ProcessSubtitlesResult keeps the video in ``path`` and the subtitle in ``subs_path``, both with
+    Sonarr/Radarr paths, so the subtitle path is mapped back to where Bazarr reads it.
+    """
+    reversed_path = getattr(result, 'subs_path', None) if result else None
+    if not reversed_path:
+        return None
+    if media_type == 'episode':
+        local_path = path_mappings.path_replace(reversed_path)
+    else:
+        local_path = path_mappings.path_replace_movie(reversed_path)
+    if (not local_path or not os.path.isfile(local_path)
+            or os.path.normpath(local_path) == os.path.normpath(video_path)):
+        logger.warning('Pipeline online download for %s gave no usable subtitle file (%s)', video_path, local_path)
+        return None
+    return local_path
+
+
 def _search_online_without_whisper(
     media_type: str,
     media_id: int,
@@ -290,8 +311,8 @@ def _search_online_without_whisper(
             fallback_allowed=False,
             exclude_providers=['whisperai'],
         ):
-            saved_path = getattr(result, 'path', None) if result else None
-            if saved_path and os.path.isfile(saved_path):
+            saved_path = _downloaded_subtitle_path(result, media_type, video_path)
+            if saved_path:
                 try:
                     _index_media_subtitles(media_type, int(media_id), result)
                 except Exception:

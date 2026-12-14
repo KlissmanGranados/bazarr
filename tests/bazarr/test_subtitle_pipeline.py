@@ -230,7 +230,8 @@ def test_search_online_calls_generate_subtitles_with_its_real_signature(monkeypa
 
     def fake_generate(*args, **kwargs):
         calls.append(signature.bind(*args, **kwargs).arguments)
-        yield SimpleNamespace(path=str(downloaded))
+        # Like Bazarr's ProcessSubtitlesResult: path is the video, subs_path the downloaded subtitle.
+        yield SimpleNamespace(path=video, subs_path=str(downloaded))
 
     indexed = []
     monkeypatch.setattr(download, 'generate_subtitles', fake_generate)
@@ -239,7 +240,7 @@ def test_search_online_calls_generate_subtitles_with_its_real_signature(monkeypa
         '_load_search_fields',
         lambda _t, _id: {'profile_id': 3, 'scene_name': None, 'audio_language': 'Japanese', 'title': 'Anime'},
     )
-    monkeypatch.setattr(pipeline, '_index_media_subtitles', lambda t, i, r: indexed.append((t, i, r.path)))
+    monkeypatch.setattr(pipeline, '_index_media_subtitles', lambda t, i, r: indexed.append((t, i, r.subs_path)))
 
     metadata = SimpleNamespace(title='Anime', season=1, episode=1, path=video)
     found = pipeline._search_online_without_whisper(
@@ -255,6 +256,104 @@ def test_search_online_calls_generate_subtitles_with_its_real_signature(monkeypa
     assert bound['fallback_allowed'] is False
     assert bound['job_id'] == 4
     assert indexed == [('episode', 101, str(downloaded))]
+
+
+def _fake_online_download(monkeypatch, *results):
+    from subtitles import download
+
+    monkeypatch.setitem(settings.general, 'enabled_providers', ['opensubtitlescom'])
+    monkeypatch.setattr(download, 'generate_subtitles', lambda *_a, **_kw: iter(results))
+    monkeypatch.setattr(
+        pipeline,
+        '_load_search_fields',
+        lambda _t, _id: {'profile_id': 1, 'scene_name': None, 'audio_language': 'English', 'title': 'Black Jack'},
+    )
+    indexed = []
+    monkeypatch.setattr(pipeline, '_index_media_subtitles', lambda t, i, r: indexed.append(r))
+    return indexed
+
+
+def _download_result(video, subtitle):
+    from subtitles.processing import ProcessSubtitlesResult
+
+    return ProcessSubtitlesResult(
+        message='en subtitles downloaded from opensubtitlescom', reversed_path=video,
+        downloaded_language_code2='en', downloaded_provider='opensubtitlescom', score=90.0, forced=False,
+        subtitle_id='1', reversed_subtitles_path=subtitle, hearing_impaired=False,
+    )
+
+
+def test_online_source_returns_the_downloaded_subtitle_not_the_video(monkeypatch, tmp_path):
+    video = _setup_video(tmp_path, 'Black Jack - S00E01.mkv')
+    subtitle = tmp_path / 'Black Jack - S00E01.en.srt'
+    subtitle.write_text('1\n00:00:01,000 --> 00:00:02,000\nHello\n', encoding='utf-8')
+    _fake_online_download(monkeypatch, _download_result(video, str(subtitle)))
+
+    found = pipeline._search_online_without_whisper(
+        media_type='episode', media_id=7, video_path=video, lang_code2='en', metadata=None)
+
+    assert found == str(subtitle)
+
+
+def test_online_result_paths_are_mapped_back_to_bazarr_paths(monkeypatch, tmp_path):
+    video = _setup_video(tmp_path, 'Movie.mkv')
+    subtitle = tmp_path / 'Movie.en.srt'
+    subtitle.write_text('1\n00:00:01,000 --> 00:00:02,000\nHello\n', encoding='utf-8')
+    # Bazarr stores downloads with Radarr's paths; the pipeline must read the file where Bazarr sees it.
+    _fake_online_download(monkeypatch, _download_result('/radarr/Movie.mkv', '/radarr/Movie.en.srt'))
+    monkeypatch.setattr(pipeline.path_mappings, 'path_replace_movie',
+                        lambda p: p.replace('/radarr', str(tmp_path)) if p else p)
+
+    found = pipeline._search_online_without_whisper(
+        media_type='movie', media_id=8, video_path=video, lang_code2='en', metadata=None)
+
+    assert found == str(subtitle)
+
+
+def test_online_result_without_a_subtitle_file_is_not_used(monkeypatch, tmp_path):
+    video = _setup_video(tmp_path, 'Black Jack - S00E02.mkv')
+    indexed = _fake_online_download(
+        monkeypatch,
+        _download_result(video, video),                               # the video itself is never a subtitle
+        _download_result(video, str(tmp_path / 'missing.en.srt')),     # nothing was written
+    )
+
+    found = pipeline._search_online_without_whisper(
+        media_type='episode', media_id=9, video_path=video, lang_code2='en', metadata=None)
+
+    assert found is None
+    assert indexed == []
+
+
+def test_online_source_subtitle_is_what_the_translate_stage_receives(monkeypatch, tmp_path):
+    video = _setup_video(tmp_path, 'Black Jack - S00E01.mkv')
+    subtitle = tmp_path / 'Black Jack - S00E01.en.srt'
+    subtitle.write_text('1\n00:00:01,000 --> 00:00:02,000\nHello\n', encoding='utf-8')
+    monkeypatch.setitem(settings.translator, 'auto_translate_pairs', ['en:es'])
+    metadata = SimpleNamespace(title='Black Jack', season=0, episode=1, path=video, audio_language="['English']")
+    monkeypatch.setattr(pipeline, '_load_media_context', lambda _t, _id: (metadata, video, 'Black Jack'))
+    monkeypatch.setattr(pipeline, '_load_existing_subtitles', lambda _t, _id: [])
+    monkeypatch.setattr(pipeline, 'find_embedded_source_track', lambda *_a, **_kw: None)
+    monkeypatch.setattr(pipeline, 'find_external_source_subtitle', lambda *_a, **_kw: None)
+    from subtitles import download
+    monkeypatch.setitem(settings.general, 'enabled_providers', ['opensubtitlescom'])
+    monkeypatch.setattr(
+        pipeline,
+        '_load_search_fields',
+        lambda _t, _id: {'profile_id': 1, 'scene_name': None, 'audio_language': 'English', 'title': 'Black Jack'},
+    )
+    monkeypatch.setattr(pipeline, '_index_media_subtitles', lambda *_a: None)
+    # Online: nothing in es, the en source is found.
+    monkeypatch.setattr(download, 'generate_subtitles', lambda _v, langs, *_a, **_kw: iter(
+        [_download_result(video, str(subtitle))] if langs[0][0] == 'en' else []))
+    queued = []
+    monkeypatch.setattr(pipeline.jobs_queue, 'feed_jobs_pending_queue', lambda **kw: queued.append(kw) or 3)
+
+    result = pipeline.run_pipeline_search_stage('episode', 7, target_languages=['es'], job_id=1)
+
+    assert result['status'] == 'queued_translate'
+    assert queued[0]['kwargs']['source_path'] == str(subtitle)
+    assert queued[0]['kwargs']['source_lang'] == 'en'
 
 
 def test_search_online_skips_when_media_has_no_profile(monkeypatch, tmp_path):
