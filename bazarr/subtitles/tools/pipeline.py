@@ -8,6 +8,7 @@ import shutil
 import tempfile
 import threading
 import time
+from types import SimpleNamespace
 from typing import Iterable, Optional
 
 import requests
@@ -21,7 +22,7 @@ from languages.get_languages import alpha2_from_alpha3, alpha3_from_alpha2
 from subtitles.tools.translate.auto_translate import (
     AUTO_SOURCE_LANG,
     EmbeddedSubtitleTrack,
-    _load_media_context,
+    _load_media_context as _load_base_media_context,
     _normalize_code2,
     extract_embedded_track,
     find_embedded_source_track,
@@ -38,6 +39,43 @@ from utilities.helper import get_target_folder
 from utilities.path_mappings import path_mappings
 
 logger = logging.getLogger(__name__)
+
+
+def effective_audio_language(sonarr_audio_language, episode_override=None, series_override=None):
+    """Audio language as Bazarr's stored list-of-names text: episode override > series override > Sonarr value."""
+    from languages.get_languages import language_from_alpha2
+
+    for override in (episode_override, series_override):
+        code2 = _normalize_code2(override)
+        name = language_from_alpha2(code2) if code2 else None
+        if name:
+            return str([name])
+    return sonarr_audio_language
+
+
+def _load_audio_overrides(episode_id: int):
+    from app.database import TableEpisodes, TableShows, database, select
+
+    row = database.execute(
+        select(TableEpisodes.audio_language_override, TableShows.audio_language_override.label('series_override'))
+        .join(TableShows, TableShows.sonarrSeriesId == TableEpisodes.sonarrSeriesId)
+        .where(TableEpisodes.sonarrEpisodeId == int(episode_id))
+    ).first()
+    return (row.audio_language_override, row.series_override) if row else (None, None)
+
+
+def _load_media_context(media_type: str, media_id: int):
+    """Load the media context with the episode's audio language replaced by the effective (overridden) one."""
+    metadata, video_path, title = _load_base_media_context(media_type, media_id)
+    if metadata is None or media_type != 'episode':
+        return metadata, video_path, title
+    episode_override, series_override = _load_audio_overrides(media_id)
+    if not episode_override and not series_override:
+        return metadata, video_path, title
+    values = metadata._asdict() if hasattr(metadata, '_asdict') else dict(vars(metadata))
+    values['audio_language'] = effective_audio_language(
+        values.get('audio_language'), episode_override, series_override)
+    return SimpleNamespace(**values), video_path, title
 
 
 def _normalize_target_list(targets: Optional[Iterable[str]]) -> list[str]:
@@ -212,7 +250,9 @@ def _load_search_fields(media_type: str, media_id: int) -> Optional[dict]:
 
     if media_type == 'episode':
         row = database.execute(
-            select(TableShows.profileId, TableEpisodes.sceneName, TableEpisodes.audio_language, TableEpisodes.title)
+            select(TableShows.profileId, TableEpisodes.sceneName, TableEpisodes.audio_language, TableEpisodes.title,
+                   TableEpisodes.audio_language_override,
+                   TableShows.audio_language_override.label('series_audio_override'))
             .join(TableShows, TableShows.sonarrSeriesId == TableEpisodes.sonarrSeriesId)
             .where(TableEpisodes.sonarrEpisodeId == int(media_id))
         ).first()
@@ -223,10 +263,14 @@ def _load_search_fields(media_type: str, media_id: int) -> Optional[dict]:
         ).first()
     if not row:
         return None
+    audio_language = row.audio_language
+    if media_type == 'episode':
+        audio_language = effective_audio_language(audio_language, row.audio_language_override,
+                                                  row.series_audio_override)
     return {
         'profile_id': row.profileId,
         'scene_name': row.sceneName or None,
-        'audio_language': resolve_audio_language(get_audio_profile_languages(row.audio_language)),
+        'audio_language': resolve_audio_language(get_audio_profile_languages(audio_language)),
         'title': row.title,
     }
 

@@ -9,6 +9,7 @@ from app.database import get_exclusion_clause, TableEpisodes, TableShows, TableM
     update, func
 from sonarr.sync.series import update_one_series
 from subtitles.indexer.series import list_missing_subtitles, series_scan_subtitles
+from subtitles.tools.translate.auto_translate import _normalize_code2
 from subtitles.mass_download import series_download_subtitles
 from subtitles.wanted import wanted_search_missing_subtitles_series
 from app.event_handler import event_stream
@@ -38,6 +39,7 @@ class Series(Resource):
     data_model = api_ns_series.model('series_data_model', {
         'alternativeTitles': fields.List(fields.String),
         'audio_language': fields.Nested(get_audio_language_model),
+        'audio_language_override': fields.String(allow_null=True),
         'created_at_timestamp': fields.String(),
         'episodeFileCount': fields.Integer(default=0),
         'ended': fields.Boolean(),
@@ -106,6 +108,7 @@ class Series(Resource):
         stmt = select(TableShows.tvdbId,
                       TableShows.alternativeTitles,
                       TableShows.audio_language,
+                      TableShows.audio_language_override,
                       TableShows.created_at_timestamp,
                       TableShows.fanart,
                       TableShows.imdbId,
@@ -170,6 +173,7 @@ class Series(Resource):
             'tvdbId': x.tvdbId,
             'alternativeTitles': x.alternativeTitles,
             'audio_language': audio_languages[x.sonarrSeriesId] if x.audio_language == '[]' else x.audio_language,
+            'audio_language_override': x.audio_language_override,
             'created_at_timestamp': x.created_at_timestamp,
             'fanart': x.fanart,
             'imdbId': x.imdbId,
@@ -205,17 +209,31 @@ class Series(Resource):
                                      help='Sonarr series ID')
     post_request_parser.add_argument('profileid', type=str, action='append', required=False, default=[],
                                      help='Languages profile(s) ID or "none"')
+    post_request_parser.add_argument('audio_language_override', type=str, action='append', required=False,
+                                     default=[], help='Audio language override(s) as ISO 639-1 code, aligned with '
+                                                      'seriesid. Empty string clears it; absent leaves it unchanged')
 
     @authenticate
     @api_ns_series.expect(post_request_parser)
     @api_ns_series.response(204, 'Success')
     @api_ns_series.response(401, 'Not Authenticated')
+    @api_ns_series.response(400, 'Invalid audio language')
     @api_ns_series.response(404, 'Languages profile not found')
     def post(self):
-        """Update specific series languages profile"""
+        """Update specific series languages profile and audio language override"""
         args = self.post_request_parser.parse_args()
         seriesIdList = args.get('seriesid')
         profileIdList = args.get('profileid')
+        overrideList = args.get('audio_language_override') or []
+
+        overrides = {}
+        for idx, override in enumerate(overrideList[:len(seriesIdList)]):
+            if override.strip() == '':
+                overrides[idx] = None
+            elif _normalize_code2(override):
+                overrides[idx] = _normalize_code2(override)
+            else:
+                return 'Invalid audio language', 400
 
         for idx in range(len(seriesIdList)):
             seriesId = seriesIdList[idx]
@@ -229,9 +247,13 @@ class Series(Resource):
                 except Exception:
                     return 'Languages profile not found', 404
 
+            values = {'profileId': profileId}
+            if idx in overrides:
+                values['audio_language_override'] = overrides[idx]
+
             database.execute(
                 update(TableShows)
-                .values(profileId=profileId)
+                .values(**values)
                 .where(TableShows.sonarrSeriesId == seriesId))
 
             list_missing_subtitles(no=seriesId)

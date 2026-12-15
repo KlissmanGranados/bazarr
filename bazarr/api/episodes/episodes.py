@@ -25,6 +25,7 @@ class Episodes(Resource):
 
     get_response_model = api_ns_episodes.model('EpisodeGetResponse', {
         'audio_language': fields.Nested(get_audio_language_model),
+        'audio_language_override': fields.String(allow_null=True),
         'episode': fields.Integer(),
         'missing_subtitles': fields.Nested(get_subtitles_language_model),
         'monitored': fields.Boolean(),
@@ -50,6 +51,7 @@ class Episodes(Resource):
 
         stmt = select(
                 TableEpisodes.audio_language,
+                TableEpisodes.audio_language_override,
                 TableEpisodes.episode,
                 TableEpisodes.monitored,
                 TableEpisodes.path,
@@ -80,6 +82,7 @@ class Episodes(Resource):
 
         return marshal([postprocess({
                 'audio_language': x.audio_language,
+                'audio_language_override': x.audio_language_override,
                 'episode': x.episode,
                 'missing_subtitles': missing_languages[x.sonarrEpisodeId],
                 'monitored': x.monitored,
