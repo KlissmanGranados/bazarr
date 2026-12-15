@@ -2,11 +2,9 @@
 
 import ast
 import functools
-import json
 import logging
 import os
 import shutil
-import subprocess
 import tempfile
 import threading
 import time
@@ -460,52 +458,6 @@ def _detected_language_code2(raw) -> Optional[str]:
         return None
 
 
-_UNTAGGED_AUDIO = {'und', 'unk', 'mul', 'zxx', 'mis', ''}
-
-
-def _track_tag_code2(tag) -> Optional[str]:
-    """ISO 639-1 code of an audio track language tag (``jpn``, ``chi``/``zho``, ``en``), or None if untagged."""
-    tag = str(tag or '').strip().lower()
-    if tag in _UNTAGGED_AUDIO:
-        return None
-    code = _normalize_code2(tag) or _normalize_code2(alpha2_from_alpha3(tag))
-    if code:
-        return code
-    try:
-        return _normalize_code2(Language.fromalpha3b(tag).alpha2)
-    except Exception:
-        return None
-
-
-def _file_audio_track_languages(video_path: str, ffprobe_path: Optional[str]) -> Optional[list]:
-    """Language of each audio track as tagged inside the file (None for untagged tracks).
-
-    Returns None when the file cannot be probed, so callers do not trust any language they cannot confirm.
-    """
-    if not ffprobe_path:
-        return None
-    command = [ffprobe_path, '-v', 'error', '-select_streams', 'a',
-               '-show_entries', 'stream=index:stream_tags=language', '-of', 'json', video_path]
-    try:
-        result = subprocess.run(command, check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=60)
-        streams = json.loads(result.stdout or b'{}').get('streams') or []
-    except Exception as exc:
-        logger.debug('Could not read the audio track languages of %s: %s', video_path, exc)
-        return None
-    return [_track_tag_code2((stream.get('tags') or {}).get('language')) for stream in streams]
-
-
-def _confirmed_language_hint(audio_code2: Optional[str], file_track_codes: Optional[list]) -> Optional[str]:
-    """Tell Whisper the language only when one of the file's own audio tracks is tagged with it.
-
-    Bazarr's audio language comes from Sonarr/Radarr, which default unknown releases to English; a wrong hint makes
-    Whisper force that language onto the audio. Without confirmation Whisper detects the language itself.
-    """
-    if audio_code2 and file_track_codes and audio_code2 in file_track_codes:
-        return audio_code2
-    return None
-
-
 def _transcribe_with_whisper_service(
     video_path: str,
     preferred_audio_lang: Optional[str] = None,
@@ -545,21 +497,16 @@ def _transcribe_with_whisper_service(
         audio_bytes = provider.encode_audio_stream(
             video_path, ffmpeg_path, alpha3_from_alpha2(audio_code2) if audio_code2 else None
         )
-        file_track_codes = _file_audio_track_languages(video_path, whisper_config.get('ffprobe_path'))
-        language_hint = _confirmed_language_hint(audio_code2, file_track_codes)
-        if audio_code2 and not language_hint:
-            logger.info('Pipeline: Bazarr says %s audio but the file tracks say %s; letting Whisper detect the language',
-                        audio_code2, file_track_codes)
         audio_seconds = len(audio_bytes) / _WHISPER_PCM_BYTES_PER_SECOND if audio_bytes else None
 
         segments, detected = None, None
         if use_groq:
-            logger.info('Pipeline Groq transcribe (%s audio) for %s', language_hint or 'detect', video_path)
+            logger.info('Pipeline Groq transcribe (%s audio) for %s', audio_code2 or 'unknown', video_path)
             try:
                 segments, detected = _post_with_progress(job_id, audio_seconds, lambda: groq_transcriber.transcribe(
                     audio_bytes, ffmpeg_path, settings.whisperai.groq_api_key.strip(),
                     getattr(settings.whisperai, 'groq_model', None) or 'whisper-large-v3-turbo',
-                    language_hint, timeout))
+                    audio_code2, timeout))
             except JobCanceled:
                 raise
             except Exception as exc:
@@ -570,12 +517,12 @@ def _transcribe_with_whisper_service(
                     return None, None
                 segments = None
         if segments is None:
-            logger.info('Pipeline Whisper transcribe (%s audio) for %s', language_hint or 'detect', video_path)
+            logger.info('Pipeline Whisper transcribe (%s audio) for %s', audio_code2 or 'unknown', video_path)
             # task=transcribe always: the translator chain handles other languages. JSON gives the segments
             # and the detected language.
             params = {'task': 'transcribe', 'output': 'json', 'encode': 'false'}
-            if language_hint:
-                params['language'] = language_hint
+            if audio_code2:
+                params['language'] = audio_code2
             resp = _post_with_progress(job_id, audio_seconds, lambda: requests.post(
                 f'{endpoint}/asr',
                 params=params,
@@ -587,7 +534,7 @@ def _transcribe_with_whisper_service(
             segments, detected = list(payload.get('segments') or []), payload.get('language')
 
         _report_whisper_progress(job_id, 95, 'Saving the Whisper subtitle')
-        output_code2 = language_hint or _detected_language_code2(detected)
+        output_code2 = audio_code2 or _detected_language_code2(detected)
         srt_text = groq_transcriber.segments_to_srt(segments)
         return (srt_text or None), output_code2
     finally:

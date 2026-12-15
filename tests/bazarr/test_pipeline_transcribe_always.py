@@ -8,14 +8,6 @@ import pytest
 from app.config import settings
 from subtitles.tools import groq_transcriber, pipeline
 
-
-@pytest.fixture(autouse=True)
-def _tracks_tagged_like_bazarr_says(monkeypatch):
-    # These tests model files whose audio tracks are tagged with the language Bazarr reports, so the pipeline's
-    # confirmation lets the hint through (tests/bazarr/test_pipeline_language_hint.py covers the other cases).
-    monkeypatch.setattr(pipeline, '_file_audio_track_languages',
-                        lambda _video, _ffprobe: ['ja', 'zh', 'en', 'es', 'ko', 'fr'])
-
 KEY = 'gsk_super_secret_key'
 SEGMENTS = [{'start': 1.0, 'end': 2.0, 'text': 'Konnichiwa'}]
 SRT = '1\n00:00:01,000 --> 00:00:02,000\nKonnichiwa\n'
