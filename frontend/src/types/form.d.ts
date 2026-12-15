@@ -2,6 +2,8 @@ declare namespace FormType {
   interface ModifyItem {
     id: number[];
     profileId: (number | null)[];
+    // Series only; '' clears the override
+    audioLanguageOverride?: string[];
   }
 
   type SeriesAction = OneSeriesAction | SearchWantedAction;

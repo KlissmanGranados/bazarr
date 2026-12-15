@@ -2,14 +2,18 @@ import { act } from "react";
 import { UseMutationResult } from "@tanstack/react-query";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vitest } from "vitest";
-import { useLanguageProfiles } from "@/apis/hooks";
+import { useLanguageProfiles, useLanguages } from "@/apis/hooks";
 import { useModals } from "@/modules/modals";
 import { customRender, screen } from "@/tests";
 import ItemEditForm from "./ItemEditForm";
 
 vitest.mock("@/apis/hooks", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/apis/hooks")>();
-  return { ...actual, useLanguageProfiles: vitest.fn() };
+  return {
+    ...actual,
+    useLanguageProfiles: vitest.fn(),
+    useLanguages: vitest.fn(),
+  };
 });
 
 vitest.mock("@/modules/modals", async (importOriginal) => {
@@ -18,6 +22,7 @@ vitest.mock("@/modules/modals", async (importOriginal) => {
 });
 
 const mockUseLanguageProfiles = vitest.mocked(useLanguageProfiles);
+const mockUseLanguages = vitest.mocked(useLanguages);
 const mockUseModals = vitest.mocked(useModals);
 
 const profiles = [
@@ -58,6 +63,13 @@ describe("ItemEditForm", () => {
       data: profiles,
       isFetching: false,
     } as unknown as ReturnType<typeof useLanguageProfiles>);
+
+    mockUseLanguages.mockReturnValue({
+      data: [
+        { code2: "en", code3: "eng", name: "English", enabled: true },
+        { code2: "zh", code3: "zho", name: "Chinese", enabled: true },
+      ],
+    } as unknown as ReturnType<typeof useLanguages>);
 
     const mutate = vitest.fn();
     const mutation = {
@@ -154,5 +166,64 @@ describe("ItemEditForm", () => {
 
     expect(mutation.mutate).not.toHaveBeenCalled();
     expect(screen.getByText("Invalid profile")).toBeInTheDocument();
+  });
+
+  describe("series audio language override", () => {
+    const { radarrId: _radarrId, ...base } = item as Item.Movie;
+    const series = {
+      ...base,
+      sonarrSeriesId: 7,
+      episodeFileCount: 3,
+      audioLanguageOverride: null,
+    } as unknown as Item.Series;
+
+    it("keeps the series payload shape when the language is untouched", async () => {
+      const { mutate } = renderForm({ item: series });
+      const user = userEvent.setup();
+
+      await user.click(screen.getByRole("button", { name: "Save" }));
+
+      expect(mutate.mock.calls[0][0]).toEqual({
+        id: [7],
+        profileId: [1],
+        audioLanguageOverride: [""],
+      });
+    });
+
+    it("sends the selected audio language with the profile", async () => {
+      const { mutate } = renderForm({ item: series });
+      const user = userEvent.setup();
+
+      await user.click(screen.getByPlaceholderText("Use Sonarr's (English)"));
+      await user.click(await screen.findByText("Chinese"));
+      await user.click(screen.getByRole("button", { name: "Save" }));
+
+      expect(mutate.mock.calls[0][0]).toEqual({
+        id: [7],
+        profileId: [1],
+        audioLanguageOverride: ["zh"],
+      });
+    });
+
+    it("sends an empty string when the override is cleared", async () => {
+      const { mutate } = renderForm({
+        item: { ...series, audioLanguageOverride: "zh" } as Item.Series,
+      });
+      const user = userEvent.setup();
+
+      await user.click(screen.getByLabelText("Clear audio language"));
+      await user.click(screen.getByRole("button", { name: "Save" }));
+
+      expect(mutate.mock.calls[0][0]).toMatchObject({
+        id: [7],
+        audioLanguageOverride: [""],
+      });
+    });
+
+    it("does not show the field for movies", () => {
+      renderForm();
+
+      expect(screen.queryByText("Audio language")).not.toBeInTheDocument();
+    });
   });
 });

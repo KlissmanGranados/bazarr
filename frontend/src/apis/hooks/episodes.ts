@@ -42,6 +42,24 @@ export const useEpisodesBySeriesId = (id: number) => {
   return query;
 };
 
+export const useEpisodeAudioLanguage = () => {
+  const client = useQueryClient();
+  return useMutation({
+    mutationKey: [QueryKeys.Series, QueryKeys.Episodes],
+    mutationFn: (param: { episodeId: number; language: string }) =>
+      api.episodes.setAudioLanguage(param.episodeId, param.language),
+
+    onSuccess: (_, { episodeId }) => {
+      void client.invalidateQueries({
+        queryKey: [QueryKeys.Episodes, episodeId],
+      });
+      void client.invalidateQueries({
+        queryKey: [QueryKeys.Series],
+      });
+    },
+  });
+};
+
 export const useEpisodeWantedPagination = () =>
   usePaginationQuery([QueryKeys.Series, QueryKeys.Wanted], (param) =>
     api.episodes.wanted(param),

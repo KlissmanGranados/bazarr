@@ -1,6 +1,7 @@
 import { FunctionComponent, useMemo, useState } from "react";
-import { Badge, MantineColor } from "@mantine/core";
-import { useEpisodeSubtitleModification } from "@/apis/hooks";
+import { Badge, Group, MantineColor, Tooltip } from "@mantine/core";
+import { useEpisodeSubtitleModification, useLanguages } from "@/apis/hooks";
+import { AudioList } from "@/components/bazarr";
 import Language from "@/components/bazarr/Language";
 import SubtitleToolsMenu from "@/components/SubtitleToolsMenu";
 import { toPython } from "@/utilities";
@@ -101,5 +102,40 @@ export const Subtitle: FunctionComponent<Props> = ({
         <Language.Text value={subtitle} long={false}></Language.Text>
       </Badge>
     </SubtitleToolsMenu>
+  );
+};
+
+interface AudioCellProps {
+  audios: Language.Info[];
+  episodeOverride?: string | null;
+  seriesOverride?: string | null;
+}
+
+// Effective audio language: episode override > series override > Sonarr
+export const AudioCell: FunctionComponent<AudioCellProps> = ({
+  audios,
+  episodeOverride,
+  seriesOverride,
+}) => {
+  const { data: languages } = useLanguages();
+  const override = episodeOverride || seriesOverride;
+
+  if (!override) {
+    return <AudioList audios={audios}></AudioList>;
+  }
+
+  const name =
+    languages?.find((v) => v.code2 === override)?.name ??
+    override.toUpperCase();
+
+  return (
+    <Group gap="xs">
+      <Badge color="info">{name}</Badge>
+      <Tooltip label="Set in Bazarr, overrides Sonarr">
+        <Badge variant="outline" color="info" size="xs">
+          edited
+        </Badge>
+      </Tooltip>
+    </Group>
   );
 };

@@ -196,6 +196,7 @@ declare namespace Item {
       lastAired: string;
       seriesType: SonarrSeriesType;
       tvdbId: number;
+      audio_language_override: string | null;
     };
 
   type Series = CamelCaseKeys<RawSeries>;
@@ -218,6 +219,7 @@ declare namespace Item {
     RawAudioLanguageType & {
       season: number;
       episode: number;
+      audio_language_override: string | null;
     };
 
   type Episode = CamelCaseKeys<RawEpisode>;

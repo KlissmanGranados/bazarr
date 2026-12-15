@@ -1,11 +1,12 @@
 import { describe, expect, it, vitest } from "vitest";
 import {
   useEpisodeSubtitleModification,
+  useLanguages,
   useSubtitleAction,
 } from "@/apis/hooks";
 import { useModals } from "@/modules/modals";
 import { customRender, screen } from "@/tests";
-import { Subtitle } from "./components";
+import { AudioCell, Subtitle } from "./components";
 
 vitest.mock("@/apis/hooks", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/apis/hooks")>();
@@ -13,6 +14,7 @@ vitest.mock("@/apis/hooks", async (importOriginal) => {
     ...actual,
     useSubtitleAction: vitest.fn(),
     useEpisodeSubtitleModification: vitest.fn(),
+    useLanguages: vitest.fn(),
   };
 });
 
@@ -93,5 +95,43 @@ describe("Subtitle", () => {
   it("renders a missing subtitle", () => {
     renderSubtitle({ missing: true, subtitle: embeddedSubtitle });
     expect(screen.getByText("en")).toBeInTheDocument();
+  });
+});
+
+describe("AudioCell", () => {
+  const sonarr = [{ code2: "en", name: "English" }] as Language.Info[];
+
+  const renderCell = (
+    props: Partial<React.ComponentProps<typeof AudioCell>>,
+  ) => {
+    vitest.mocked(useLanguages).mockReturnValue({
+      data: [
+        { code2: "en", code3: "eng", name: "English", enabled: true },
+        { code2: "zh", code3: "zho", name: "Chinese", enabled: true },
+      ],
+    } as unknown as ReturnType<typeof useLanguages>);
+    customRender(<AudioCell audios={sonarr} {...props} />);
+  };
+
+  it("shows the Sonarr language without a marker when nothing is overridden", () => {
+    renderCell({});
+
+    expect(screen.getByText("English")).toBeInTheDocument();
+    expect(screen.queryByText("edited")).not.toBeInTheDocument();
+  });
+
+  it("shows the episode override with a marker, winning over the series one", () => {
+    renderCell({ episodeOverride: "zh", seriesOverride: "en" });
+
+    expect(screen.getByText("Chinese")).toBeInTheDocument();
+    expect(screen.getByText("edited")).toBeInTheDocument();
+    expect(screen.queryByText("English")).not.toBeInTheDocument();
+  });
+
+  it("falls back to the series override", () => {
+    renderCell({ episodeOverride: null, seriesOverride: "zh" });
+
+    expect(screen.getByText("Chinese")).toBeInTheDocument();
+    expect(screen.getByText("edited")).toBeInTheDocument();
   });
 });

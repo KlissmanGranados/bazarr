@@ -8,6 +8,8 @@ import { MultiSelector, Selector } from "@/components/inputs";
 import { useModals, withModal } from "@/modules/modals";
 import { notification } from "@/modules/task";
 import { GetItemId, useSelectorOptions } from "@/utilities";
+import { isSeries } from "@/utilities/validate";
+import AudioLanguageField from "./AudioLanguageField";
 
 interface Props {
   mutation: UseMutationResult<void, unknown, FormType.ModifyItem, unknown>;
@@ -40,6 +42,8 @@ const ItemEditForm: FunctionComponent<Props> = ({
   const form = useForm({
     initialValues: {
       profile: profile ?? null,
+      audioLanguage:
+        (item as Item.Series | null)?.audioLanguageOverride ?? null,
     },
   });
 
@@ -50,16 +54,24 @@ const ItemEditForm: FunctionComponent<Props> = ({
     (v) => v.code2 ?? "",
   );
 
+  const showAudioOverride = item !== null && isSeries(item);
+
   const isOverlayVisible = isPending || isFetching || item === null;
 
   return (
     <form
-      onSubmit={form.onSubmit(({ profile }) => {
+      onSubmit={form.onSubmit(({ profile, audioLanguage }) => {
         if (item) {
           const itemId = GetItemId(item);
           if (itemId) {
             mutate(
-              { id: [itemId], profileId: [profile?.profileId ?? null] },
+              {
+                id: [itemId],
+                profileId: [profile?.profileId ?? null],
+                ...(showAudioOverride && {
+                  audioLanguageOverride: [audioLanguage ?? ""],
+                }),
+              },
               {
                 onSuccess: () => {
                   showNotification(
@@ -102,6 +114,12 @@ const ItemEditForm: FunctionComponent<Props> = ({
           clearable
           label="Languages Profile"
         ></Selector>
+        {showAudioOverride && (
+          <AudioLanguageField
+            {...form.getInputProps("audioLanguage")}
+            sonarrAudio={item?.audioLanguage ?? []}
+          ></AudioLanguageField>
+        )}
         <Divider></Divider>
         <Group justify="right">
           <Button

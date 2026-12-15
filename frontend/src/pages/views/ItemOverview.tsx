@@ -27,6 +27,7 @@ import {
   IconDefinition,
 } from "@fortawesome/free-solid-svg-icons";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
+import { useLanguages } from "@/apis/hooks/languages";
 import LanguageProfileRules from "@/components/bazarr/LanguageProfileRules";
 import { BuildKey } from "@/utilities";
 import {
@@ -87,18 +88,42 @@ const ItemOverview: FunctionComponent<Props> = (props) => {
     return badges;
   }, [details, item]);
 
+  const { data: languages } = useLanguages();
+  // Series only: an audio language set in Bazarr replaces the one Sonarr reports
+  const audioOverride =
+    item && "audioLanguageOverride" in item
+      ? (item as Item.Series).audioLanguageOverride
+      : null;
+
   const audioBadges = useMemo(
     () =>
-      item?.audioLanguage.map((v, idx) => (
-        <ItemBadge
-          key={BuildKey(idx, "audio", v.code2)}
-          icon={faMusic}
-          title="Audio Language"
-        >
-          {normalizeAudioLanguage(v.name)}
-        </ItemBadge>
-      )) ?? [],
-    [item?.audioLanguage],
+      audioOverride
+        ? [
+            <Tooltip
+              key="audio-override"
+              label="Set in Bazarr, overrides Sonarr"
+            >
+              <Group gap={4} wrap="nowrap">
+                <ItemBadge icon={faMusic} title="Audio Language">
+                  {languages?.find((v) => v.code2 === audioOverride)?.name ??
+                    audioOverride.toUpperCase()}
+                </ItemBadge>
+                <Badge size="xs" variant="light" color="yellow">
+                  edited
+                </Badge>
+              </Group>
+            </Tooltip>,
+          ]
+        : (item?.audioLanguage.map((v, idx) => (
+            <ItemBadge
+              key={BuildKey(idx, "audio", v.code2)}
+              icon={faMusic}
+              title="Audio Language"
+            >
+              {normalizeAudioLanguage(v.name)}
+            </ItemBadge>
+          )) ?? []),
+    [item, audioOverride, languages],
   );
 
   const profile = useLanguageProfileBy(item?.profileId);

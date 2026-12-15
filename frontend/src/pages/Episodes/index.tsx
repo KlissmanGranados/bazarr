@@ -302,6 +302,7 @@ const SeriesEpisodesView: FunctionComponent = () => {
             <Table
               ref={tableRef}
               episodes={episodes ?? null}
+              seriesAudioOverride={series?.audioLanguageOverride}
               disabled={hasTask || !series || series.profileId === null}
               onAllRowsExpandedChanged={setIsAllRowExpanded}
             ></Table>

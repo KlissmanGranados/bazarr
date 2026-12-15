@@ -20,6 +20,10 @@ class EpisodeApi extends BaseApi {
     return response.data.map(camelCaseKeys);
   }
 
+  async setAudioLanguage(episodeid: number, language: string) {
+    await this.post("/audio-language", { episodeid, language });
+  }
+
   async wanted(params: Parameter.Range) {
     const response = await this.get<DataWrapperWithTotal<Wanted.RawEpisode>>(
       "/wanted",

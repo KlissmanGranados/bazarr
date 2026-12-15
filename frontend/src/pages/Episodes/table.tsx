@@ -6,19 +6,21 @@ import {
   faBookmark,
   faHistory,
   faLanguage,
+  faMusic,
   faUser,
 } from "@fortawesome/free-solid-svg-icons";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import {
   useAutoTranslateSubtitle,
   useDownloadEpisodeSubtitles,
+  useEpisodeAudioLanguage,
   useEpisodesProvider,
   useFlowStatus,
   useSystemSettings,
 } from "@/apis/hooks";
 import { Action, GroupTable } from "@/components";
-import { AudioList } from "@/components/bazarr";
 import FlowStatusBadge from "@/components/FlowStatusBadge";
+import { AudioLanguageModal } from "@/components/forms/AudioLanguageForm";
 import { EpisodeHistoryModal } from "@/components/modals";
 import { EpisodeSearchModal } from "@/components/modals/ManualSearchModal";
 import {
@@ -29,20 +31,25 @@ import TextPopover from "@/components/TextPopover";
 import { useModals } from "@/modules/modals";
 import { notification } from "@/modules/task";
 import { BuildKey } from "@/utilities";
-import { Subtitle } from "./components";
+import { AudioCell, Subtitle } from "./components";
 
 interface Props {
   episodes: Item.Episode[] | null;
+  seriesAudioOverride?: string | null;
   disabled?: boolean;
   onAllRowsExpandedChanged: (isAllRowsExpanded: boolean) => void;
 }
 
 const Table = forwardRef<TableInstance<Item.Episode> | null, Props>(
-  ({ episodes, disabled, onAllRowsExpandedChanged }, ref) => {
+  (
+    { episodes, seriesAudioOverride, disabled, onAllRowsExpandedChanged },
+    ref,
+  ) => {
     const tableRef =
       ref as React.MutableRefObject<TableInstance<Item.Episode> | null>;
 
     const { mutateAsync } = useDownloadEpisodeSubtitles();
+    const audioMutation = useEpisodeAudioLanguage();
     const { data: settings } = useSystemSettings();
     const { mutateAsync: autoTranslateAsync, isPending: isAutoTranslating } =
       useAutoTranslateSubtitle();
@@ -185,9 +192,15 @@ const Table = forwardRef<TableInstance<Item.Episode> | null, Props>(
           accessorKey: "audioLanguage",
           cell: ({
             row: {
-              original: { audioLanguage },
+              original: { audioLanguage, audioLanguageOverride },
             },
-          }) => <AudioList audios={audioLanguage}></AudioList>,
+          }) => (
+            <AudioCell
+              audios={audioLanguage}
+              episodeOverride={audioLanguageOverride}
+              seriesOverride={seriesAudioOverride}
+            ></AudioCell>
+          ),
         },
         {
           header: "Subtitles",
@@ -254,6 +267,21 @@ const Table = forwardRef<TableInstance<Item.Episode> | null, Props>(
                   ></Action>
                 )}
                 <Action
+                  label="Audio Language"
+                  disabled={disabled}
+                  onClick={() => {
+                    modals.openContextModal(
+                      AudioLanguageModal,
+                      {
+                        mutation: audioMutation,
+                        episode: row.original,
+                      },
+                      { title: `Audio Language - ${row.original.title}` },
+                    );
+                  }}
+                  icon={faMusic}
+                ></Action>
+                <Action
                   label="History"
                   disabled={disabled}
                   onClick={() => {
@@ -277,6 +305,8 @@ const Table = forwardRef<TableInstance<Item.Episode> | null, Props>(
       [
         autoTranslateAsync,
         autoTranslateEnabled,
+        audioMutation,
+        seriesAudioOverride,
         disabled,
         download,
         flowStatusAt,

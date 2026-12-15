@@ -26,7 +26,14 @@ class SeriesApi extends BaseApi {
   }
 
   async modify(form: FormType.ModifyItem) {
-    await this.post("", { seriesid: form.id, profileid: form.profileId });
+    const payload: Record<string, unknown> = {
+      seriesid: form.id,
+      profileid: form.profileId,
+    };
+    if (form.audioLanguageOverride !== undefined) {
+      payload.audio_language_override = form.audioLanguageOverride;
+    }
+    await this.post("", payload);
   }
 
   async tags() {

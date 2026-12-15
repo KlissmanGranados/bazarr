@@ -122,4 +122,46 @@ describe("ItemOverview", () => {
     const cutoffBadge = screen.getByTitle("Stops searching once this is found");
     expect(cutoffBadge).toHaveTextContent("fr:HI");
   });
+
+  it("should show the series audio language set in Bazarr instead of Sonarr's", async () => {
+    server.use(
+      http.get("/api/system/languages/profiles", () => HttpResponse.json([])),
+      http.get("/api/system/languages", () =>
+        HttpResponse.json([
+          { code2: "zh", code3: "zho", name: "Chinese", enabled: false },
+        ]),
+      ),
+    );
+
+    const item = {
+      ...createMinimalItem({
+        audioLanguage: [
+          { code2: "en", name: "English", hi: false, forced: false },
+        ],
+      }),
+      audioLanguageOverride: "zh",
+    } as Item.Base;
+    customRender(<ItemOverview item={item} />);
+
+    expect(await screen.findByText("Chinese")).toBeInTheDocument();
+    expect(screen.getByText("edited")).toBeInTheDocument();
+    expect(screen.queryByText("English")).not.toBeInTheDocument();
+  });
+
+  it("should keep Sonarr's audio languages when there is no override", () => {
+    server.use(
+      http.get("/api/system/languages/profiles", () => HttpResponse.json([])),
+      http.get("/api/system/languages", () => HttpResponse.json([])),
+    );
+
+    const item = createMinimalItem({
+      audioLanguage: [
+        { code2: "en", name: "English", hi: false, forced: false },
+      ],
+    });
+    customRender(<ItemOverview item={item} />);
+
+    expect(screen.getByText("English")).toBeInTheDocument();
+    expect(screen.queryByText("edited")).not.toBeInTheDocument();
+  });
 });
