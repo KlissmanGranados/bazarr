@@ -1209,3 +1209,95 @@ def test_limit_message_does_not_repeat_a_link_the_server_already_sent():
     })
 
     assert message.count("subdl.com/") == 1
+
+
+# --- 2026-12 full-season packs of another season (Full-Time Magister S02 got S01E11) ---
+
+
+def _magister_s02e04():
+    video = Episode("Full-Time Magister - S02E04.mp4", "Full-Time Magister", 2, 4, year=2016)
+    video.absolute_episode = 16  # anime: Sonarr also knows the absolute number
+    return video
+
+
+def _season_one_pack_with_episode_11():
+    return {
+        "url": "/subtitle/full-time-magister-quan-zhi-fa-shi-1583803.zip",
+        "name": "SUBDL::full-time-magister-quan-zhi-fa-shi-1583803.zip",
+        "language": "EN",
+        "subtitlePage": "/s/info/quanzhi",
+        "releases": [],
+        "author": "someone",
+        "season": 1,
+        "episode": None,
+        "episode_from": None,
+        "episode_end": 0,
+        "full_season": True,
+        "unpack_files": [
+            {"url": "/subtitle/quanzhi/ep11.srt", "file_n_id": "ep11", "name": "Quanzhi Fashi Episode 11.srt",
+             "season": 0, "episode": 11, "hi": False},
+        ],
+    }
+
+
+def test_full_season_pack_of_another_season_does_not_match_episode_or_season(requests_mock):
+    requests_mock.get(SEARCH_URL, json={"status": True, "subtitles": [_season_one_pack_with_episode_11()],
+                                        "totalPages": 1})
+
+    with SubdlProvider("fake-key") as provider:
+        subtitles = provider.list_subtitles(_magister_s02e04(), {Language("eng")})
+
+    for subtitle in subtitles:
+        assert "episode" not in subtitle.matches
+        assert "season" not in subtitle.matches
+
+
+def test_full_season_pack_of_the_same_season_still_matches(requests_mock):
+    item = dict(_season_one_pack_with_episode_11(), season=2, unpack_files=[])
+    requests_mock.get(SEARCH_URL, json={"status": True, "subtitles": [item], "totalPages": 1})
+
+    with SubdlProvider("fake-key") as provider:
+        subtitles = provider.list_subtitles(_magister_s02e04(), {Language("eng")})
+
+    assert len(subtitles) == 1
+    assert {"episode", "season"} <= subtitles[0].matches
+
+
+def _zip_with(*members):
+    import io
+    import zipfile
+
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w") as archive:
+        for name in members:
+            archive.writestr(name, SRT)
+    return buffer.getvalue()
+
+
+def _pack_subtitle(target_episode):
+    return SubdlSubtitle(
+        language=Language("eng"), forced=False, hearing_impaired=False,
+        page_link="https://subdl.com/s/info/quanzhi", download_link="/subtitle/quanzhi.zip",
+        file_id="quanzhi.zip", release_names=[], uploader="someone", season=2,
+        is_pack=True, is_full_season=True, target_episode=target_episode,
+    )
+
+
+def test_pack_with_a_single_member_of_another_episode_is_not_used(requests_mock):
+    requests_mock.get(f"{DL_BASE}/subtitle/quanzhi.zip", content=_zip_with("Quanzhi Fashi Episode 11.srt"))
+    subtitle = _pack_subtitle(target_episode=4)
+
+    with SubdlProvider("fake-key") as provider:
+        provider.download_subtitle(subtitle)
+
+    assert subtitle.content is None
+
+
+def test_pack_with_a_single_member_of_the_target_episode_is_used(requests_mock):
+    requests_mock.get(f"{DL_BASE}/subtitle/quanzhi.zip", content=_zip_with("Quanzhi Fashi Episode 04.srt"))
+    subtitle = _pack_subtitle(target_episode=4)
+
+    with SubdlProvider("fake-key") as provider:
+        provider.download_subtitle(subtitle)
+
+    assert subtitle.content is not None

@@ -125,13 +125,14 @@ class SubdlSubtitle(Subtitle):
                   video.absolute_episode == self.episode):
                 matches.add('episode')
                 matched_by_absolute = True
-            elif self.is_pack:
-                # Pack was already validated to contain the target episode
+            elif self.is_pack and not (self.is_full_season and self.season != video.season):
+                # A ranged pack was validated to contain the target episode. A full-season pack has no
+                # range, so it only contains the target episode when it is a pack of the same season.
                 matches.add('episode')
             # season
             if video.season == self.season:
                 matches.add('season')
-            elif self.is_pack and self.absolute_episode:
+            elif self.is_pack and self.absolute_episode and not self.is_full_season:
                 # Arc-based season numbering (e.g. subdl's Enies Lobby = S09) differs from
                 # Sonarr's sequential numbering (S11). When a pack is validated via absolute
                 # episode range, trust the match regardless of season number discrepancy.
@@ -1093,11 +1094,32 @@ class SubdlProvider(Provider):
             logger.warning(f'subdl: could not read archive {safe_link}: {self._redact(repr(error))}')
             subtitle.content = None
 
+    def _single_member_of_another_episode(self, archive, subtitle):
+        """True when a pack holds a single subtitle whose name names a different episode.
+
+        The shared archive helper returns the only member of an archive without checking it, which served
+        "Episode 11" of one season as every episode of another. A member whose name says nothing about the
+        episode is still used.
+        """
+        members = [name for name in archive.namelist()
+                   if name.lower().endswith(('.srt', '.sub', '.ssa', '.ass'))]
+        wanted = {episode for episode in (subtitle.target_episode, subtitle.absolute_episode) if episode}
+        if len(members) != 1 or not wanted:
+            return False
+        named = self._guessit_single_episode(os.path.basename(members[0]))
+        if named is None or named in wanted:
+            return False
+        logger.warning(f'subdl: pack holds only {members[0]!r} (episode {named}), '
+                       f'not episode {sorted(wanted)}; not using it')
+        return True
+
     def _extract(self, subtitle, archive, safe_link):
         if subtitle.is_pack or subtitle.is_full_season:
             # Match by episode number inside the archive. Only reached when the
             # server did not already expose the individual file via unpack=1.
             target_episode = subtitle.target_episode or subtitle.absolute_episode
+            if self._single_member_of_another_episode(archive, subtitle):
+                return
             content = utils.get_subtitle_from_archive(
                 archive,
                 episode=target_episode,
