@@ -26,6 +26,7 @@ from subzero.language import Language
 logger = logging.getLogger(__name__)
 
 _SUBX_BASE_URL = "https://subx-api.duckdns.org"
+_MAX_PROACTIVE_WAIT_SECONDS = 2
 
 # Regex to detect Spain Spanish in descriptions (same as Subdivx provider)
 _SPANISH_RE = re.compile(r"españa|ib[eé]rico|castellano|gallego|castilla|europ[ae]", re.IGNORECASE)
@@ -256,16 +257,11 @@ class SubxSubtitlesProvider(Provider):
                     return []
                 
                 elif response.status_code == 429:
-                    # Rate limited - use Retry-After header if available
-                    if attempt < max_retries - 1:
-                        wait_time = int(response.headers.get("Retry-After", 60 * (attempt + 1)))
-                        logger.warning("Rate limit hit, waiting %ds before retry %d/%d", 
-                                     wait_time, attempt + 1, max_retries)
-                        time.sleep(wait_time)
-                        continue
-                    else:
-                        logger.error("Rate limit exceeded after %d retries", max_retries)
-                        raise APIThrottled("SubX rate limit exceeded")
+                    # Rate limited: let Bazarr pause the provider instead of sleeping inside the search,
+                    # which held every search (and the whole provider pool) for minutes.
+                    retry_after = response.headers.get("Retry-After")
+                    logger.warning("SubX rate limit hit (Retry-After: %s); pausing the provider", retry_after)
+                    raise APIThrottled(f"SubX rate limit exceeded (Retry-After: {retry_after})")
                 
                 elif response.status_code >= 500:
                     # Server error - retry with backoff
@@ -301,6 +297,8 @@ class SubxSubtitlesProvider(Provider):
                             else:
                                 wait_time = 2  # Fallback
                             
+                            # Never wait for the quota window inside a search: a short pause only.
+                            wait_time = min(wait_time, _MAX_PROACTIVE_WAIT_SECONDS)
                             logger.warning(
                                 "Approaching SubX rate limit (%d/%d remaining), waiting %ds",
                                 remaining_int, limit_int, wait_time
@@ -311,6 +309,9 @@ class SubxSubtitlesProvider(Provider):
 
                 break  # Exit retry loop
                 
+            except APIThrottled:
+                # Must reach the provider pool so Bazarr throttles SubX; not a retryable API error.
+                raise
             except Exception as e:
                 if attempt < max_retries - 1:
                     logger.warning("SubX API error (attempt %d/%d): %s", 
