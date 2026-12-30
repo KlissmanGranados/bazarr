@@ -162,7 +162,7 @@ def test_last_outcome_and_reasons(env):
     assert result['last']['stage'] == 'search'
     assert result['last']['status'] == 'queued_whisper'
     assert isinstance(result['last']['at'], str)
-    assert result['reasons'] == ['No subtitle online or on disk; waiting for Whisper']
+    assert result['reasons'] == ['No subtitle online or on disk; waiting to generate it from audio']
 
 
 def test_last_outcome_keeps_only_latest_per_media(env):
@@ -173,7 +173,7 @@ def test_last_outcome_keeps_only_latest_per_media(env):
     result = pipeline_status.get_flow_status('movie', [4])[4]
 
     assert (result['last']['stage'], result['last']['status']) == ('whisper', 'whisper_empty')
-    assert result['reasons'] == ['Whisper produced no subtitle']
+    assert result['reasons'] == ['No subtitle could be generated from audio']
 
 
 def test_unknown_status_still_gets_a_readable_reason(env):

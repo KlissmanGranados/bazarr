@@ -101,7 +101,7 @@ const SettingsSubtitleProcessingView: FunctionComponent = () => {
     <Layout name="Subtitle Processing">
       <Section header="Generate from audio">
         <MovedToSubtitleFlow
-          what="Whisper"
+          what="Audio engine"
           step="Generate from audio"
         ></MovedToSubtitleFlow>
       </Section>

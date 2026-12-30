@@ -116,7 +116,7 @@ def test_groq_job_reports_the_same_progress_stages(engine, monkeypatch):
 
     assert updates[0] == 'Extracting audio'
     assert any(m.startswith('Transcribing') for m in updates)
-    assert updates[-1] == 'Saving the Whisper subtitle'
+    assert updates[-1] == 'Saving the subtitle'
 
 
 @pytest.mark.parametrize('engine_name, key, endpoint, expected', [

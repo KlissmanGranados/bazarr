@@ -110,7 +110,9 @@ describe("SettingsSubtitleProcessingView", () => {
   it("renders feature controls inside the sections", async () => {
     renderPage();
 
-    expect(screen.getByText(/Whisper: Moved to Subtitle flow/)).toBeVisible();
+    expect(
+      screen.getByText(/Audio engine: Moved to Subtitle flow/),
+    ).toBeVisible();
     expect(
       screen.queryByText(/Use Whisper as Fallback/i),
     ).not.toBeInTheDocument();

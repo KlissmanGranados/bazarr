@@ -38,7 +38,7 @@ describe("FlowStatusBadge", () => {
   it.each([
     ["search", "Search", "blue"],
     ["translate", "Translate", "green"],
-    ["whisper", "Whisper", "yellow"],
+    ["whisper", "Audio", "yellow"],
   ] as const)("shows the %s lane color when running", (lane, label, color) => {
     customRender(
       <FlowStatusBadge status={{ ...base, state: "running", lane }} />,
@@ -57,7 +57,7 @@ describe("FlowStatusBadge", () => {
       />,
     );
 
-    expect(screen.getByText("Whisper: queued #3")).toBeInTheDocument();
+    expect(screen.getByText("Audio: queued #3")).toBeInTheDocument();
   });
 
   it("shows a relative time when in backoff", () => {
@@ -90,17 +90,19 @@ describe("FlowStatusBadge", () => {
           state: "queued",
           lane: "whisper",
           position: 1,
-          reasons: ["No subtitle online or on disk; waiting for Whisper"],
+          reasons: [
+            "No subtitle online or on disk; waiting to generate it from audio",
+          ],
           missing: ["es", "fr"],
         }}
       />,
     );
 
-    await userEvent.click(screen.getByText("Whisper: queued #1"));
+    await userEvent.click(screen.getByText("Audio: queued #1"));
 
     expect(
       await screen.findByText(
-        "No subtitle online or on disk; waiting for Whisper",
+        "No subtitle online or on disk; waiting to generate it from audio",
       ),
     ).toBeInTheDocument();
     expect(screen.getByText("Missing: es, fr")).toBeInTheDocument();

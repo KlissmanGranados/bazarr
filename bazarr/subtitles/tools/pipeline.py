@@ -444,8 +444,8 @@ def _report_whisper_progress(job_id, value, message):
         logger.debug('Could not update Whisper progress for job %s', job_id, exc_info=True)
 
 
-def _post_with_progress(job_id, audio_seconds, post):
-    """Run the blocking Whisper request while a ticker reports the estimated percentage."""
+def _post_with_progress(job_id, audio_seconds, engine, post):
+    """Run the blocking request to ``engine`` while a ticker reports the estimated percentage."""
     global _whisper_speed
     started = time.monotonic()
     stop = threading.Event()
@@ -456,9 +456,9 @@ def _post_with_progress(job_id, audio_seconds, post):
             elapsed = time.monotonic() - started
             percent = _whisper_progress_percent(elapsed, audio_seconds, _whisper_speed)
             _report_whisper_progress(job_id, percent,
-                                     f'Transcribing {audio_label} · {_format_duration(elapsed)} elapsed (estimate)')
+                                     f'Transcribing with {engine} · {audio_label} · {_format_duration(elapsed)} elapsed (estimate)')
 
-    _report_whisper_progress(job_id, 5, f'Transcribing {audio_label}')
+    _report_whisper_progress(job_id, 5, f'Transcribing with {engine} · {audio_label}')
     ticker = threading.Thread(target=tick, name='whisper-progress', daemon=True) if job_id is not None else None
     if ticker:
         ticker.start()
@@ -482,6 +482,11 @@ def _whisper_engine_settings() -> tuple[str, Optional[str]]:
     if engine == 'antigravity' and antigravity_cli.find_binary():
         return endpoint, 'antigravity'
     return endpoint, None
+
+
+def _audio_engine_label() -> str:
+    """Name of the engine that will generate subtitles from audio, as shown in the jobs queue."""
+    return {'groq': 'Groq', 'antigravity': 'Antigravity'}.get(_whisper_engine_settings()[1], 'Whisper')
 
 
 def _whisper_lane_available() -> bool:
@@ -550,7 +555,7 @@ def _transcribe_with_whisper_service(
         if cloud_engine == 'groq':
             logger.info('Pipeline Groq transcribe (%s audio) for %s', audio_code2 or 'unknown', video_path)
             try:
-                segments, detected = _post_with_progress(job_id, audio_seconds, lambda: groq_transcriber.transcribe(
+                segments, detected = _post_with_progress(job_id, audio_seconds, 'Groq', lambda: groq_transcriber.transcribe(
                     audio_bytes, ffmpeg_path, settings.whisperai.groq_api_key.strip(),
                     getattr(settings.whisperai, 'groq_model', None) or 'whisper-large-v3-turbo',
                     audio_code2, timeout))
@@ -586,7 +591,7 @@ def _transcribe_with_whisper_service(
             params = {'task': 'transcribe', 'output': 'json', 'encode': 'false'}
             if audio_code2:
                 params['language'] = audio_code2
-            resp = _post_with_progress(job_id, audio_seconds, lambda: requests.post(
+            resp = _post_with_progress(job_id, audio_seconds, 'Whisper', lambda: requests.post(
                 f'{endpoint}/asr',
                 params=params,
                 files={'audio_file': ('audio_file', audio_bytes, 'application/octet-stream')},
@@ -596,7 +601,7 @@ def _transcribe_with_whisper_service(
             payload = resp.json()
             segments, detected = list(payload.get('segments') or []), payload.get('language')
 
-        _report_whisper_progress(job_id, 95, 'Saving the Whisper subtitle')
+        _report_whisper_progress(job_id, 95, 'Saving the subtitle')
         output_code2 = audio_code2 or _detected_language_code2(detected)
         srt_text = groq_transcriber.segments_to_srt(segments)
         return (srt_text or None), output_code2
@@ -806,7 +811,7 @@ def run_pipeline_search_stage(
     # 3d: No source available anywhere -> hand off to Whisper lane (concurrency=1, low priority)
     if _whisper_lane_available():
         jobs_queue.feed_jobs_pending_queue(
-            job_name=f'[Whisper] {label}',
+            job_name=f'[{_audio_engine_label()}] {label}',
             module='subtitles.tools.pipeline',
             func='run_pipeline_whisper_stage',
             args=[],
@@ -884,7 +889,7 @@ def run_pipeline_whisper_stage(
     if whisper_path and existing_lang:
         # A previous run already transcribed this audio: reuse it instead of re-running Whisper.
         lang_code2 = existing_lang
-        logger.info('Pipeline reusing existing Whisper subtitle: %s', whisper_path)
+        logger.info('Pipeline reusing existing audio transcription: %s', whisper_path)
     else:
         srt_text, output_code2 = _transcribe_with_whisper_service(
             video_path=video_path,
@@ -905,15 +910,15 @@ def run_pipeline_whisper_stage(
         whisper_path = _whisper_path_for(video_path, lang_code2)
         if os.path.isfile(whisper_path):
             # Never overwrite an intermediate subtitle that is already on disk.
-            logger.info('Pipeline keeping existing Whisper subtitle: %s', whisper_path)
+            logger.info('Pipeline keeping existing audio transcription: %s', whisper_path)
         else:
             os.makedirs(os.path.dirname(whisper_path) or '.', exist_ok=True)
             with open(whisper_path, 'x', encoding='utf-8') as fh:
                 fh.write(srt_text)
-            logger.info('Pipeline persisted Whisper subtitle: %s (lang=%s)', whisper_path, lang_code2)
+            logger.info('Pipeline persisted audio transcription: %s (lang=%s)', whisper_path, lang_code2)
             _notify_postprocess(whisper_path, media_type, metadata, int(media_id))
 
-    _report_whisper_progress(job_id, 100, 'Whisper subtitle saved')
+    _report_whisper_progress(job_id, 100, 'Subtitle saved')
     pending_translate_targets = [t for t in targets if t != lang_code2]
     if not pending_translate_targets:
         return {'status': 'resolved_by_whisper', 'whisper_path': whisper_path, 'next_stage': None}

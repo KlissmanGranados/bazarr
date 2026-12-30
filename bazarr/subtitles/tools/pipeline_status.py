@@ -20,13 +20,13 @@ _WANTED_STATE_MEDIA_TYPE = {'episode': 'series', 'movie': 'movie'}
 _STATUS_REASONS = {
     'resolved': 'Subtitle found online or on disk',
     'queued_translate': 'Source subtitle found; waiting for translation',
-    'queued_whisper': 'No subtitle online or on disk; waiting for Whisper',
-    'no_source': 'No subtitle online or on disk, and Whisper is not available',
+    'queued_whisper': 'No subtitle online or on disk; waiting to generate it from audio',
+    'no_source': 'No subtitle online or on disk, and generating from audio is not available',
     'no_targets': 'No missing languages to look for',
     'missing_video': 'Video file not found',
     'already_resolved': 'Subtitle already available',
-    'whisper_empty': 'Whisper produced no subtitle',
-    'resolved_by_whisper': 'Subtitle generated from audio by Whisper',
+    'whisper_empty': 'No subtitle could be generated from audio',
+    'resolved_by_whisper': 'Subtitle generated from audio',
     'completed': 'Translation completed',
     'missing_source': 'No source subtitle available to translate',
 }

@@ -66,7 +66,7 @@ describe("buildLanguageSummary", () => {
     expect(lines[2]).toBe(
       "Translate from French, or from any language already on disk, with Gemini → Google Translate.",
     );
-    expect(lines[3]).toBe("Generate from audio: skipped, Whisper is off.");
+    expect(lines[3]).toBe("Generate from audio: skipped, it is turned off.");
   });
 
   it("names Groq and the local fallback in the audio line", () => {
@@ -113,7 +113,7 @@ describe("buildClassicSummary", () => {
     expect(lines).toEqual([
       "Bazarr searches 2 enabled providers for each missing language (minimum score 90% for episodes, 70% for movies).",
       "If the language is unavailable, it downloads a subtitle in English and translates it with Gemini → Google Translate.",
-      "Whisper generates a subtitle when nothing else is found.",
+      "Bazarr generates a subtitle from audio when nothing else is found.",
     ]);
   });
 });
@@ -127,7 +127,7 @@ describe("validateFlow", () => {
     const warnings = validateFlow({ ...base, whisperEndpoint: " " });
 
     expect(warnings).toContain(
-      "Whisper is on but no endpoint is set. Generating from audio will be skipped.",
+      "Local Whisper is selected but has no endpoint. Generating from audio will be skipped.",
     );
   });
 
@@ -192,7 +192,7 @@ describe("validateFlow", () => {
     const warnings = validateFlow({ ...base, pairs: ["auto:es"] });
 
     expect(warnings).toContain(
-      "Online search will not look for other languages. Add pairs (pt → es…) to search more languages before Whisper runs.",
+      "Online search will not look for other languages. Add pairs (pt → es…) to search more languages before generating from audio.",
     );
   });
 });

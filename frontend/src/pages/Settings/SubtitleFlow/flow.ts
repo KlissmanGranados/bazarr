@@ -64,7 +64,7 @@ const pairsTargeting = (config: FlowConfig, code: string) =>
 
 const audioLine = (config: FlowConfig): string => {
   if (!config.whisperEnabled) {
-    return "Generate from audio: skipped, Whisper is off.";
+    return "Generate from audio: skipped, it is turned off.";
   }
   const endpoint = config.whisperEndpoint.trim();
   if (config.whisperEngine !== "local") {
@@ -147,7 +147,9 @@ export const buildClassicSummary = (config: FlowConfig): string[] => {
     );
   }
   if (config.whisperEnabled) {
-    lines.push("Whisper generates a subtitle when nothing else is found.");
+    lines.push(
+      "Bazarr generates a subtitle from audio when nothing else is found.",
+    );
   }
   return lines;
 };
@@ -188,7 +190,7 @@ export const validateFlow = (config: FlowConfig): string[] => {
     !config.whisperEndpoint.trim()
   ) {
     warnings.push(
-      "Whisper is on but no endpoint is set. Generating from audio will be skipped.",
+      "Local Whisper is selected but has no endpoint. Generating from audio will be skipped.",
     );
   }
 
@@ -226,7 +228,7 @@ export const validateFlow = (config: FlowConfig): string[] => {
       config.pairs.every((pair) => splitPair(pair)[0] === AUTO)
     ) {
       warnings.push(
-        "Online search will not look for other languages. Add pairs (pt → es…) to search more languages before Whisper runs.",
+        "Online search will not look for other languages. Add pairs (pt → es…) to search more languages before generating from audio.",
       );
     }
   }

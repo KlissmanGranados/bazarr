@@ -165,8 +165,8 @@ const SearchStep: FunctionComponent = () => {
       ></Slider>
       <Message>
         Subtitles with a score below the minimum are not downloaded
-        automatically. Whisper is the exception: when it is on, it generates a
-        subtitle if no provider reaches the minimum.
+        automatically. Generating from audio is the exception: when it is on, it
+        makes a subtitle if no provider reaches the minimum.
       </Message>
 
       <Check
@@ -219,12 +219,12 @@ const groqModelOptions: SelectorOption<string>[] = [
 const WhisperStep: FunctionComponent = () => (
   <>
     <Check
-      label="Use Whisper when nothing else is found"
+      label="Generate from audio when nothing else is found"
       settingKey="settings-general-use_whisper_fallback"
     ></Check>
     <Message>
-      Series and movies share one Whisper queue. The engine writes what is
-      spoken, in the audio&apos;s language; the translators then translate it.
+      Series and movies share one audio queue. The engine writes what is spoken,
+      in the audio&apos;s language; the translators then translate it.
     </Message>
     <Message>Whisper is not a search provider.</Message>
     <Selector
@@ -282,8 +282,8 @@ const WhisperStep: FunctionComponent = () => (
       rightSection={<UnitSuffix unit="s" />}
     ></Number>
     <Message>
-      You are responsible for making sure only one Whisper job runs at a time,
-      unless your hardware can handle more.
+      You are responsible for making sure only one local Whisper job runs at a
+      time, unless your hardware can handle more.
     </Message>
     <Section header="Advanced" collapsible defaultCollapsed>
       <Selector
@@ -314,7 +314,7 @@ const WhenItRunsStep: FunctionComponent = () => {
         ></Check>
         <Message>
           {pipelineEnabled
-            ? "When Bazarr indexes a newly imported episode or movie, it runs the subtitle flow for the missing subtitles: it looks on disk and embedded, searches online, translates and, if Whisper is on, generates from audio."
+            ? "When Bazarr indexes a newly imported episode or movie, it runs the subtitle flow for the missing subtitles: it looks on disk and embedded, searches online, translates and, if enabled, generates from audio."
             : "Automatically translate when Bazarr indexes a newly imported episode or movie, if a matching external or embedded source exists and the target subtitle is missing."}
         </Message>
       </Stack>

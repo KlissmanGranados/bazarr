@@ -223,7 +223,7 @@ describe("SettingsSubtitleFlowView", () => {
 
     expect(
       screen.getByRole("switch", {
-        name: "Use Whisper when nothing else is found",
+        name: "Generate from audio when nothing else is found",
       }),
     ).toBeChecked();
     expect(screen.getByRole("textbox", { name: "Endpoint" })).toHaveValue(
@@ -236,7 +236,7 @@ describe("SettingsSubtitleFlowView", () => {
       screen.getByRole("textbox", { name: "Transcription timeout" }),
     ).toHaveValue("1800");
     expect(
-      screen.getByText(/Series and movies share one Whisper queue/),
+      screen.getByText(/Series and movies share one audio queue/),
     ).toBeInTheDocument();
     expect(
       screen.getByText("Whisper is not a search provider."),
@@ -350,7 +350,9 @@ describe("SettingsSubtitleFlowView", () => {
     renderPage();
 
     expect(
-      screen.getByText(/searches online, translates and, if Whisper is on/),
+      screen.getByText(
+        /searches online, translates and, if enabled, generates from audio/,
+      ),
     ).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Scheduler" })).toHaveAttribute(
       "href",
@@ -397,12 +399,12 @@ describe("SettingsSubtitleFlowView", () => {
 
       await userEvent.click(
         screen.getByRole("switch", {
-          name: "Use Whisper when nothing else is found",
+          name: "Generate from audio when nothing else is found",
         }),
       );
 
       expect(
-        summary().getByText("Generate from audio: skipped, Whisper is off."),
+        summary().getByText("Generate from audio: skipped, it is turned off."),
       ).toBeInTheDocument();
     });
 
@@ -428,7 +430,7 @@ describe("SettingsSubtitleFlowView", () => {
       renderPage({ whisperai: { endpoint: "" } });
 
       expect(
-        summary().getByText(/Whisper is on but no endpoint is set/),
+        summary().getByText(/Local Whisper is selected but has no endpoint/),
       ).toBeInTheDocument();
     });
 
@@ -468,7 +470,7 @@ describe("SettingsSubtitleFlowView", () => {
 
       expect(
         summary().getByText(
-          "Online search will not look for other languages. Add pairs (pt → es…) to search more languages before Whisper runs.",
+          "Online search will not look for other languages. Add pairs (pt → es…) to search more languages before generating from audio.",
         ),
       ).toBeInTheDocument();
     });

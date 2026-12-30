@@ -295,6 +295,28 @@ def test_lane_needs_the_cli_when_there_is_no_endpoint(engine, monkeypatch, binar
     assert pipeline._whisper_lane_available() is expected
 
 
+@pytest.mark.parametrize('selected, key, binary, label', [
+    ('antigravity', '', '/usr/local/bin/agy', 'Antigravity'), ('groq', 'k', None, 'Groq'),
+    ('local', '', None, 'Whisper'), ('antigravity', '', None, 'Whisper'), ('groq', '', None, 'Whisper')])
+def test_job_label_names_the_engine_that_will_run(engine, monkeypatch, selected, key, binary, label):
+    monkeypatch.setitem(settings.whisperai, 'engine', selected)
+    monkeypatch.setitem(settings.whisperai, 'groq_api_key', key)
+    monkeypatch.setattr(pipeline.antigravity_cli, 'find_binary', lambda: binary)
+
+    assert pipeline._audio_engine_label() == label
+
+
+def test_progress_says_whisper_after_a_fallback(engine, monkeypatch):
+    messages = []
+    monkeypatch.setattr(pipeline, '_report_whisper_progress', lambda _id, _value, message: messages.append(message))
+    engine.result = cli.AntigravityUnavailable('quota')
+
+    pipeline._transcribe_with_whisper_service('/x/V.mkv')
+
+    assert any(m.startswith('Transcribing with Whisper') for m in messages)
+    assert messages[-1] == 'Saving the subtitle'
+
+
 @pytest.fixture
 def translation(tmp_path, monkeypatch):
     source = tmp_path / 'in.srt'

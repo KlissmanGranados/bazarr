@@ -16,7 +16,7 @@ const LANE_COLOR: Record<FlowStatus.Lane, string> = {
 const LANE_LABEL: Record<FlowStatus.Lane, string> = {
   search: "Search",
   translate: "Translate",
-  whisper: "Whisper",
+  whisper: "Audio",
 };
 
 const formatRelative = (target: string, now: Date) => {
