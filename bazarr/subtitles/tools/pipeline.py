@@ -17,7 +17,7 @@ from subzero.language import Language
 
 from app.config import settings
 from app.jobs_queue import JobCanceled, jobs_queue
-from subtitles.tools import groq_transcriber
+from subtitles.tools import antigravity_cli, antigravity_transcriber, groq_transcriber
 from languages.get_languages import alpha2_from_alpha3, alpha3_from_alpha2
 from subtitles.tools.translate.auto_translate import (
     AUTO_SOURCE_LANG,
@@ -473,20 +473,23 @@ def _post_with_progress(job_id, audio_seconds, post):
             _whisper_speed = 0.5 * _whisper_speed + 0.5 * (elapsed / audio_seconds)
 
 
-def _whisper_engine_settings() -> tuple[str, bool]:
-    """Return (local endpoint, groq selected with a key)."""
+def _whisper_engine_settings() -> tuple[str, Optional[str]]:
+    """Return (local endpoint, usable cloud engine: 'groq', 'antigravity' or None)."""
     endpoint = (getattr(settings.whisperai, 'endpoint', '') or '').strip().rstrip('/')
-    use_groq = (getattr(settings.whisperai, 'engine', 'local') == 'groq'
-                and bool((getattr(settings.whisperai, 'groq_api_key', '') or '').strip()))
-    return endpoint, use_groq
+    engine = getattr(settings.whisperai, 'engine', 'local')
+    if engine == 'groq' and (getattr(settings.whisperai, 'groq_api_key', '') or '').strip():
+        return endpoint, 'groq'
+    if engine == 'antigravity' and antigravity_cli.find_binary():
+        return endpoint, 'antigravity'
+    return endpoint, None
 
 
 def _whisper_lane_available() -> bool:
-    """The Whisper lane needs the switch on plus Groq (with a key) or a local endpoint."""
+    """The Whisper lane needs the switch on plus a usable cloud engine or a local endpoint."""
     if not settings.general.use_whisper_fallback:
         return False
-    endpoint, use_groq = _whisper_engine_settings()
-    return bool(endpoint) or use_groq
+    endpoint, cloud_engine = _whisper_engine_settings()
+    return bool(endpoint or cloud_engine)
 
 
 def _detected_language_code2(raw) -> Optional[str]:
@@ -508,13 +511,13 @@ def _transcribe_with_whisper_service(
     job_id: Optional[int] = None,
     target_languages: Optional[Iterable[str]] = None,
 ) -> tuple[Optional[str], Optional[str]]:
-    """Transcribe the primary audio track in its own language (never translating), with Groq or local Whisper.
+    """Transcribe the primary audio track in its own language (never translating), with the selected engine.
 
     Returns (srt_text, output_code2). output_code2 is the track language, or the engine-detected one when the
     track has no language tag (None if it could not be determined).
     """
-    endpoint, use_groq = _whisper_engine_settings()
-    if not endpoint and not use_groq:
+    endpoint, cloud_engine = _whisper_engine_settings()
+    if not endpoint and not cloud_engine:
         return None, None
 
     jobs_queue.raise_if_cancel_requested(job_id)
@@ -544,7 +547,7 @@ def _transcribe_with_whisper_service(
         audio_seconds = len(audio_bytes) / _WHISPER_PCM_BYTES_PER_SECOND if audio_bytes else None
 
         segments, detected = None, None
-        if use_groq:
+        if cloud_engine == 'groq':
             logger.info('Pipeline Groq transcribe (%s audio) for %s', audio_code2 or 'unknown', video_path)
             try:
                 segments, detected = _post_with_progress(job_id, audio_seconds, lambda: groq_transcriber.transcribe(
@@ -556,6 +559,22 @@ def _transcribe_with_whisper_service(
             except Exception as exc:
                 # Never log the key: only the exception text (status or error class), no headers.
                 logger.warning('Groq transcription failed (%s)%s', exc,
+                               '; falling back to local Whisper' if endpoint else '')
+                if not endpoint:
+                    return None, None
+                segments = None
+        elif cloud_engine == 'antigravity':
+            logger.info('Pipeline Antigravity transcribe (%s audio) for %s', audio_code2 or 'unknown', video_path)
+            try:
+                segments, detected = antigravity_transcriber.transcribe(
+                    audio_bytes, ffmpeg_path, settings.whisperai.antigravity_model, audio_code2, timeout,
+                    on_progress=lambda done, total: _report_whisper_progress(
+                        job_id, 5 + int(89 * done / total), f'Transcribing with Antigravity · part {done + 1}/{total}'),
+                    check_cancel=lambda: jobs_queue.raise_if_cancel_requested(job_id))
+            except JobCanceled:
+                raise
+            except Exception as exc:
+                logger.warning('Antigravity transcription failed (%s)%s', exc,
                                '; falling back to local Whisper' if endpoint else '')
                 if not endpoint:
                     return None, None

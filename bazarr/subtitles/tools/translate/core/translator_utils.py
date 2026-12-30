@@ -147,6 +147,7 @@ def format_provider_display_name(provider):
         'opencode': 'OpenAI Compatible',
         'libretranslate': 'LibreTranslate',
         'libre_translate': 'LibreTranslate',
+        'antigravity': 'Antigravity',
     }
     if normalized in mapping:
         return mapping[normalized]

@@ -1,7 +1,8 @@
 # coding=utf-8
 
 class TranslatorFactory:
-    SUPPORTED_TRANSLATORS = ('google_translate', 'gemini', 'lingarr', 'openai_compatible', 'libretranslate')
+    SUPPORTED_TRANSLATORS = ('google_translate', 'gemini', 'lingarr', 'openai_compatible', 'libretranslate',
+                             'antigravity')
     _LEGACY_ALIASES = {
         'google': 'google_translate',
         'openai': 'openai_compatible',
@@ -41,6 +42,10 @@ class TranslatorFactory:
         elif normalized == 'libretranslate':
             from .libretranslate_translator import LibreTranslateTranslatorService
             return LibreTranslateTranslatorService(**kwargs)
+
+        elif normalized == 'antigravity':
+            from .antigravity_translator import AntigravityTranslatorService
+            return AntigravityTranslatorService(**kwargs)
 
         else:
             raise ValueError(
