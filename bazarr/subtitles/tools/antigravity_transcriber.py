@@ -28,7 +28,9 @@ FRAME_BYTES = int(SAMPLE_RATE * FRAME_SECONDS) * 2
 CHUNK_MIN_SECONDS = 75
 CHUNK_MAX_SECONDS = 135
 CHUNK_TIMEOUT = 300
-CHUNK_ATTEMPTS = 2
+CHUNK_ATTEMPTS = 3
+# A chunk that keeps failing is cut in two, unless it is already shorter than this.
+SPLIT_MIN_SECONDS = 40
 # Chunks with less detected speech than this are not sent.
 MIN_SPEECH_SECONDS = 0.3
 MIN_CUE_SECONDS = 0.5
@@ -133,7 +135,8 @@ def align_to_speech(segments: list[dict], speech: np.ndarray) -> list[dict]:
 def _prompt(audio_path: str, language: Optional[str]) -> str:
     expected = f' The expected spoken language is "{language}" (ISO 639-1).' if language else ''
     return (
-        f'Open the audio file {audio_path} with your file viewing tool, listen to it and transcribe all the speech as '
+        f'Open the audio file {audio_path} with your file viewing tool, exactly once and complete: never pass a start '
+        'time, an end time or any other audio option. Listen to it and transcribe all the speech as '
         f'subtitles, in the language that is spoken. Never translate.{expected}\n'
         '- language: ISO 639-1 code of the spoken language.\n'
         '- start and end: MM:SS.mmm from the beginning of the file, as precise as you can.\n'
@@ -173,25 +176,52 @@ def transcribe(pcm: bytes, ffmpeg_path: str, model: str, language: Optional[str]
                 check_cancel()
             if on_progress:
                 on_progress(index, len(chunks))
-            chunk_speech = speech[first:last]
-            if chunk_speech.sum() * FRAME_SECONDS < MIN_SPEECH_SECONDS:
-                continue
-            audio_path = os.path.join(workdir, f'chunk{index:03d}.ogg')
-            try:
-                audio = compress_audio_to_opus(pcm[first * FRAME_BYTES:last * FRAME_BYTES], ffmpeg_path)
-            except GroqError as exc:
-                raise AntigravityError(str(exc)) from exc
-            with open(audio_path, 'wb') as handle:
-                handle.write(audio)
-            found, detected = _transcribe_chunk(audio_path, len(chunk_speech) * FRAME_SECONDS, model, language,
-                                                deadline, check_cancel)
-            os.remove(audio_path)
-            offset = first * FRAME_SECONDS
-            for segment in align_to_speech(found, chunk_speech):
-                segments.append({**segment, 'start': segment['start'] + offset, 'end': segment['end'] + offset})
-            if found and detected:
-                languages[detected] += len(found)
+            for part_first, found, detected in _transcribe_range(pcm, speech, first, last, workdir, ffmpeg_path, model,
+                                                                 language, deadline, check_cancel):
+                offset = part_first * FRAME_SECONDS
+                segments.extend({**segment, 'start': segment['start'] + offset, 'end': segment['end'] + offset}
+                                for segment in found)
+                if found and detected:
+                    languages[detected] += len(found)
     return segments, languages.most_common(1)[0][0] if languages else None
+
+
+def _transcribe_range(pcm, speech, first, last, workdir, ffmpeg_path, model, language, deadline, check_cancel):
+    """Transcribe the frames [first, last) as a list of (first frame, aligned segments, language).
+
+    The model sometimes reads the last instant of the file again and the service then rejects the whole request as
+    "empty or corrupted media". It is random, so the chunk is tried again and finally cut in two.
+    """
+    chunk_speech = speech[first:last]
+    if chunk_speech.sum() * FRAME_SECONDS < MIN_SPEECH_SECONDS:
+        return []
+    audio_path = os.path.join(workdir, f'audio{first:07d}-{last:07d}.ogg')
+    try:
+        audio = compress_audio_to_opus(pcm[first * FRAME_BYTES:last * FRAME_BYTES], ffmpeg_path)
+    except GroqError as exc:
+        raise AntigravityError(str(exc)) from exc
+    with open(audio_path, 'wb') as handle:
+        handle.write(audio)
+    try:
+        found, detected = _transcribe_chunk(audio_path, len(chunk_speech) * FRAME_SECONDS, model, language, deadline,
+                                            check_cancel)
+        return [(first, align_to_speech(found, chunk_speech), detected)]
+    except AntigravityUnavailable:
+        raise
+    except AntigravityError as exc:
+        if (last - first) * FRAME_SECONDS < SPLIT_MIN_SECONDS or time.monotonic() >= deadline:
+            raise
+        logger.warning('Antigravity keeps failing on %s (%s); cutting it in two', os.path.basename(audio_path), exc)
+    finally:
+        os.remove(audio_path)
+    # Cut in the longest pause of the central half.
+    quarter = (last - first) // 4
+    pauses = _runs(~speech[first + quarter:last - quarter])
+    start, end = max(pauses, key=lambda run: run[1] - run[0]) if pauses else (quarter, quarter)
+    middle = first + quarter + (start + end) // 2
+    return [part for begin, stop in ((first, middle), (middle, last))
+            for part in _transcribe_range(pcm, speech, begin, stop, workdir, ffmpeg_path, model, language, deadline,
+                                          check_cancel)]
 
 
 def _transcribe_chunk(audio_path, duration, model, language, deadline, check_cancel):

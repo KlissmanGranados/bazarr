@@ -194,13 +194,32 @@ def test_transcribe_adds_the_chunk_offset_and_reports_progress(chunked):
     assert segments[0]['start'] == 40 and segments[1]['start'] == pytest.approx(142, abs=0.1)
 
 
-def test_transcribe_retries_a_failed_chunk_and_never_returns_a_partial_result(chunked):
-    chunked.answers = [agy.AntigravityError('x'), _answer('00:01', '00:02'), agy.AntigravityError('x'),
-                       _answer('09:00', '09:02')]
+def test_transcribe_retries_a_failed_chunk(chunked):
+    chunked.answers = [agy.AntigravityError('x'), _answer('00:40', '00:42'), _answer('00:40', '00:42', 'chau')]
+
+    segments, _language = agy.transcribe(b'', 'ffmpeg', 'm')
+
+    assert [s['text'] for s in segments] == ['hola', 'chau']
+
+
+def test_transcribe_splits_a_chunk_that_keeps_failing(chunked):
+    # seen live: "INVALID_ARGUMENT ... file or media data is empty" made a whole episode fall back to Whisper
+    chunked.answers = [agy.AntigravityError('x')] * agy.CHUNK_ATTEMPTS + [
+        _answer('00:10', '00:12', 'a'), _answer('00:10', '00:12', 'b'), _answer('00:40', '00:42', 'c')]
+
+    segments, _language = agy.transcribe(b'', 'ffmpeg', 'm')
+
+    assert [s['text'] for s in segments] == ['a', 'b', 'c']
+    # the second half starts at the pause at 80 s, or in the middle when there is none
+    assert 10 <= segments[0]['start'] < segments[1]['start'] < 102 < segments[2]['start']
+
+
+def test_transcribe_never_returns_a_partial_result(chunked):
+    chunked.answers = [_answer('00:01', '00:02')] + [_answer('09:00', '09:02')] * 50
 
     with pytest.raises(agy.AntigravityError, match='outside the audio'):
         agy.transcribe(b'', 'ffmpeg', 'm')
-    assert chunked.calls == 4
+    assert chunked.calls < 15
 
 
 def test_transcribe_does_not_retry_when_out_of_quota(chunked):
