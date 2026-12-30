@@ -299,6 +299,7 @@ export const TranslateStep: FunctionComponent = () => {
           label="Antigravity batch size"
           settingKey="settings-translator-antigravity_batch_size"
           min={1}
+          max={500}
         />
         <Message>
           Number of subtitle lines sent per request (default 150).

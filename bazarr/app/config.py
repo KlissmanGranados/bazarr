@@ -235,7 +235,7 @@ validators = [
     Validator('translator.libretranslate_api_key', must_exist=True, default='', is_type_of=str, cast=str),
     Validator('translator.libretranslate_batch_size', must_exist=True, default=50, is_type_of=int, gte=1),
     Validator('translator.antigravity_model', must_exist=True, default='gemini-helium-medium', is_type_of=str, cast=str),
-    Validator('translator.antigravity_batch_size', must_exist=True, default=150, is_type_of=int, gte=1),
+    Validator('translator.antigravity_batch_size', must_exist=True, default=150, is_type_of=int, gte=1, lte=500),
     Validator('translator.use_postprocessing', must_exist=True, default=False, is_type_of=bool),
     Validator('translator.postprocessing_mode', must_exist=True, default='global', is_type_of=str,
               is_in=['global', 'custom']),

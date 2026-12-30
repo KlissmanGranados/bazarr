@@ -54,6 +54,11 @@ def test_run_prompt_returns_the_structured_answer_and_locks_the_agent_down(fake_
     assert sent['permissions']['allow'] == [f'read_file({os.path.realpath(root / "work")})']
     assert {'command(*)', 'write_file(*)', 'read_url(*)', 'mcp(*)',
             f'read_file({os.path.realpath(root / "config")})'} <= set(sent['permissions']['deny'])
+    # web search and subagents cannot be denied by rules: the agent must not have those tools at all
+    assert argv[argv.index('--agent') + 1] == cli.AGENT_NAME
+    agent = (home / '.gemini/config/agents' / f'{cli.AGENT_NAME}.md').read_text()
+    tools = agent.split('tools:\n', 1)[1].split('excludeDefaultComponents: true')[0].split()
+    assert tools == ['-', 'read_file', '-', 'finish']
     # the audio copies agy keeps are removed, its HOME (with the login) is not
     assert not (home / '.gemini/antigravity-cli/conversations').exists()
 
