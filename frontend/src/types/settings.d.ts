@@ -216,6 +216,8 @@ declare namespace Settings {
     libretranslate_url: string;
     libretranslate_api_key: string;
     libretranslate_batch_size: number;
+    antigravity_model: string;
+    antigravity_batch_size: number;
     translator_info: boolean;
     use_subtitle_pipeline: boolean;
     translator_type: string;
@@ -235,7 +237,8 @@ declare namespace Settings {
     timeout: number;
     loglevel: string;
     pass_video_name: boolean;
-    engine: "local" | "groq";
+    engine: "local" | "groq" | "antigravity";
+    antigravity_model: string;
     groq_api_key: string;
     groq_model: string;
   }

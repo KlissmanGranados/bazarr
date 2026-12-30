@@ -27,7 +27,8 @@ export interface FlowConfig {
   translatorSettings: Record<string, unknown>;
   whisperEnabled: boolean;
   whisperEndpoint: string;
-  whisperEngine: "local" | "groq";
+  whisperEngine: "local" | "groq" | "antigravity";
+  antigravityModel: string;
   groqApiKey: string;
   groqModel: string;
   translateFallbackEnabled: boolean;
@@ -66,11 +67,14 @@ const audioLine = (config: FlowConfig): string => {
     return "Generate from audio: skipped, Whisper is off.";
   }
   const endpoint = config.whisperEndpoint.trim();
-  if (config.whisperEngine === "groq") {
-    const groq = `Groq (${config.groqModel.trim() || "whisper-large-v3-turbo"})`;
+  if (config.whisperEngine !== "local") {
+    const engine =
+      config.whisperEngine === "groq"
+        ? `Groq (${config.groqModel.trim() || "whisper-large-v3-turbo"})`
+        : `Antigravity (${config.antigravityModel.trim() || "gemini-helium-medium"})`;
     return endpoint
-      ? `Generate from audio with ${groq}, falling back to Whisper at ${endpoint}.`
-      : `Generate from audio with ${groq}.`;
+      ? `Generate from audio with ${engine}, falling back to Whisper at ${endpoint}.`
+      : `Generate from audio with ${engine}.`;
   }
   return endpoint
     ? `Generate from audio with Whisper at ${endpoint}.`
@@ -180,7 +184,7 @@ export const validateFlow = (config: FlowConfig): string[] => {
   }
   if (
     config.whisperEnabled &&
-    config.whisperEngine !== "groq" &&
+    config.whisperEngine === "local" &&
     !config.whisperEndpoint.trim()
   ) {
     warnings.push(

@@ -45,10 +45,11 @@ export const useFlowConfig = (): FlowConfig => {
     useSettingValue<boolean>("settings-general-use_whisper_fallback") ?? false;
   const whisperEndpoint =
     useSettingValue<string>("settings-whisperai-endpoint") ?? "";
+  const engine = useSettingValue<string>("settings-whisperai-engine");
   const whisperEngine =
-    useSettingValue<string>("settings-whisperai-engine") === "groq"
-      ? "groq"
-      : "local";
+    engine === "groq" || engine === "antigravity" ? engine : "local";
+  const antigravityModel =
+    useSettingValue<string>("settings-whisperai-antigravity_model") ?? "";
   const groqApiKey =
     useSettingValue<string>("settings-whisperai-groq_api_key") ?? "";
   const groqModel =
@@ -141,6 +142,7 @@ export const useFlowConfig = (): FlowConfig => {
     whisperEngine,
     groqApiKey,
     groqModel,
+    antigravityModel,
     translateFallbackEnabled,
     translateFallbackSource,
   };

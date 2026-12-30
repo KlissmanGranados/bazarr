@@ -27,6 +27,7 @@ import {
 import { MappingsEditor } from "@/pages/Settings/Languages/Mappings";
 import { useLatestProfiles } from "@/pages/Settings/Languages/useLatestLanguages";
 import { logLevelOptions, ProviderList } from "@/pages/Settings/Providers/list";
+import { antigravityModelOptions } from "@/pages/Settings/Providers/options";
 import {
   adaptiveSearchingDelayOption,
   adaptiveSearchingDeltaOption,
@@ -204,6 +205,7 @@ const SearchStep: FunctionComponent = () => {
 const whisperEngineOptions: SelectorOption<string>[] = [
   { label: "Local Whisper", value: "local" },
   { label: "Groq (cloud)", value: "groq" },
+  { label: "Antigravity (cloud)", value: "antigravity" },
 ];
 
 const groqModelOptions: SelectorOption<string>[] = [
@@ -221,7 +223,7 @@ const WhisperStep: FunctionComponent = () => (
       settingKey="settings-general-use_whisper_fallback"
     ></Check>
     <Message>
-      Series and movies share one Whisper queue. Whisper or Groq writes what is
+      Series and movies share one Whisper queue. The engine writes what is
       spoken, in the audio&apos;s language; the translators then translate it.
     </Message>
     <Message>Whisper is not a search provider.</Message>
@@ -231,8 +233,8 @@ const WhisperStep: FunctionComponent = () => (
       options={whisperEngineOptions}
     ></Selector>
     <Message>
-      With Groq, a failed or rate-limited request falls back to the local
-      Whisper endpoint when one is set.
+      With Groq or Antigravity, a failed or rate-limited request falls back to
+      the local Whisper endpoint when one is set.
     </Message>
     <CollapseBox
       settingKey="settings-whisperai-engine"
@@ -248,6 +250,20 @@ const WhisperStep: FunctionComponent = () => (
         settingKey="settings-whisperai-groq_model"
         options={groqModelOptions}
       ></Selector>
+    </CollapseBox>
+    <CollapseBox
+      settingKey="settings-whisperai-engine"
+      on={(value) => value === "antigravity"}
+    >
+      <Selector
+        label="Antigravity model"
+        settingKey="settings-whisperai-antigravity_model"
+        options={antigravityModelOptions}
+      ></Selector>
+      <Message>
+        Audio is sent to Google and uses the quota of your Antigravity account.
+        Sign in once with: docker exec -it bazarr agy login --no-browser
+      </Message>
     </CollapseBox>
     <Text label="Endpoint" settingKey="settings-whisperai-endpoint"></Text>
     <Group>

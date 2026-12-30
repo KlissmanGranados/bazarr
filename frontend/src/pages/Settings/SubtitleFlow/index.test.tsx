@@ -277,6 +277,23 @@ describe("SettingsSubtitleFlowView", () => {
     expect(screen.getByRole("textbox", { name: "Endpoint" })).toBeVisible();
   });
 
+  it("shows the Antigravity model only when that engine is selected", () => {
+    renderPage({
+      whisperai: {
+        engine: "antigravity",
+        antigravity_model: "gemini-helium-high",
+      },
+    });
+
+    expect(screen.getByRole("combobox", { name: "Engine" })).toHaveValue(
+      "Antigravity (cloud)",
+    );
+    expect(
+      screen.getByRole("combobox", { name: "Antigravity model" }),
+    ).toHaveValue("Gemini Helium (High)");
+    expect(screen.getByLabelText("Groq API key")).not.toBeVisible();
+  });
+
   it("uses the audio-language wording", () => {
     renderPage();
 

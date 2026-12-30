@@ -16,6 +16,7 @@ import {
 } from "@/pages/Settings/components";
 import AutoTranslatePairs from "@/pages/Settings/Providers/AutoTranslatePairs";
 import {
+  antigravityModelOptions,
   normalizeTranslatorKey,
   postTranslationModeOptions,
   translatorOption,
@@ -280,6 +281,27 @@ export const TranslateStep: FunctionComponent = () => {
         <Message>
           Number of subtitle lines sent per native /translate batch request
           (default 50).
+        </Message>
+      </ProviderConfigSection>
+      <ProviderConfigSection provider="antigravity">
+        <Selector
+          label="Antigravity translation model"
+          settingKey="settings-translator-antigravity_model"
+          options={antigravityModelOptions}
+        />
+        <Message>
+          Translates with natural phrasing, using the previous lines as context.
+          Subtitles are sent to Google and use the quota of your Antigravity
+          account. Sign in once with: docker exec -it bazarr agy login
+          --no-browser
+        </Message>
+        <Number
+          label="Antigravity batch size"
+          settingKey="settings-translator-antigravity_batch_size"
+          min={1}
+        />
+        <Message>
+          Number of subtitle lines sent per request (default 150).
         </Message>
       </ProviderConfigSection>
       <Slider

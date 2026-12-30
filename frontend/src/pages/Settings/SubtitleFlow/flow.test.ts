@@ -28,6 +28,7 @@ const base: FlowConfig = {
   whisperEngine: "local",
   groqApiKey: "",
   groqModel: "whisper-large-v3-turbo",
+  antigravityModel: "gemini-helium-medium",
   translateFallbackEnabled: false,
   translateFallbackSource: "en",
 };
@@ -77,6 +78,18 @@ describe("buildLanguageSummary", () => {
     expect(
       buildLanguageSummary({ ...groq, whisperEndpoint: "" }, lang)[3],
     ).toBe("Generate from audio with Groq (whisper-large-v3-turbo).");
+  });
+
+  it("names Antigravity and does not ask for an endpoint", () => {
+    const antigravity = {
+      ...base,
+      whisperEngine: "antigravity" as const,
+      whisperEndpoint: "",
+    };
+    expect(buildLanguageSummary(antigravity, base.wantedLanguages[0])[3]).toBe(
+      "Generate from audio with Antigravity (gemini-helium-medium).",
+    );
+    expect(validateFlow(antigravity)).toEqual([]);
   });
 
   it("skips translation when no pair targets the language", () => {

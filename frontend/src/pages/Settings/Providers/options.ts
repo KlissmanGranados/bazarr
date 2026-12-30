@@ -21,6 +21,17 @@ export const translatorOption: SelectorOption<string>[] = [
     label: "LibreTranslate",
     value: "libretranslate",
   },
+  {
+    label: "Antigravity",
+    value: "antigravity",
+  },
+];
+
+export const antigravityModelOptions: SelectorOption<string>[] = [
+  { label: "Gemini Helium (Low)", value: "gemini-helium-low" },
+  { label: "Gemini Helium (Medium)", value: "gemini-helium-medium" },
+  { label: "Gemini Helium (High)", value: "gemini-helium-high" },
+  { label: "Gemini Helium (XHigh)", value: "gemini-helium-xhigh" },
 ];
 
 export const antiCaptchaOption: SelectorOption<string>[] = [
