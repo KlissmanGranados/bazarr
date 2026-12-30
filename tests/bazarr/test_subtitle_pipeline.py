@@ -65,7 +65,7 @@ def test_pipeline_embedded_source_is_persisted_and_handed_to_translate(monkeypat
             return ja_track
         return None
 
-    def fake_extract(_video, _track, tmpdir, _lang):
+    def fake_extract(_video, _track, tmpdir, _lang, check_cancel=None):
         out = os.path.join(tmpdir, 'extracted.ass')
         with open(out, 'w', encoding='utf-8') as fh:
             fh.write('[Events]\nDialogue: 0,0:00:01.00,0:00:02.00,Default,,0,0,0,,Konnichiwa\n')

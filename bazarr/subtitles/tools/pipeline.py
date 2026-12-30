@@ -17,6 +17,7 @@ from subzero.language import Language
 
 from app.config import settings
 from app.jobs_queue import JobCanceled, jobs_queue
+from subtitles.embedded import EmbeddedSubtitlesExtractionError
 from subtitles.tools import antigravity_cli, antigravity_transcriber, groq_transcriber
 from languages.get_languages import alpha2_from_alpha3, alpha3_from_alpha2
 from subtitles.tools.translate.auto_translate import (
@@ -199,8 +200,12 @@ def extract_and_persist_embedded_subtitle(
     video_path: str,
     track: EmbeddedSubtitleTrack,
     lang_code2: Optional[str] = None,
+    job_id: Optional[int] = None,
 ) -> Optional[str]:
-    """Extract an embedded subtitle track and persist it alongside the video without overwriting existing files."""
+    """Extract an embedded subtitle track and persist it alongside the video without overwriting existing files.
+
+    Return None when it cannot be extracted, so the caller goes on with the next source.
+    """
     effective_lang = _normalize_code2(lang_code2 or track.language_code2)
     if effective_lang:
         dest_path = _resolve_standard_subtitle_path(video_path, effective_lang, track.extension, hi=track.hi)
@@ -214,7 +219,13 @@ def extract_and_persist_embedded_subtitle(
         return dest_path
 
     with tempfile.TemporaryDirectory(prefix='bazarr_pipeline_extract_') as tmpdir:
-        extracted = extract_embedded_track(video_path, track, tmpdir, effective_lang or 'und')
+        _report_whisper_progress(job_id, 0, 'Reading the video to extract its embedded subtitle')
+        try:
+            extracted = extract_embedded_track(video_path, track, tmpdir, effective_lang or 'und',
+                                               check_cancel=lambda: jobs_queue.raise_if_cancel_requested(job_id))
+        except EmbeddedSubtitlesExtractionError as exc:
+            logger.warning('Pipeline could not extract an embedded subtitle (%s); trying the next source', exc)
+            return None
         if not extracted or not os.path.isfile(extracted):
             return None
         os.makedirs(os.path.dirname(dest_path) or '.', exist_ok=True)
@@ -712,7 +723,7 @@ def run_pipeline_search_stage(
         # Step 1b: Embedded subtitle directly in target language -> extract & persist
         embedded_target = find_embedded_source_track(video_path, target)
         if embedded_target is not None:
-            persisted = extract_and_persist_embedded_subtitle(video_path, embedded_target, lang_code2=target)
+            persisted = extract_and_persist_embedded_subtitle(video_path, embedded_target, lang_code2=target, job_id=job_id)
             if persisted:
                 resolved_paths.append(persisted)
                 _notify_postprocess(persisted, media_type, metadata, int(media_id))
@@ -761,7 +772,9 @@ def run_pipeline_search_stage(
                 emb_src = find_embedded_source_track(video_path, src, exclude_code2=target)
                 if emb_src is not None:
                     persisted_src = extract_and_persist_embedded_subtitle(
-                        video_path, emb_src, lang_code2=emb_src.language_code2 or (None if src == AUTO_SOURCE_LANG else src)
+                        video_path, emb_src,
+                        lang_code2=emb_src.language_code2 or (None if src == AUTO_SOURCE_LANG else src),
+                        job_id=job_id,
                     )
                     if persisted_src:
                         chosen_path = persisted_src

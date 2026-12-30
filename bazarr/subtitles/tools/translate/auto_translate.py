@@ -6,7 +6,8 @@ import logging
 import os
 import subprocess
 import tempfile
-from typing import Iterable, Optional
+import time
+from typing import Callable, Iterable, Optional
 
 from app.config import settings
 from app.database import TableEpisodes, TableMovies, TableShows, database, get_subtitles, select
@@ -242,8 +243,27 @@ def find_embedded_source_track(
     return tracks[0]
 
 
-def extract_embedded_track(video_path: str, track: EmbeddedSubtitleTrack, dest_dir: str, source_code2: str) -> str:
-    """Extract a compatible embedded subtitle stream to dest_dir using ffmpeg."""
+# ffmpeg reads the whole video to extract one track. A cloud mount (rclone) was measured at 7-8 MB/s.
+EXTRACTION_MIN_BYTES_PER_SECOND = 4_000_000
+EXTRACTION_MIN_TIMEOUT = 300
+EXTRACTION_MAX_TIMEOUT = 7200
+
+
+def extraction_timeout(video_path: str) -> int:
+    """Seconds ffmpeg gets to read the whole video, according to its size."""
+    try:
+        size = os.path.getsize(video_path)
+    except OSError:
+        size = 0
+    return min(max(size // EXTRACTION_MIN_BYTES_PER_SECOND, EXTRACTION_MIN_TIMEOUT), EXTRACTION_MAX_TIMEOUT)
+
+
+def extract_embedded_track(video_path: str, track: EmbeddedSubtitleTrack, dest_dir: str, source_code2: str,
+                           check_cancel: Optional[Callable[[], None]] = None) -> str:
+    """Extract a compatible embedded subtitle stream to dest_dir using ffmpeg.
+
+    ``check_cancel`` is called about once a second and may raise to stop the extraction.
+    """
     ffmpeg_path = get_binary('ffmpeg')
     video_stem = os.path.splitext(os.path.basename(video_path))[0]
     output_path = os.path.join(dest_dir, f'{video_stem}.{source_code2}.{track.extension}')
@@ -259,12 +279,33 @@ def extract_embedded_track(video_path: str, track: EmbeddedSubtitleTrack, dest_d
         output_path,
     ]
     try:
-        subprocess.run(command, check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=300)
-    except subprocess.CalledProcessError as error:
-        stderr = error.stderr.decode(errors='ignore').strip() if error.stderr else ''
+        process = subprocess.Popen(command, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                                   stderr=subprocess.PIPE)
+    except OSError as error:
+        raise EmbeddedSubtitlesExtractionError(f'could not run ffmpeg: {error}') from error
+    timeout = extraction_timeout(video_path)
+    deadline = time.monotonic() + timeout
+    try:
+        while True:
+            try:
+                _, stderr = process.communicate(timeout=1)
+                break
+            except subprocess.TimeoutExpired:
+                if check_cancel:
+                    check_cancel()
+                if time.monotonic() > deadline:
+                    raise EmbeddedSubtitlesExtractionError(
+                        f'ffmpeg did not finish extracting stream {track.stream_index} from {video_path} in {timeout}s'
+                    ) from None
+    except BaseException:
+        process.kill()
+        process.communicate()
+        raise
+    if process.returncode != 0:
+        detail = stderr.decode(errors='ignore').strip() or f'exit code {process.returncode}'
         raise EmbeddedSubtitlesExtractionError(
-            f'ffmpeg failed extracting stream {track.stream_index} from {video_path}: {stderr or error}'
-        ) from error
+            f'ffmpeg failed extracting stream {track.stream_index} from {video_path}: {detail}'
+        )
 
     if not os.path.isfile(output_path) or os.path.getsize(output_path) == 0:
         raise EmbeddedSubtitlesExtractionError(f'Extracted subtitle file missing or empty: {output_path}')
