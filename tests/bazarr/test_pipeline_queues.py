@@ -1,5 +1,7 @@
 # coding=utf-8
 
+import pytest
+
 from app.config import settings
 from app.jobs_queue import JobsQueue
 
@@ -99,3 +101,59 @@ def test_media_key_deduplication_and_stage_handoff(monkeypatch):
     q.jobs_running_queue.remove(running)
     next_job = q._reserve_next_runnable_job()
     assert next_job.job_id == t_id
+
+
+def _sync_job(q, path):
+    return q.feed_jobs_pending_queue(f'Syncing {path}', 'subtitles.sync', 'sync_subtitles', kwargs={'srt_path': path})
+
+
+def _translate_job(q, path, key='source_path', media_id=1):
+    return q.feed_jobs_pending_queue('[Translate] Ep', 'm', 'translate', kwargs={key: path}, queue_lane='translate',
+                                     media_key=('episode', media_id))
+
+
+@pytest.mark.parametrize('key', ['source_path', 'source_srt_file'])
+def test_translation_waits_until_its_source_is_synced(monkeypatch, key):
+    monkeypatch.setitem(settings.subsync, 'concurrent_syncs', 1)
+    q = _make_queue(monkeypatch)
+    other_sync = _sync_job(q, '/x/other.en.srt')
+    sync = _sync_job(q, '/x/V.en.srt')
+    translate = _translate_job(q, '/x/V.en.srt', key)
+
+    running_other = q._reserve_next_runnable_job()
+    assert running_other.job_id == other_sync
+    # its sync is still pending because only one sync runs at a time
+    assert q._reserve_next_runnable_job() is None
+
+    q.jobs_running_queue.remove(running_other)
+    running_sync = q._reserve_next_runnable_job()
+    assert running_sync.job_id == sync
+    assert q._reserve_next_runnable_job() is None
+
+    # finished, failed and canceled syncs all leave the running queue
+    q.jobs_running_queue.remove(running_sync)
+    assert q._reserve_next_runnable_job().job_id == translate
+
+
+def test_waiting_translation_does_not_block_other_translations(monkeypatch):
+    q = _make_queue(monkeypatch)
+    sync = _sync_job(q, '/x/V.en.srt')
+    _translate_job(q, '/x/V.en.srt')
+    free = _translate_job(q, '/x/W.en.srt', media_id=2)
+
+    assert q._reserve_next_runnable_job().job_id == sync
+    assert q._reserve_next_runnable_job().job_id == free
+
+
+def test_sync_queued_from_a_function_is_recognized(monkeypatch):
+    from subtitles import sync as sync_module
+
+    q = _make_queue(monkeypatch)
+    monkeypatch.setitem(settings.subsync, 'use_subsync', True)
+    monkeypatch.setattr(sync_module, 'jobs_queue', q)
+    sync_module.sync_subtitles(video_path='/x/V.mkv', srt_path='/x/V.en.srt', srt_lang='en', forced=False, hi=False,
+                               percent_score=80, sonarr_episode_id=1)
+    _translate_job(q, '/x/V.en.srt')
+
+    assert q._reserve_next_runnable_job().is_sync
+    assert q._reserve_next_runnable_job() is None

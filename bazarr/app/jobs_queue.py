@@ -115,6 +115,13 @@ class Job:
         """
         return self.func == 'sync_subtitles' and self.module.endswith('subtitles.sync')
 
+    @property
+    def translation_source(self) -> str | None:
+        """
+        Path of the subtitles file this job will translate, or None when it isn't a translation job.
+        """
+        return self.kwargs.get('source_path') or self.kwargs.get('source_srt_file')
+
 
 class JobCanceled(Exception):
     pass
@@ -714,7 +721,8 @@ class JobsQueue:
     def _reserve_next_runnable_job(self):
         """
         Picks the highest-priority pending job allowed to run given the concurrent jobs limit,
-        the concurrent syncs limit, per-lane concurrency limits, and per-media exclusion,
+        the concurrent syncs limit, per-lane concurrency limits, per-media exclusion, and pending syncs of the
+        file to translate,
         then moves it to the running queue. Doing both under the same lock prevents starting
         more jobs than allowed.
 
@@ -737,6 +745,10 @@ class JobsQueue:
                 if running_job.media_key is not None:
                     running_media_keys.add(running_job.media_key)
 
+            # A translation keeps the timings of its source, so it waits until that file is synchronized.
+            paths_to_sync = {job.kwargs.get('srt_path') for job in running_jobs + list(self.jobs_pending_queue)
+                             if job.is_sync}
+
             # Python's sort is stable, so FIFO order is preserved within the same priority tier.
             ordered_candidates = sorted(
                 self.jobs_pending_queue,
@@ -747,6 +759,8 @@ class JobsQueue:
                 if job.is_sync and not can_run_sync:
                     continue
                 if job.media_key is not None and job.media_key in running_media_keys:
+                    continue
+                if job.translation_source and job.translation_source in paths_to_sync:
                     continue
                 if job.queue_lane in LANE_CONCURRENCY_LIMITS:
                     if running_by_lane.get(job.queue_lane, 0) >= LANE_CONCURRENCY_LIMITS[job.queue_lane]:
