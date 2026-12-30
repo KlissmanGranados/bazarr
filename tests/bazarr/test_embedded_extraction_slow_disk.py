@@ -102,3 +102,20 @@ def test_search_does_not_go_on_when_canceled(stage, monkeypatch):
     with pytest.raises(JobCanceled):
         pipeline.run_pipeline_search_stage('episode', 1, target_languages=['es'])
     assert stage == []
+
+
+@pytest.mark.parametrize('codec, language, name', [
+    ('subrip', 'fr', 'V.fr.srt'), ('ass', 'en', 'V.en.ass'), ('subrip', None, 'V.srt')])
+def test_persisted_file_name_has_a_real_extension(tmp_path, monkeypatch, codec, language, name):
+    # seen live: tracks probed from a real video were saved as "V.frsrt" and "V.enass"
+    monkeypatch.setitem(pipeline.settings.general, 'subfolder', 'current')
+    monkeypatch.setitem(pipeline.settings.general, 'use_m49_language_tag', False)
+    _fake_ffmpeg(tmp_path, monkeypatch, 'echo hola > "$out"')
+    extension, ffmpeg_format = auto_translate.COMPATIBLE_EMBEDDED_CODECS[codec]
+    track = auto_translate.EmbeddedSubtitleTrack(
+        stream_index=5, codec_name=codec, extension=extension, ffmpeg_format=ffmpeg_format, language_code2=language)
+
+    path = pipeline.extract_and_persist_embedded_subtitle(str(tmp_path / 'V.mkv'), track)
+
+    assert path == str(tmp_path / name)
+    assert os.path.isfile(path)

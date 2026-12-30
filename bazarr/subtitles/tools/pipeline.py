@@ -207,13 +207,14 @@ def extract_and_persist_embedded_subtitle(
     Return None when it cannot be extracted, so the caller goes on with the next source.
     """
     effective_lang = _normalize_code2(lang_code2 or track.language_code2)
+    extension = f".{track.extension.lstrip('.')}"
     if effective_lang:
-        dest_path = _resolve_standard_subtitle_path(video_path, effective_lang, track.extension, hi=track.hi)
+        dest_path = _resolve_standard_subtitle_path(video_path, effective_lang, extension, hi=track.hi)
     else:
         base_root = os.path.splitext(video_path)[0]
         target_dir = get_target_folder(video_path)
-        filename = f'{os.path.basename(base_root)}{track.extension}'
-        dest_path = os.path.join(target_dir, filename) if target_dir else f'{base_root}{track.extension}'
+        filename = f'{os.path.basename(base_root)}{extension}'
+        dest_path = os.path.join(target_dir, filename) if target_dir else f'{base_root}{extension}'
 
     if os.path.isfile(dest_path) and os.path.getsize(dest_path) > 0:
         return dest_path
