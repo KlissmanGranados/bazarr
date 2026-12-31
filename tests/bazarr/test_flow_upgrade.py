@@ -70,8 +70,8 @@ class Upgrade:
         monkeypatch.setattr('radarr.history.history_log_movie', lambda *a, **kw: self.history.append((a, kw)))
         monkeypatch.setattr('subtitles.indexer.series.store_subtitles', self.stored.append)
         monkeypatch.setattr('subtitles.indexer.movies.store_subtitles_movie', self.stored.append)
-        monkeypatch.setattr('app.notifier.send_notifications', lambda *a: self.notified.append(a))
-        monkeypatch.setattr('app.notifier.send_notifications_movie', lambda *a: self.notified.append(a))
+        monkeypatch.setattr('app.events.delivery.emit', lambda event: self.notified.append(
+            (event.name, event.series_id, event.episode_id or event.radarr_id, event.message)))
         monkeypatch.setattr('app.event_handler.event_stream', lambda **kw: self.events.append(kw['type']))
         monkeypatch.setattr('app.database.database',
                             mock.MagicMock(**{'execute.return_value.first.return_value':
@@ -225,7 +225,7 @@ def test_a_better_subtitle_replaces_the_file_and_is_recorded_as_an_upgrade(media
     assert args[:len(ids)] == ids
     assert args[-1].is_upgrade is True
     assert kwargs == {'upgraded_from_id': 2}
-    assert media.notified == [((3, 5) if media.media_type == 'episode' else (7,)) + ('upgraded',)]
+    assert media.notified == [('subtitle.upgraded', None, media.media_id, 'upgraded')]
     assert media.events == ['episode-history' if media.media_type == 'episode' else 'movie-history']
     assert result['status'] == 'resolved'
 

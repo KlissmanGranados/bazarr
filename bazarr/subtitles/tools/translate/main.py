@@ -18,6 +18,7 @@ from .services.translator_factory import TranslatorFactory
 from languages.get_languages import alpha3_from_alpha2
 from app.config import settings
 from app.jobs_queue import jobs_queue, JobCanceled
+from app.events import publish, services
 from utilities.helper import get_target_folder
 
 
@@ -209,6 +210,7 @@ def translate_subtitles_file(video_path, source_srt_file, from_lang, to_lang, fo
                 attempt_result = translator.translate(job_id=job_id)
                 if attempt_result is False:
                     raise RuntimeError(f'{translator.__class__.__name__} returned a failed translation result')
+                services.mark_available('translator', candidate)
                 used_translator = candidate
                 dest_srt_file = attempt_result if isinstance(attempt_result, str) and attempt_result else candidate_dest
                 result = attempt_result
@@ -222,6 +224,8 @@ def translate_subtitles_file(video_path, source_srt_file, from_lang, to_lang, fo
             except Exception as attempt_err:
                 _cleanup_partial_output(candidate_dest, existed_before)
                 errors.append(f'{candidate}: {attempt_err}')
+                if services.is_unreachable(attempt_err):
+                    services.mark_unavailable('translator', candidate, attempt_err)
                 if idx + 1 < len(chain):
                     logging.warning(f"Translation provider '{candidate}' failed for {source_srt_file} ({attempt_err}); "
                                     f"falling back to '{chain[idx + 1]}'")
@@ -243,6 +247,9 @@ def translate_subtitles_file(video_path, source_srt_file, from_lang, to_lang, fo
             radarr_id=radarr_id,
             metadata=metadata,
         )
+        publish('subtitle.translated', media_type, sonarr_episode_id if media_type != 'movie' else radarr_id,
+                video_path=video_path, subtitle_path=dest_srt_file, language=orig_to_lang, hi=bool(hi),
+                forced=bool(forced), service=used_translator)
         if metadata is not None:
             from api.subtitles.subtitles import postprocess_subtitles
             # Manual API translations include metadata for library refresh; automated fallback
@@ -256,6 +263,7 @@ def translate_subtitles_file(video_path, source_srt_file, from_lang, to_lang, fo
         raise
 
     except Exception as e:
+        e.service = last_attempted_translator
         logging.error(f'Translation failed: {str(e)}', exc_info=True)
         raise
 

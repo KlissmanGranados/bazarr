@@ -77,7 +77,7 @@ def test_test_reports_failure_without_secrets(call, requests_mock):
                     json={"kind": "webhook", "config": {"url": "http://hook.local?token=s3cret"}})
 
     assert response.status_code == 502
-    assert response.get_json() == {"message": "HTTP 401"}
+    assert response.get_json() == {"message": "hook.local:80 answered HTTP 401"}
 
 
 @pytest.mark.parametrize("payload", [

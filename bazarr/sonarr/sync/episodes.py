@@ -20,13 +20,20 @@ from subtitles.mass_download import episode_download_subtitles
 from app.event_handler import event_stream
 from sonarr.info import get_sonarr_info
 from app.jobs_queue import jobs_queue
-from app.notifier import send_notifications
+from app.events import publish
 from subtitles.wanted_state import delete_media_and_wanted_search_state, get_due_missing_languages_map
 
 from .parser import episodeParser
 from .utils import get_episodes_from_sonarr_api, get_episodesFiles_from_sonarr_api
 
 FEATURE_PREFIX = "SYNC_EPISODES "
+
+
+def _publish_nothing_missing(episode_id, video_path, is_signalr):
+    """Report an imported episode that needs no subtitles. Only imports signaled by Sonarr are reported."""
+    if is_signalr:
+        publish('import.nothing_missing', 'episode', episode_id, video_path=video_path,
+                message="There are no missing subtitles in this episode.")
 
 
 def trace(message):
@@ -240,9 +247,8 @@ def sync_episodes(series_id, defer_search=False, is_signalr=False):
                                       f'between disks?). Searching for missing subtitles is deferred until scheduled '
                                       f'task execution for this episode: {episode_title}')
                 else:
-                    if is_signalr and settings.general.notify_if_nothing_is_missing_for_signalr_event:
-                        send_notifications(series_id, episode['sonarrEpisodeId'],
-                                           "There are no missing subtitles in this episode.")
+                    _publish_nothing_missing(episode['sonarrEpisodeId'],
+                                             path_mappings.path_replace(episode['path']), is_signalr)
                     logging.debug(f'BAZARR no missing subtitles for this episode: {episode_title}')
 
     logging.debug(f'BAZARR All episodes from series ID {series_id} synced from Sonarr into database.')
@@ -360,9 +366,7 @@ def sync_one_episode(episode_id, defer_search=False, is_signalr=False):
                                                    kwargs={'no': episode_id},
                                                    is_signalr=is_signalr)
             else:
-                if is_signalr and settings.general.notify_if_nothing_is_missing_for_signalr_event:
-                    send_notifications(episode["sonarrSeriesId"], episode_id,
-                                       "There are no missing subtitles in this episode.")
+                _publish_nothing_missing(episode_id, path_mappings.path_replace(episode["path"]), is_signalr)
                 logging.debug(f'BAZARR no missing subtitles for this episode: {episode_full_title}')
         else:
             logging.debug(f'BAZARR cannot find this file yet (Sonarr may be slow to import episode between disks?). '

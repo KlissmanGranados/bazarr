@@ -5,7 +5,7 @@ import logging
 import re
 from urllib.parse import quote
 
-from .database import TableSettingsNotifier, TableEpisodes, TableShows, TableMovies, database, insert, delete, select
+from .database import TableSettingsNotifier, database, insert, delete, select
 
 
 def update_notifier():
@@ -41,97 +41,6 @@ def update_notifier():
         insert(TableSettingsNotifier)
         .values(notifiers_added)
         .on_conflict_do_nothing())
-
-
-def get_notifier_providers():
-    return database.execute(
-        select(TableSettingsNotifier.name, TableSettingsNotifier.url)
-        .where(
-            TableSettingsNotifier.enabled == 1,
-            TableSettingsNotifier.url.is_not(None),
-        ))\
-        .all()
-
-
-def send_notifications(sonarr_series_id, sonarr_episode_id, message):
-    providers = get_notifier_providers()
-    if not len(providers):
-        return
-    series = database.execute(
-        select(TableShows)
-        .where(TableShows.sonarrSeriesId == sonarr_series_id))\
-        .scalars()\
-        .first()
-    if not series:
-        return
-    series_title = series.title
-    series_year = series.year
-    if series_year not in [None, '', '0']:
-        series_year = f' ({series_year})'
-    else:
-        series_year = ''
-    episode = database.execute(
-        select(TableEpisodes)
-        .where(TableEpisodes.sonarrEpisodeId == sonarr_episode_id))\
-        .scalars()\
-        .first()
-    if not episode:
-        return
-
-    media_variables = {}
-    media_variables.update(_build_media_variables(series, 'series'))
-    media_variables.update(_build_media_variables(episode, 'episode'))
-
-    asset = AppriseAsset(async_mode=False)
-
-    apobj = Apprise(asset=asset)
-
-    for provider in providers:
-        if provider.name in {"Form", "XML", "JSON"}:
-            apobj.add(_expand_notifier_url(provider.url, media_variables))
-        else:
-            apobj.add(provider.url)
-
-    apobj.notify(
-        title='Bazarr notification',
-        body=f"{series_title}{series_year} - S{episode.season:02d}E{episode.episode:02d} - {episode.title} : {message}",
-    )
-
-
-def send_notifications_movie(radarr_id, message):
-    providers = get_notifier_providers()
-    if not len(providers):
-        return
-    movie = database.execute(
-        select(TableMovies)
-        .where(TableMovies.radarrId == radarr_id))\
-        .scalars()\
-        .first()
-    if not movie:
-        return
-    movie_title = movie.title
-    movie_year = movie.year
-    if movie_year not in [None, '', '0']:
-        movie_year = f' ({movie_year})'
-    else:
-        movie_year = ''
-
-    media_variables = _build_media_variables(movie, 'movie')
-
-    asset = AppriseAsset(async_mode=False)
-
-    apobj = Apprise(asset=asset)
-
-    for provider in providers:
-        if provider.name in {"Form", "XML", "JSON"}:
-            apobj.add(_expand_notifier_url(provider.url, media_variables))
-        else:
-            apobj.add(provider.url)
-
-    apobj.notify(
-        title='Bazarr notification',
-        body=f"{movie_title}{movie_year} : {message}",
-    )
 
 
 def _build_media_variables(record, prefix):

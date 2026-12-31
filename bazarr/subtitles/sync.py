@@ -4,6 +4,7 @@
 import logging
 
 from app.config import settings
+from app.events import publish
 from app.jobs_queue import jobs_queue, JobCanceled
 
 
@@ -25,7 +26,8 @@ def sync_subtitles(video_path,
                    callback=None,
                    quality_min_score=None,
                    quality_max_offset_seconds=None,
-                   quality_max_framerate_deviation=None):
+                   quality_max_framerate_deviation=None,
+                   manual=False):
     if not settings.subsync.use_subsync and not force_sync:
         logging.debug('BAZARR automatic syncing is disabled in settings. Skipping sync routine.')
         _run_callback(callback, srt_path)
@@ -38,7 +40,8 @@ def sync_subtitles(video_path,
     jobs_queue.update_job_name(job_id=job_id, new_job_name=f"Syncing {srt_path}")
 
     try:
-        return _sync_subtitles(video_path=video_path, srt_path=srt_path, srt_lang=srt_lang, forced=forced, hi=hi,
+        return _sync_subtitles(video_path=video_path, srt_path=srt_path, manual=manual,
+                               srt_lang=srt_lang, forced=forced, hi=hi,
                                percent_score=percent_score, sonarr_series_id=sonarr_series_id,
                                sonarr_episode_id=sonarr_episode_id, radarr_id=radarr_id, job_id=job_id,
                                max_offset_seconds=max_offset_seconds, gss=gss, no_fix_framerate=no_fix_framerate,
@@ -62,7 +65,7 @@ def _run_callback(callback, srt_path):
 
 def _sync_subtitles(video_path, srt_path, srt_lang, forced, hi, percent_score, sonarr_series_id, sonarr_episode_id,
                     radarr_id, job_id, max_offset_seconds, gss, no_fix_framerate, reference, force_sync,
-                    quality_min_score, quality_max_offset_seconds, quality_max_framerate_deviation):
+                    quality_min_score, quality_max_offset_seconds, quality_max_framerate_deviation, manual=False):
     if forced:
         logging.debug('BAZARR cannot sync forced subtitles. Skipping sync routine.')
     else:
@@ -134,6 +137,12 @@ def _sync_subtitles(video_path, srt_path, srt_lang, forced, hi, percent_score, s
             else:
                 # sync() swallows its own errors and leaves sync_result unset; only an accepted alignment is a success
                 success = bool(subsync.sync_result and subsync.sync_result.get('sync_was_successful'))
+            # A debug run leaves the subtitles file as it was
+            if success and not settings.subsync.debug:
+                code, _, modifier = str(srt_lang).partition(':')
+                publish('subtitle.modified', 'episode' if sonarr_episode_id else 'movie',
+                        sonarr_episode_id or radarr_id, video_path=video_path, subtitle_path=srt_path,
+                        language=code, hi=bool(hi) or modifier == 'hi', forced=bool(forced), manual=manual)
             if job_id:
                 jobs_queue.update_job_progress(job_id=job_id, progress_value="max")
                 jobs_queue.update_job_name(job_id=job_id,

@@ -76,7 +76,7 @@ class FlowRun:
         return EmbeddedSubtitleTrack(stream_index=2, codec_name='subrip', extension='.srt', ffmpeg_format='srt',
                                      language_code2=code2, hi=tracks[0].endswith(':hi'))
 
-    def _extract(self, _video, track, lang_code2=None, job_id=None):
+    def _extract(self, _video, track, lang_code2=None, job_id=None, media=None):
         self.calls.append(('extract', lang_code2))
         self._break('extract')
         return self.write(f"{lang_code2}{'.hi' if track.hi else ''}.srt")

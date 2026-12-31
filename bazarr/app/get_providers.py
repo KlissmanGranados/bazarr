@@ -25,6 +25,7 @@ from app.get_args import args
 from app.config import settings
 from languages.get_languages import CustomLanguage
 from app.event_handler import event_stream
+from app.events import services
 from utilities.binaries import get_binary
 from radarr.blacklist import blacklist_log_movie
 from sonarr.blacklist import blacklist_log
@@ -241,6 +242,7 @@ def get_providers():
                 logging.info("Using %s again after %s, (disabled because: %s)", provider, throttle_desc, reason)
                 tp.pop(provider, None)
                 set_throttled_providers(str(tp))
+                services.mark_expired('provider', provider)
         # if forced only is enabled: # fixme: Prepared for forced only implementation to remove providers with don't support forced only subtitles
         #     for provider in providers_list:
         #         if provider in PROVIDERS_FORCED_OFF:
@@ -486,6 +488,7 @@ def provider_throttle(name, exception, ids=None, language=None):
         else:
             tp[name] = (cls_name, throttle_until, throttle_description)
             set_throttled_providers(str(tp))
+            services.mark_unavailable('provider', name, f'{cls_name}, throttled for {throttle_description}')
 
             trac_info = _get_traceback_info(exception)
 
@@ -554,6 +557,7 @@ def update_throttled_provider():
         if provider not in providers_list:
             tp.pop(provider, None)
             set_throttled_providers(str(tp))
+            services.mark_available('provider', provider)
 
         reason, until, throttle_desc = tp.get(provider, (None, None, None))
 
@@ -565,6 +569,7 @@ def update_throttled_provider():
                 logging.info("Using %s again after %s, (disabled because: %s)", provider, throttle_desc, reason)
                 tp.pop(provider, None)
                 set_throttled_providers(str(tp))
+                services.mark_expired('provider', provider)
 
             reason, until, throttle_desc = tp.get(provider, (None, None, None))
 
@@ -574,6 +579,7 @@ def update_throttled_provider():
                     logging.info("Using %s again after %s, (disabled because: %s)", provider, throttle_desc, reason)
                     tp.pop(provider, None)
                     set_throttled_providers(str(tp))
+                    services.mark_expired('provider', provider)
 
     event_stream(type='badges')
 
@@ -597,6 +603,7 @@ def reset_throttled_providers(only_auth_or_conf_error=False):
         tp.pop(provider, None)
         # the reset hands back a clean slate, including strikes not yet spent on a throttle
         throttle_count.pop(provider, None)
+        services.mark_available('provider', provider)
     set_throttled_providers(str(tp))
     update_throttled_provider()
     if only_auth_or_conf_error:

@@ -15,6 +15,7 @@ from sonarr.notify import notify_sonarr
 from plex.operations import plex_set_movie_added_date_now, plex_set_episode_added_date_now, plex_refresh_item
 from jellyfin.operations import jellyfin_refresh_item
 from app.event_handler import event_stream
+from app.events import services
 
 from .utils import _get_download_code3
 from .post_processing import postprocessing
@@ -23,7 +24,8 @@ from .utils import _get_scores
 
 class ProcessSubtitlesResult:
     def __init__(self, message, reversed_path, downloaded_language_code2, downloaded_provider, score, forced,
-                 subtitle_id, reversed_subtitles_path, hearing_impaired, matched=None, not_matched=None):
+                 subtitle_id, reversed_subtitles_path, hearing_impaired, matched=None, not_matched=None,
+                 event_fields=None):
         self.message = message
         self.path = reversed_path
         self.provider = downloaded_provider
@@ -32,6 +34,8 @@ class ProcessSubtitlesResult:
         self.subs_path = reversed_subtitles_path
         self.matched = matched
         self.not_matched = not_matched
+        # Fields of the event about this result: local paths and the values the post-processing command got
+        self.event_fields = event_fields or {}
 
         if hearing_impaired:
             self.language_code = f"{downloaded_language_code2}:hi"
@@ -185,6 +189,7 @@ def process_subtitle(subtitle, media_type, audio_language, path, max_score, is_u
                        srt_lang=downloaded_language_code2,
                        percent_score=percent_score,
                        callback=_after_sync,
+                       **({'manual': True} if is_manual else {}),
                        **sync_ids)
     else:
         _after_sync()
@@ -202,6 +207,7 @@ def process_subtitle(subtitle, media_type, audio_language, path, max_score, is_u
         event_stream(type="movie-history")
         event_stream(type='movie-wanted', action='delete', payload=movie_metadata.radarrId)
 
+    services.mark_available('provider', downloaded_provider)
     event_tracker.track_subtitles(provider=downloaded_provider, action=action, language=downloaded_language)
 
     return ProcessSubtitlesResult(message=message,
@@ -214,7 +220,18 @@ def process_subtitle(subtitle, media_type, audio_language, path, max_score, is_u
                                   reversed_subtitles_path=reversed_subtitles_path,
                                   hearing_impaired=language_hi,
                                   matched=list(subtitle.matches or []),
-                                  not_matched=_get_not_matched(subtitle, media_type))
+                                  not_matched=_get_not_matched(subtitle, media_type),
+                                  event_fields={
+                                      'video_path': path, 'subtitle_path': downloaded_path,
+                                      'language': downloaded_language_code2, 'language_name': downloaded_language,
+                                      'language_code3': downloaded_language_code3, 'hi': bool(language_hi),
+                                      'forced': bool(language_forced), 'service': downloaded_provider,
+                                      'score': percent_score,
+                                      'extra': {'episode_language': audio_language,
+                                                'episode_language_code2': audio_language_code2,
+                                                'episode_language_code3': audio_language_code3,
+                                                'subtitle_id': subtitle_id, 'uploader': uploader,
+                                                'release_info': release_info}})
 
 
 def _get_not_matched(subtitle, media_type):

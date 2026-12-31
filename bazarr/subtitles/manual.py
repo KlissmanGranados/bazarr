@@ -19,7 +19,7 @@ from utilities.path_mappings import path_mappings
 from app.database import (database, get_profiles_list, select, TableEpisodes, TableShows, get_audio_profile_languages,
                           get_profile_id, TableMovies)
 from app.jobs_queue import JobFailed, jobs_queue
-from app.notifier import send_notifications, send_notifications_movie
+from app.events import publish_result
 from sonarr.history import history_log
 from radarr.history import history_log_movie
 from subtitles.indexer.series import store_subtitles
@@ -306,8 +306,8 @@ def episode_manually_download_specific_subtitle(sonarr_series_id, sonarr_episode
         elif result:
             store_subtitles(sonarr_episode_id)
             history_log(2, sonarr_series_id, sonarr_episode_id, result)
-            if not settings.general.dont_notify_manual_actions and hasattr(result, 'message'):
-                send_notifications(sonarr_series_id, sonarr_episode_id, result.message)
+            if hasattr(result, 'message'):
+                publish_result('subtitle.downloaded', 'episode', sonarr_episode_id, result, manual=True)
             jobs_queue.update_job_name(job_id=job_id,
                                        new_job_name=f"Manually downloaded Subtitles for {job_details}")
             return '', 204
@@ -354,8 +354,8 @@ def movie_manually_download_specific_subtitle(radarr_id, hi, forced, use_origina
         elif result:
             store_subtitles_movie(radarr_id)
             history_log_movie(2, radarr_id, result)
-            if not settings.general.dont_notify_manual_actions and hasattr(result, 'message'):
-                send_notifications_movie(radarr_id, result.message)
+            if hasattr(result, 'message'):
+                publish_result('subtitle.downloaded', 'movie', radarr_id, result, manual=True)
             jobs_queue.update_job_name(job_id=job_id,
                                        new_job_name=f"Manually downloaded Subtitles for {job_details}")
             return '', 204

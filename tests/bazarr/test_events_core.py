@@ -62,7 +62,7 @@ def test_payload_has_stable_keys_and_full_paths():
     assert json.loads(json.dumps(payload)) == payload
     assert set(payload) == {"event", "time", "media_type", "title", "message", "series_id", "episode_id",
                             "radarr_id", "language", "hi", "forced", "directory", "video_path",
-                            "subtitle_path", "service", "score", "extra"}
+                            "subtitle_path", "service", "score", "manual", "extra"}
     assert payload["media_type"] == "episode"
     assert payload["directory"] == os.path.dirname(EPISODE_PATH)
     assert payload["video_path"] == EPISODE_PATH
@@ -212,8 +212,11 @@ def test_stored_row_subscribed_to_a_non_applicable_event_is_skipped(db, sent):
     assert sent == []
 
 
-@pytest.mark.parametrize("error", [RuntimeError("boom token=s3cret"), TimeoutError("s3cret")])
-def test_failing_destination_is_logged_without_secrets_and_others_still_receive(db, monkeypatch, caplog, error):
+@pytest.mark.parametrize("error, described", [
+    (RuntimeError("boom token=s3cret"), "RuntimeError while sending to bad:80"),
+    (TimeoutError("s3cret"), "Timed out waiting for bad:80")])
+def test_failing_destination_is_logged_without_secrets_and_others_still_receive(db, monkeypatch, caplog, error,
+                                                                              described):
     received = []
 
     def send(config, event):
@@ -229,7 +232,7 @@ def test_failing_destination_is_logged_without_secrets_and_others_still_receive(
         deliver(make_event())
 
     assert received == ["http://good"]
-    assert "broken" in caplog.text and type(error).__name__ in caplog.text
+    assert "broken" in caplog.text and described in caplog.text
     assert "s3cret" not in caplog.text
 
 

@@ -19,6 +19,7 @@ from languages.get_languages import alpha3_from_alpha2, alpha2_from_alpha3
 from subtitles.serialization import parse_missing_subtitles, missing_subtitle_to_language_tuple
 
 from app.get_providers import blacklist_subtitle
+from app.events import services
 
 from .pool import update_pools, _get_embedded_pool, _get_pool_excluding
 from .utils import get_video, _get_lang_obj, _get_scores, _set_forced_providers
@@ -138,6 +139,7 @@ def generate_subtitles(path, languages, audio_language, sceneName, title, media_
                     except Exception as e:
                         logging.exception(f'BAZARR Error downloading Subtitles for this file {path}: {str(e)}')
                         return None
+                    _mark_working_providers(pool, providers)
 
                 if downloaded_subtitles:
                     for video, subtitles in downloaded_subtitles.items():
@@ -204,6 +206,14 @@ def generate_subtitles(path, languages, audio_language, sceneName, title, media_
     subliminal.region.backend.sync()
 
     logging.debug(f'BAZARR Ended searching Subtitles for file: {path}')
+
+
+def _mark_working_providers(pool, providers) -> None:
+    """A provider reported as unavailable that just took part in a search without being discarded works again."""
+    discarded = getattr(pool, 'discarded_providers', None) or set()
+    for state in services.unavailable('provider'):
+        if state['service'] in providers and state['service'] not in discarded:
+            services.mark_available('provider', state['service'])
 
 
 def _blacklist_unusable_subtitles(video, subtitles, media_type, language, failed_subtitle=None):

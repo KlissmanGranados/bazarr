@@ -184,6 +184,10 @@ class JobsQueue:
         self.jobs_canceled_queue = deque(maxlen=10)
         self.jobs_completed_queue = deque(maxlen=10)
         self.current_job_id = 0
+        # Subtitle flow jobs (those with a lane) not ended yet, and how they ended since there were none
+        self._open_flow_jobs = set()
+        self._flow_finished = 0
+        self._flow_failed = 0
         
         # Add locks for thread safety
         self._queue_lock = RLock()  # Reentrant lock for nested operations
@@ -266,6 +270,8 @@ class JobsQueue:
                           flow_step=flow_step,
                           wait_for_sync=wait_for_sync)
             self.jobs_pending_queue.append(new_job)
+            if queue_lane is not None:
+                self._open_flow_jobs.add(new_job_id)
 
         logging.debug(f"Task {job_name} ({new_job_id}) added to queue")
         event_stream(type='jobs', action='update',
@@ -536,6 +542,7 @@ class JobsQueue:
                     logging.debug(f"Task {job.job_name} ({job.job_id}) removed from queue")
                     event_stream(type='jobs', action='delete', payload={"job_id": job.job_id})
                     self._run_callbacks_of_removed_jobs([job])
+                    self._close_flow_job(job)
                     return True
         return False
 
@@ -618,8 +625,29 @@ class JobsQueue:
             if queue_name == 'pending':
                 # other queues hold jobs that already ran, including their callback
                 self._run_callbacks_of_removed_jobs(removed_jobs)
+                for job in removed_jobs:
+                    self._close_flow_job(job)
             return True
         return False
+
+    def _close_flow_job(self, job) -> None:
+        """Count a flow job that ran or was removed; report once none is left pending or running."""
+        if job.queue_lane is None:
+            return
+        with self._queue_lock:
+            self._open_flow_jobs.discard(job.job_id)
+            if job.status == 'completed':
+                self._flow_finished += 1
+            elif job.status == 'failed':
+                self._flow_failed += 1
+            finished, failed = self._flow_finished, self._flow_failed
+            if self._open_flow_jobs or not (finished or failed):
+                return
+            self._flow_finished = self._flow_failed = 0
+
+        from app.events import publish
+        publish('queue.finished', extra={'finished': finished, 'failed': failed},
+                message=f'All subtitle jobs have finished: {finished} completed, {failed} failed.')
 
     @staticmethod
     def _run_callbacks_of_removed_jobs(jobs):
@@ -900,6 +928,7 @@ class JobsQueue:
                 event_stream(type='jobs', action='update', payload=payload)
             except Exception as e:
                 logging.exception(f"Exception raised while sending event: {e}")
+            self._close_flow_job(job)
 
     def _is_an_existing_job(self, module, func, args, kwargs):
         """

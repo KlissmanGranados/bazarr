@@ -4,6 +4,7 @@
 import logging
 import queue
 import threading
+from urllib.parse import urlsplit
 
 import requests
 
@@ -18,13 +19,33 @@ _lock = threading.Lock()
 _worker = None
 
 
-def _describe(error: Exception) -> str:
-    """Describe a failure without its message, which may carry tokens, passwords or credentials in URLs."""
+def _target(kind: str, config: dict) -> str:
+    """Host and port of a destination, or its service when the URL holds tokens where a host would be."""
+    try:
+        parts = urlsplit(config.get('url', ''))
+        scheme = parts.scheme.lower()
+        if kind == 'apprise' and scheme.rstrip('s') not in ('json', 'xml', 'form', 'http'):
+            return f'the {scheme} service'
+        port = parts.port or (443 if scheme in ('https', 'jsons', 'xmls', 'forms') else 80)
+        return f'{parts.hostname}:{port}'
+    except (AttributeError, ValueError):
+        return 'the destination'
+
+
+def _describe(error: Exception, kind: str, config: dict) -> str:
+    """Say what failed without the error message, which may carry tokens, passwords or credentials in URLs."""
+    target = _target(kind, config)
     if isinstance(error, DeliveryError):
-        return str(error)
+        return f'{error} ({target})'
     if isinstance(error, requests.HTTPError) and error.response is not None:
-        return f'HTTP {error.response.status_code}'
-    return type(error).__name__
+        return f'{target} answered HTTP {error.response.status_code}'
+    if isinstance(error, requests.ConnectTimeout):
+        return f'Timed out connecting to {target}'
+    if isinstance(error, (requests.Timeout, TimeoutError)):
+        return f'Timed out waiting for {target}'
+    if isinstance(error, (requests.ConnectionError, ConnectionError)):
+        return f'Cannot connect to {target}'
+    return f'{type(error).__name__} while sending to {target}'
 
 
 def deliver(event: Event) -> None:
@@ -39,11 +60,12 @@ def deliver(event: Event) -> None:
         try:
             adapter = ADAPTERS.get(destination['kind'])
             if (destination['enabled'] and event.name in destination['events'] and adapter
-                    and adapter.accepts(event)):
+                    and adapter.accepts(event, destination['config'])):
                 adapter.send(destination['config'], event)
         except Exception as error:
             logging.error(f"BAZARR notification to destination '{destination['name']}' "
-                          f"({destination['kind']}, id {destination['id']}) failed: {_describe(error)}")
+                          f"({destination['kind']}, id {destination['id']}) failed: "
+                          f"{_describe(error, destination['kind'], destination['config'])}")
 
 
 def send_test(kind: str, config: dict, event_id: str) -> str | None:
@@ -55,7 +77,7 @@ def send_test(kind: str, config: dict, event_id: str) -> str | None:
     try:
         ADAPTERS[kind].send(config, event)
     except Exception as error:
-        return _describe(error)
+        return _describe(error, kind, config)
     return None
 
 

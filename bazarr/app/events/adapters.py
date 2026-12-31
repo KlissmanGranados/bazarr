@@ -31,8 +31,9 @@ class Adapter:
     def applies(self, event_id: str) -> bool:
         return not self.media_server or EVENTS[event_id].media_server
 
-    def accepts(self, event: Event) -> bool:
-        return self.applies(event.name)
+    def accepts(self, event: Event, config: dict) -> bool:
+        """Whether this destination takes the event. Message kinds can leave manual actions out (skip_manual)."""
+        return self.applies(event.name) and not (event.manual and not self.media_server and config.get('skip_manual'))
 
     def validate(self, config: dict) -> None:
         """Raise ValueError when the configuration cannot work."""
@@ -54,6 +55,11 @@ def _require_url(config, http_only=False):
 def _optional_string(config, key):
     if config.get(key) is not None and not isinstance(config[key], str):
         raise ValueError(f'"{key}" must be a string')
+
+
+def _optional_boolean(config, key):
+    if config.get(key) is not None and not isinstance(config[key], bool):
+        raise ValueError(f'"{key}" must be true or false')
 
 
 def _request(method, url, **kwargs):
@@ -86,6 +92,7 @@ class AppriseAdapter(Adapter):
 
     def validate(self, config):
         _require_url(config)
+        _optional_boolean(config, 'skip_manual')
 
     def send(self, config, event):
         url = config['url']
@@ -109,6 +116,7 @@ class WebhookAdapter(Adapter):
         _require_url(config, http_only=True)
         _optional_string(config, 'method')
         _optional_string(config, 'body')
+        _optional_boolean(config, 'skip_manual')
         if (config.get('method') or 'POST').upper() not in self.methods:
             raise ValueError(f'The method must be one of: {", ".join(self.methods)}')
         headers = config.get('headers') or {}
@@ -145,8 +153,8 @@ class AutoscanAdapter(Adapter):
     kind = 'autoscan'
     media_server = True
 
-    def accepts(self, event):
-        return super().accepts(event) and bool(event.directory)
+    def accepts(self, event, config):
+        return super().accepts(event, config) and bool(event.directory)
 
     def validate(self, config):
         _require_url(config, http_only=True)

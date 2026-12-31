@@ -14,7 +14,7 @@ from app.database import (TableShows, TableEpisodes, TableEpisodesSubtitles, Tab
                           database, select)
 from app.event_handler import event_stream
 from app.jobs_queue import jobs_queue
-from app.notifier import send_notifications, send_notifications_movie
+from app.events import publish
 from jellyfin.operations import jellyfin_refresh_item
 from languages.custom_lang import CustomLanguage
 from languages.get_languages import alpha3_from_alpha2, language_from_alpha2
@@ -254,11 +254,8 @@ def extract_embedded_subtitle(subtitles_id, media_type, job_id=None, filename_su
         history_log_movie(7, media_id, result, fake_score=MAX_SCORES['movie'])
         event_stream(type="movie-history")
 
-    # Notify apprise
-    if media_type == 'episode':
-        send_notifications(data.sonarrSeriesId, media_id, result.message)
-    else:
-        send_notifications_movie(media_id, result.message)
+    publish('subtitle.extracted', media_type, media_id, message=result.message, video_path=video_path,
+            subtitle_path=subtitles_path, language=data.language, hi=bool(data.hi), forced=bool(data.forced))
 
     # Notify media downloader so they update their library so the newly extracted subtitles are picked up
     if media_type == 'episode':

@@ -21,6 +21,7 @@ from subtitles.embedded import (extract_embedded_subtitle, BitmapSubtitlesNotSup
 from subtitles.sync import sync_subtitles
 from app.config import settings, empty_values
 from app.event_handler import event_stream
+from app.events import publish
 from plex.operations import plex_refresh_item
 from jellyfin.operations import jellyfin_refresh_item
 
@@ -276,6 +277,9 @@ class Subtitles(Resource):
                                                              video_path=video_path)
                 if modded_subtitles_path:
                     postprocess_subtitles(modded_subtitles_path, media_type, metadata, id)
+                    publish('subtitle.modified', media_type, id, video_path=video_path,
+                            subtitle_path=modded_subtitles_path, language=language, hi=hi, forced=forced,
+                            extra={'action': action})
             except OSError:
                 return 'Unable to edit subtitles file. Check logs.', 409
 

@@ -25,8 +25,7 @@ from app.database import (TableEpisodes, TableMovies, TableShows, get_profiles_l
                           database, select)
 from app.jobs_queue import jobs_queue
 from app.event_handler import event_stream
-from app.notifier import send_notifications
-from app.notifier import send_notifications_movie
+from app.events import publish
 from subtitles.indexer.series import store_subtitles
 from subtitles.indexer.movies import store_subtitles_movie
 from subtitles.processing import ProcessSubtitlesResult
@@ -192,7 +191,7 @@ def manual_upload_subtitle(path, language, forced, hi, media_type, subtitle, fil
         # notify Sonarr once the queued sync job is done so it sees the synced file
         sync_subtitles(video_path=path, srt_path=subtitle_path, srt_lang=uploaded_language_code2, percent_score=100,
                        sonarr_series_id=episode_metadata.sonarrSeriesId, forced=forced, hi=hi,
-                       sonarr_episode_id=episode_metadata.sonarrEpisodeId,
+                       sonarr_episode_id=episode_metadata.sonarrEpisodeId, manual=True,
                        callback=lambda: notify_sonarr(episode_metadata.sonarrSeriesId))
         reversed_path = path_mappings.path_replace_reverse(path)
         reversed_subtitles_path = path_mappings.path_replace_reverse(subtitle_path)
@@ -201,7 +200,7 @@ def manual_upload_subtitle(path, language, forced, hi, media_type, subtitle, fil
     else:
         # notify Radarr once the queued sync job is done so it sees the synced file
         sync_subtitles(video_path=path, srt_path=subtitle_path, srt_lang=uploaded_language_code2, percent_score=100,
-                       radarr_id=movie_metadata.radarrId, forced=forced, hi=hi,
+                       radarr_id=movie_metadata.radarrId, forced=forced, hi=hi, manual=True,
                        callback=lambda: notify_radarr(movie_metadata.radarrId))
         reversed_path = path_mappings.path_replace_reverse_movie(path)
         reversed_subtitles_path = path_mappings.path_replace_reverse_movie(subtitle_path)
@@ -224,12 +223,18 @@ def manual_upload_subtitle(path, language, forced, hi, media_type, subtitle, fil
                       f" {path}")
     else:
         provider = "manual"
+        event_fields = {'video_path': path, 'subtitle_path': subtitle_path, 'message': result.message,
+                        'language': alpha2_from_alpha3(language), 'language_code3': language, 'hi': bool(hi),
+                        'forced': bool(forced), 'service': provider, 'manual': True,
+                        'extra': {'episode_language': audio_language['name'],
+                                  'episode_language_code2': audio_language['code2'],
+                                  'episode_language_code3': audio_language['code3'],
+                                  'subtitle_id': "1", 'uploader': "user", 'release_info': "unknown"}}
         if media_type == 'series':
             store_subtitles(sonarrEpisodeId)
             history_log(4, sonarrSeriesId, sonarrEpisodeId, result, fake_provider=provider,
                         fake_score=MAX_SCORES['episode'])
-            if not settings.general.dont_notify_manual_actions:
-                send_notifications(sonarrSeriesId, sonarrEpisodeId, result.message)
+            publish('subtitle.uploaded', 'episode', sonarrEpisodeId, **event_fields)
             if settings.general.use_plex:
                 if settings.plex.update_series_library:
                     plex_refresh_item(episode_metadata.imdbId, is_movie=False,
@@ -243,8 +248,7 @@ def manual_upload_subtitle(path, language, forced, hi, media_type, subtitle, fil
         else:
             store_subtitles_movie(radarrId)
             history_log_movie(4, radarrId, result, fake_provider=provider, fake_score=MAX_SCORES['movie'])
-            if not settings.general.dont_notify_manual_actions:
-                send_notifications_movie(radarrId, result.message)
+            publish('subtitle.uploaded', 'movie', radarrId, **event_fields)
             if settings.general.use_plex:
                 if settings.plex.update_movie_library:
                     plex_refresh_item(movie_metadata.imdbId, is_movie=True)

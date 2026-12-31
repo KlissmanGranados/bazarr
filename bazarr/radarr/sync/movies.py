@@ -12,7 +12,7 @@ from app.database import TableMovies, TableLanguagesProfiles, TableMissingSubtit
     select, get_exclusion_clause
 from app.event_handler import event_stream
 from app.jobs_queue import jobs_queue, JobCanceled
-from app.notifier import send_notifications_movie
+from app.events import publish
 from constants import MINIMUM_VIDEO_SIZE
 from radarr.rootfolder import check_radarr_rootfolder
 from subtitles.indexer.movies import store_subtitles_movie
@@ -25,6 +25,13 @@ from .parser import movieParser
 from .utils import get_profile_list, get_tags, get_movies_from_radarr_api
 
 FEATURE_PREFIX = "SYNC_MOVIES "
+
+
+def _publish_nothing_missing(movie_id, video_path, is_signalr):
+    """Report an imported movie that needs no subtitles. Only imports signaled by Radarr are reported."""
+    if is_signalr:
+        publish('import.nothing_missing', 'movie', movie_id, video_path=video_path,
+                message="There are no missing subtitles in this movie.")
 
 
 def trace(message):
@@ -453,8 +460,7 @@ def update_one_movie(movie_id, action, defer_search=False, is_signalr=False):
                                                    kwargs={'no': movie_id},
                                                    is_signalr=is_signalr)
             else:
-                if is_signalr and settings.general.notify_if_nothing_is_missing_for_signalr_event:
-                    send_notifications_movie(movie_id, "There are no missing subtitles in this movie.")
+                _publish_nothing_missing(movie_id, path_mappings.path_replace_movie(movie["path"]), is_signalr)
                 logging.debug(f'BAZARR no missing subtitles for this movie: {movie["title"]} ({movie["year"]})')
         else:
             logging.debug(f'BAZARR cannot find this file yet (Radarr may be slow to import movie between disks?). '

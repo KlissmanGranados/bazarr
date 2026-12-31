@@ -30,6 +30,7 @@ class Event:
     service: str | None = None  # provider, translator or audio engine
     score: float | None = None
     message: str | None = None
+    manual: bool = False  # caused by a manual search pick or an upload
     extra: dict = field(default_factory=dict)
     language_name: str | None = None  # looked up from language when not given
     language_code3: str | None = None  # looked up from language when not given
@@ -59,6 +60,7 @@ class Event:
             'subtitle_path': self.subtitle_path,
             'service': self.service,
             'score': self.score,
+            'manual': self.manual,
             'extra': json.loads(json.dumps(self.extra, default=str)),
         }
 

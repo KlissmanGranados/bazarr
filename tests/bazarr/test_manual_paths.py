@@ -34,8 +34,6 @@ def manual_module(bind_wanted_database, monkeypatch):
     monkeypatch.setattr(manual, "store_subtitles_movie", _no_op)
     monkeypatch.setattr(manual, "history_log", _no_op)
     monkeypatch.setattr(manual, "history_log_movie", _no_op)
-    monkeypatch.setattr(manual, "send_notifications", _no_op)
-    monkeypatch.setattr(manual, "send_notifications_movie", _no_op)
     monkeypatch.setattr(manual.jobs_queue, "update_job_name", _no_op)
     return manual
 
@@ -141,16 +139,13 @@ def test_manual_search_accepts_empty_profile_fallback(monkeypatch, profile_id):
 
 
 def test_episode_manual_download_handles_none_audio_list_and_message_less_result(
-    manual_module, show_row_factory, episode_row_factory, job_name_updates, monkeypatch
+    manual_module, show_row_factory, episode_row_factory, job_name_updates, monkeypatch, emitted
 ):
     show_row_factory(sonarrSeriesId=5, title="Series", profileId=44)
     episode_row_factory(sonarrSeriesId=5, sonarrEpisodeId=11, title="Pilot", season=1, episode=2)
-    notifications = []
 
-    monkeypatch.setattr(manual_module.settings.general, "dont_notify_manual_actions", False)
     monkeypatch.setattr(manual_module, "get_audio_profile_languages", _no_op)
     monkeypatch.setattr(manual_module, "manual_download_subtitle", _empty_message_result)
-    monkeypatch.setattr(manual_module, "send_notifications", _record_call(notifications))
 
     result = manual_module.episode_manually_download_specific_subtitle(
         sonarr_series_id=5,
@@ -164,7 +159,7 @@ def test_episode_manual_download_handles_none_audio_list_and_message_less_result
     )
 
     assert result == ("", 204)
-    assert notifications == []
+    assert emitted == []  # a result without a message is not reported
     assert job_name_updates == [
         "Manually downloading Subtitles for Series - S01E02 - Pilot",
         "Manually downloaded Subtitles for Series - S01E02 - Pilot",
@@ -172,15 +167,12 @@ def test_episode_manual_download_handles_none_audio_list_and_message_less_result
 
 
 def test_movie_manual_download_handles_none_audio_list_and_message_less_result(
-    manual_module, movie_row_factory, job_name_updates, monkeypatch
+    manual_module, movie_row_factory, job_name_updates, monkeypatch, emitted
 ):
     movie_row_factory(radarrId=7)
-    notifications = []
 
-    monkeypatch.setattr(manual_module.settings.general, "dont_notify_manual_actions", False)
     monkeypatch.setattr(manual_module, "get_audio_profile_languages", _no_op)
     monkeypatch.setattr(manual_module, "manual_download_subtitle", _empty_message_result)
-    monkeypatch.setattr(manual_module, "send_notifications_movie", _record_call(notifications))
 
     result = manual_module.movie_manually_download_specific_subtitle(
         radarr_id=7,
@@ -193,7 +185,7 @@ def test_movie_manual_download_handles_none_audio_list_and_message_less_result(
     )
 
     assert result == ("", 204)
-    assert notifications == []
+    assert emitted == []  # a result without a message is not reported
     assert job_name_updates == [
         "Manually downloading Subtitles for Movie (2024)",
         "Manually downloaded Subtitles for Movie (2024)",

@@ -6,6 +6,7 @@ import logging
 from subliminal.subtitle import SUBTITLE_EXTENSIONS
 
 from app.event_handler import event_stream
+from app.events import publish
 from app.config import settings
 from app.database import database, TableShows, TableEpisodes, TableMovies, select
 from languages.get_languages import language_from_alpha2
@@ -69,6 +70,10 @@ def delete_subtitles(media_type, language, forced, hi, media_path, subtitles_pat
                                     reversed_subtitles_path=prr(subtitles_path),
                                     hearing_impaired=None)
 
+    event_fields = {'video_path': pr(media_path), 'subtitle_path': pr(subtitles_path), 'message': result.message,
+                    'language': language_log.split(':')[0], 'hi': language_log.endswith(':hi'),
+                    'forced': language_log.endswith(':forced')}
+
     if media_type == 'series':
         try:
             os.remove(pr(subtitles_path))
@@ -79,6 +84,7 @@ def delete_subtitles(media_type, language, forced, hi, media_path, subtitles_pat
         else:
             store_subtitles(sonarr_episode_id)
             history_log(0, sonarr_series_id, sonarr_episode_id, result)
+            publish('subtitle.deleted', 'episode', sonarr_episode_id, **event_fields)
             notify_sonarr(sonarr_series_id)
             event_stream(type='series', action='update', payload=sonarr_series_id)
             event_stream(type='episode-wanted', action='update', payload=sonarr_episode_id)
@@ -110,6 +116,7 @@ def delete_subtitles(media_type, language, forced, hi, media_path, subtitles_pat
         else:
             store_subtitles_movie(radarr_id)
             history_log_movie(0, radarr_id, result)
+            publish('subtitle.deleted', 'movie', radarr_id, **event_fields)
             notify_radarr(radarr_id)
             event_stream(type='movie-wanted', action='update', payload=radarr_id)
 

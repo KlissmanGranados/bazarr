@@ -29,8 +29,6 @@ def upload_module(bind_wanted_database, monkeypatch):
     monkeypatch.setattr(module, "store_subtitles", lambda *args, **kwargs: None)
     monkeypatch.setattr(module, "store_subtitles_movie", lambda *args, **kwargs: None)
     monkeypatch.setattr(module, "event_stream", lambda **kwargs: None)
-    monkeypatch.setattr(module, "send_notifications", lambda *args, **kwargs: None)
-    monkeypatch.setattr(module, "send_notifications_movie", lambda *args, **kwargs: None)
     monkeypatch.setattr(
         module,
         "save_subtitles",

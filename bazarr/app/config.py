@@ -173,6 +173,7 @@ validators = [
     Validator('general.subzero_mods', must_exist=True, default='', is_type_of=str),
     Validator('general.dont_notify_manual_actions', must_exist=True, default=False, is_type_of=bool),
     Validator('general.notify_if_nothing_is_missing_for_signalr_event', must_exist=True, default=False, is_type_of=bool),
+    Validator('general.notifications_migrated', must_exist=True, default=False, is_type_of=bool),
     Validator('general.hi_extension', must_exist=True, default='hi', is_type_of=str, is_in=['hi', 'cc', 'sdh']),
     Validator('general.embedded_subtitles_parser', must_exist=True, default='ffprobe', is_type_of=str,
               is_in=['ffprobe', 'mediainfo'], condition=check_parser_binary),
@@ -962,8 +963,8 @@ def save_settings(settings_items):
 
     for key, value in settings_items:
 
-        # Only the startup migration writes this flag: resetting it would overwrite the user's flow on the next start
-        if key.lower() == 'settings-flow-migrated':
+        # Only the startup migrations write these flags: resetting them would redo them on the next start
+        if key.lower() in ('settings-flow-migrated', 'settings-general-notifications_migrated'):
             continue
 
         settings_keys = key.split('-')

@@ -17,6 +17,7 @@ from subliminal_patch.core import get_subtitle_path
 from subzero.language import Language
 
 from app.config import settings
+from app.events import publish, publish_result, services
 from app.jobs_queue import JobCanceled, jobs_queue
 from subtitles.embedded import EmbeddedSubtitlesExtractionError
 from subtitles.tools import antigravity_cli, antigravity_transcriber, flow_config, groq_transcriber
@@ -253,11 +254,25 @@ def _resolve_standard_subtitle_path(video_path: str, code2: str, extension: str,
     return alongside
 
 
+# What the step running in this thread could not do without raising, and the engine that answered last
+_step_context = threading.local()
+
+
+def _report_step_error(error, service: Optional[str] = None) -> None:
+    """Note a failure a step survives (it just produces nothing), so it is still reported as a failed step."""
+    _step_context.failure = (error, service)
+
+
+def _local_video_and_media(media_type: str, media_id: int, video_path: str) -> dict:
+    return {'media_type': media_type, 'media_id': int(media_id), 'video_path': video_path}
+
+
 def extract_and_persist_embedded_subtitle(
     video_path: str,
     track: EmbeddedSubtitleTrack,
     lang_code2: Optional[str] = None,
     job_id: Optional[int] = None,
+    media: Optional[tuple[str, int]] = None,
 ) -> Optional[str]:
     """Extract an embedded subtitle track and persist it alongside the video without overwriting existing files.
 
@@ -283,12 +298,16 @@ def extract_and_persist_embedded_subtitle(
                                                check_cancel=lambda: jobs_queue.raise_if_cancel_requested(job_id))
         except EmbeddedSubtitlesExtractionError as exc:
             logger.warning('Pipeline could not extract an embedded subtitle (%s); trying the next source', exc)
+            _report_step_error(exc)
             return None
         if not extracted or not os.path.isfile(extracted):
             return None
         os.makedirs(os.path.dirname(dest_path) or '.', exist_ok=True)
         shutil.copy2(extracted, dest_path)
-        return dest_path
+    if media:
+        publish('subtitle.extracted', *media, video_path=video_path, subtitle_path=dest_path,
+                language=effective_lang, hi=bool(track.hi))
+    return dest_path
 
 
 def _notify_postprocess(subtitle_path: str, media_type: str, metadata, media_id: int) -> None:
@@ -372,13 +391,11 @@ def _index_media_subtitles(media_type: str, media_id: int, result, upgrade: Opti
         ids = (int(media_id),)
         history_log_movie(action, *ids, result, **history)
 
+    publish_result('subtitle.upgraded' if upgrade else 'subtitle.downloaded', media_type, int(media_id), result)
+
     if upgrade:
         from app.event_handler import event_stream
-        from app.notifier import send_notifications, send_notifications_movie
 
-        if hasattr(result, 'message'):
-            notify = send_notifications if media_type == 'episode' else send_notifications_movie
-            notify(*ids, result.message)
         event_stream(type='episode-history' if media_type == 'episode' else 'movie-history')
 
 
@@ -470,6 +487,7 @@ def _search_online_without_whisper(
         raise
     except Exception as exc:
         logger.warning('Online search (%s) failed for %s: %s', lang_code2, video_path, exc)
+        _report_step_error(exc)
         return None
 
     return None
@@ -600,6 +618,11 @@ def _whisper_lane_available() -> bool:
     return bool(endpoint or cloud_engine)
 
 
+def _audio_engine_failed(engine: str, error: Exception) -> None:
+    if services.is_unreachable(error):
+        services.mark_unavailable('audio', engine, error)
+
+
 def _detected_language_code2(raw) -> Optional[str]:
     """ISO 639-1 code from an engine-reported language (a code like 'ja' or a name like 'japanese')."""
     if not raw or not isinstance(raw, str):
@@ -655,6 +678,7 @@ def _transcribe_with_whisper_service(
         audio_seconds = len(audio_bytes) / _WHISPER_PCM_BYTES_PER_SECOND if audio_bytes else None
 
         segments, detected = None, None
+        _step_context.engine = cloud_engine
         if cloud_engine == 'groq':
             logger.info('Pipeline Groq transcribe (%s audio) for %s', audio_code2 or 'unknown', video_path)
             try:
@@ -668,7 +692,9 @@ def _transcribe_with_whisper_service(
                 # Never log the key: only the exception text (status or error class), no headers.
                 logger.warning('Groq transcription failed (%s)%s', exc,
                                '; falling back to local Whisper' if endpoint else '')
+                _audio_engine_failed('groq', exc)
                 if not endpoint:
+                    _report_step_error(exc, 'groq')
                     return None, None
                 segments = None
         elif cloud_engine == 'antigravity':
@@ -684,7 +710,9 @@ def _transcribe_with_whisper_service(
             except Exception as exc:
                 logger.warning('Antigravity transcription failed (%s)%s', exc,
                                '; falling back to local Whisper' if endpoint else '')
+                _audio_engine_failed('antigravity', exc)
                 if not endpoint:
+                    _report_step_error(exc, 'antigravity')
                     return None, None
                 segments = None
         if segments is None:
@@ -694,16 +722,23 @@ def _transcribe_with_whisper_service(
             params = {'task': 'transcribe', 'output': 'json', 'encode': 'false'}
             if audio_code2:
                 params['language'] = audio_code2
-            resp = _post_with_progress(job_id, audio_seconds, 'Whisper', lambda: requests.post(
-                f'{endpoint}/asr',
-                params=params,
-                files={'audio_file': ('audio_file', audio_bytes, 'application/octet-stream')},
-                timeout=timeout,
-            ))
-            resp.raise_for_status()
-            payload = resp.json()
+            _step_context.engine = 'whisperai'
+            try:
+                resp = _post_with_progress(job_id, audio_seconds, 'Whisper', lambda: requests.post(
+                    f'{endpoint}/asr',
+                    params=params,
+                    files={'audio_file': ('audio_file', audio_bytes, 'application/octet-stream')},
+                    timeout=timeout,
+                ))
+                resp.raise_for_status()
+                payload = resp.json()
+            except Exception as exc:
+                _audio_engine_failed('whisperai', exc)
+                exc.service = 'whisperai'
+                raise
             segments, detected = list(payload.get('segments') or []), payload.get('language')
 
+        services.mark_available('audio', _step_context.engine)
         _report_whisper_progress(job_id, 95, 'Saving the subtitle')
         output_code2 = audio_code2 or _detected_language_code2(detected)
         srt_text = groq_transcriber.segments_to_srt(segments)
@@ -778,15 +813,34 @@ def _attempt(run: _FlowRun, work):
     A failing step did not produce the subtitle: the flow goes on and the job reports the first error at its end. A
     requested cancel wins over the error.
     """
+    _step_context.failure = None
     try:
-        return work()
+        value = work()
     except JobCanceled:
         raise
     except Exception as exc:
         jobs_queue.raise_if_cancel_requested(run.job_id)
         logger.warning('Subtitle flow step %s failed for %s: %s', run.last_step, run.video_path, exc)
         run.error = run.error or exc
+        reported = _step_context.failure
+        _publish_step_failed(run, exc, getattr(exc, 'service', None) or (reported[1] if reported else None))
         return None
+    if _step_context.failure:
+        _publish_step_failed(run, *_step_context.failure)
+    return value
+
+
+def _publish_step_failed(run: _FlowRun, error: Exception, service: Optional[str]) -> None:
+    reason = services.scrub(error) or type(error).__name__
+    publish('step.failed', **_local_video_and_media(run.media_type, run.media_id, run.video_path), service=service,
+            message=f'The {run.last_step} step failed: {reason}', extra={'step': run.last_step})
+
+
+def _publish_no_result(run: _FlowRun, targets: list[str]) -> None:
+    code, forced, hi = _split_target(targets[0]) if len(targets) == 1 else (None, False, False)
+    publish('flow.no_result', **_local_video_and_media(run.media_type, run.media_id, run.video_path), language=code,
+            hi=hi, forced=forced, message=f'No subtitle found for {", ".join(targets)}.',
+            extra={'targets': list(targets)})
 
 
 def _job_result(run: _FlowRun, result: dict) -> dict:
@@ -831,7 +885,8 @@ def _run_existing_step(run: _FlowRun, targets: list[str]) -> list[str]:
         if embedded_target is not None and embedded_target.hi == hi:
             run.tried.add(target)
             persisted = extract_and_persist_embedded_subtitle(run.video_path, embedded_target, lang_code2=code,
-                                                              job_id=run.job_id)
+                                                              job_id=run.job_id,
+                                                              media=(run.media_type, int(run.media_id)))
             if persisted:
                 run.resolved.append(persisted)
                 _notify_postprocess(persisted, run.media_type, run.metadata, int(run.media_id))
@@ -906,6 +961,7 @@ def _resolve_translation_source(run: _FlowRun, targets: list[str]) -> Optional[t
                     run.video_path, emb_src,
                     lang_code2=emb_src.language_code2 or (None if src == AUTO_SOURCE_LANG else src),
                     job_id=run.job_id,
+                    media=(run.media_type, int(run.media_id)),
                 )
                 if persisted_src:
                     _notify_postprocess(persisted_src, run.media_type, run.metadata, int(run.media_id))
@@ -1030,6 +1086,8 @@ def _continue_flow(run: _FlowRun, targets: list[str], lane: str) -> dict:
     # Adaptive searching spaces out a scheduled search that was really tried and ended without a subtitle
     if run.trigger == 'wanted':
         _record_failed_attempts(run, [target for target in targets if target in run.tried])
+    if targets:
+        _publish_no_result(run, targets)
 
     if not targets:
         status = 'resolved'
@@ -1216,6 +1274,38 @@ def _find_existing_whisper_subtitle(video_path: str) -> tuple[Optional[str], Opt
     return None, None
 
 
+def _record_transcription(run: _FlowRun, subtitle_path: str, code2: str, engine: str) -> None:
+    """Record the transcription in history, with the engine as provider, and report the file.
+
+    The row has no score: the upgrade task selects rows whose score can be beaten, and it leaves a transcription
+    alone, as it did when the flow recorded none.
+    """
+    try:
+        from languages.get_languages import language_from_alpha2
+        from subtitles.processing import ProcessSubtitlesResult
+
+        language = language_from_alpha2(code2) or code2
+        reverse = (path_mappings.path_replace_reverse if run.media_type == 'episode'
+                   else path_mappings.path_replace_reverse_movie)
+        result = ProcessSubtitlesResult(
+            message=f'{language} subtitles generated from audio by {engine}.',
+            reversed_path=reverse(run.video_path), downloaded_language_code2=code2, downloaded_provider=engine,
+            score=None, forced=False, subtitle_id=None, reversed_subtitles_path=reverse(subtitle_path),
+            hearing_impaired=False)
+
+        if run.media_type == 'episode':
+            from sonarr.history import history_log
+            history_log(1, run.metadata.sonarrSeriesId, int(run.media_id), result)
+        else:
+            from radarr.history import history_log_movie
+            history_log_movie(1, int(run.media_id), result)
+    except Exception:
+        logger.warning('Unable to record the transcription %s in history', subtitle_path, exc_info=True)
+
+    publish('subtitle.generated', **_local_video_and_media(run.media_type, run.media_id, run.video_path),
+            subtitle_path=subtitle_path, language=code2, service=engine)
+
+
 def _transcribe_and_persist(run: _FlowRun, targets: list[str]) -> tuple[Optional[str], Optional[str], str]:
     """Return (whisper_path, code2, failure status) of Video.Whisper.<lang>.srt, transcribing only if needed.
 
@@ -1238,6 +1328,7 @@ def _transcribe_and_persist(run: _FlowRun, targets: list[str]) -> tuple[Optional
         return whisper_path, existing_lang, ''
 
     run.tried.update(targets)
+    _step_context.engine = None
     srt_text, output_code2 = _transcribe_with_whisper_service(
         video_path=run.video_path,
         preferred_audio_lang=preferred_audio_lang,
@@ -1264,6 +1355,8 @@ def _transcribe_and_persist(run: _FlowRun, targets: list[str]) -> tuple[Optional
             fh.write(srt_text)
         logger.info('Pipeline persisted audio transcription: %s (lang=%s)', whisper_path, lang_code2)
         _notify_postprocess(whisper_path, run.media_type, run.metadata, int(run.media_id))
+        _record_transcription(run, whisper_path, lang_code2,
+                              _step_context.engine or _whisper_engine_settings()[1] or 'whisperai')
     return whisper_path, lang_code2, ''
 
 

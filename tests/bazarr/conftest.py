@@ -19,6 +19,40 @@ def api_key():
     return API_KEY
 
 
+@pytest.fixture(autouse=True)
+def emitted(monkeypatch):
+    """Events emitted during the test, instead of being delivered in the background.
+
+    Media records are not read unless the test asks for them, so no test reaches the configured database for a title.
+    """
+    from app.events import delivery, publisher, services
+
+    events = []
+    monkeypatch.setattr(delivery, "emit", events.append)
+    monkeypatch.setattr(publisher, "_load_media", lambda media_type, media_id: {})
+    services.reset()
+    yield events
+
+
+@pytest.fixture
+def media_records(memory_session, monkeypatch):
+    """A series, an episode and a movie that events read their titles from."""
+    import app.database as app_database
+    from app.database import TableEpisodes, TableMovies, TableShows
+    from app.events import publisher
+
+    memory_session.add(TableShows(path="/tv/show", sonarrSeriesId=7, title="Show", year="2020", imdbId="tt1",
+                                  tvdbId=1))
+    memory_session.commit()
+    memory_session.add(TableEpisodes(sonarrEpisodeId=42, sonarrSeriesId=7, path="/tv/show/ep.mkv", season=1,
+                                     episode=2, title="Pilot"))
+    memory_session.add(TableMovies(radarrId=5, path="/movies/m.mkv", title="Film", year="2019", tmdbId=2))
+    memory_session.commit()
+    monkeypatch.setattr(app_database, "database", memory_session)
+    monkeypatch.setattr(publisher, "_load_media", publisher._query_media)
+    return memory_session
+
+
 @pytest.fixture
 def indexed_subtitles(memory_session, monkeypatch):
     """Point is_indexed_subtitle_path at the in-memory session. Call the returned function to index a path."""
