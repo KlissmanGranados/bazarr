@@ -10,6 +10,7 @@ from utilities.central import restart_bazarr, stop_bazarr
 from time import sleep
 
 from api import api_bp
+from .events import flush as flush_events
 from .ui import ui_bp
 from .oidc import oidc_bp
 from .get_args import args
@@ -98,6 +99,8 @@ class Server:
             pass
 
     def close_all(self):
+        # Delivery reads the destinations, so it goes before the database is closed
+        flush_events(timeout=10)
         print("Closing database...")
         close_database()
         if self.server:

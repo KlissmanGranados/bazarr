@@ -78,7 +78,8 @@ def test_payload_without_subtitle_keeps_null_subtitle_path():
 def test_variables_reuse_the_command_placeholder_names():
     from utilities.post_processing import pp_replace
 
-    variables = make_event(hi=True, language_name="English", language_code3="eng").variables()
+    # an upload command gets the language with its modifier
+    variables = make_event("subtitle.uploaded", hi=True, language_name="English", language_code3="eng").variables()
     names = ["directory", "episode", "episode_name", "subtitles", "subtitles_language",
              "subtitles_language_code2", "subtitles_language_code3", "subtitles_language_code2_dot",
              "subtitles_language_code3_dot", "episode_language", "episode_language_code2",

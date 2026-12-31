@@ -106,7 +106,7 @@ def test_a_generated_subtitle_publishes_generated_and_is_recorded(flow, emitted,
     assert event.subtitle_path.endswith(".Whisper.ja.srt")
     [(args, _kwargs)] = flow.history
     action, series_id, episode_id, result = args
-    assert (action, series_id, episode_id, result.provider, result.language_code) == (1, 7, 42, "whisperai", "ja")
+    assert (action, series_id, episode_id, result.provider, result.language_code) == (8, 7, 42, "whisperai", "ja")
     assert (result.path, result.subs_path) == (flow.video, event.subtitle_path)
     # No score: the upgrade task selects rows whose score can be beaten, and it must leave a transcription alone
     assert result.score is None
@@ -227,7 +227,7 @@ def test_a_track_extracted_by_the_flow_publishes_extracted(flow, emitted, monkey
 
 @pytest.mark.parametrize("engine_name", ["whisperai", "groq", "antigravity"])
 def test_the_origin_of_a_transcription_names_its_engine(engine_name):
-    entry = SimpleNamespace(action=1, provider=engine_name, score=1, score_out_of=360, description="")
+    entry = SimpleNamespace(action=8, provider=engine_name, score=None, score_out_of=None, description="")
 
     assert origin._from_history(entry) == {"kind": "generated", "provider": None, "score": None, "translator": None,
                                            "source_language": None, "engine": engine_name}

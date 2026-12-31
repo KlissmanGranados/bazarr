@@ -772,6 +772,8 @@ class _FlowRun:
     tried: set = field(default_factory=set)
     # Subtitles to replace with better ones; when given, the run is an upgrade and only searches
     upgrades: list = field(default_factory=list)
+    # Steps already reported as failed, carried from job to job
+    failed: set = field(default_factory=set)
 
     @property
     def label(self) -> str:
@@ -807,11 +809,12 @@ def _enter_step(run: _FlowRun, step: str) -> None:
         job.flow_step = step
 
 
-def _attempt(run: _FlowRun, work):
+def _attempt(run: _FlowRun, work, missed):
     """Run the work of one step and return its value, or None when it failed.
 
     A failing step did not produce the subtitle: the flow goes on and the job reports the first error at its end. A
-    requested cancel wins over the error.
+    requested cancel wins over the error. ``missed`` receives the value and tells whether the step left something
+    unproduced; only then is it reported as failed.
     """
     _step_context.failure = None
     try:
@@ -823,14 +826,18 @@ def _attempt(run: _FlowRun, work):
         logger.warning('Subtitle flow step %s failed for %s: %s', run.last_step, run.video_path, exc)
         run.error = run.error or exc
         reported = _step_context.failure
-        _publish_step_failed(run, exc, getattr(exc, 'service', None) or (reported[1] if reported else None))
+        if missed(None):
+            _publish_step_failed(run, exc, getattr(exc, 'service', None) or (reported[1] if reported else None))
         return None
-    if _step_context.failure:
+    if _step_context.failure and missed(value):
         _publish_step_failed(run, *_step_context.failure)
     return value
 
 
 def _publish_step_failed(run: _FlowRun, error: Exception, service: Optional[str]) -> None:
+    if run.last_step in run.failed:
+        return
+    run.failed.add(run.last_step)
     reason = services.scrub(error) or type(error).__name__
     publish('step.failed', **_local_video_and_media(run.media_type, run.media_id, run.video_path), service=service,
             message=f'The {run.last_step} step failed: {reason}', extra={'step': run.last_step})
@@ -1001,7 +1008,8 @@ def _enqueue_flow_job(run: _FlowRun, job_name: str, func: str, kwargs: dict, lan
         args=[],
         kwargs={'media_type': run.media_type, 'media_id': int(run.media_id), **kwargs,
                 'flow_done': list(run.done), **_translation_options(run.source_language, run.original_format),
-                **({'flow_tried': sorted(run.tried)} if run.tried else {})},
+                **({'flow_tried': sorted(run.tried)} if run.tried else {}),
+                **({'flow_failed': sorted(run.failed)} if run.failed else {})},
         is_progress=True,
         is_cancellable=True,
         queue_lane=lane,
@@ -1057,7 +1065,7 @@ def _continue_flow(run: _FlowRun, targets: list[str], lane: str) -> dict:
                 continue
             # The source is resolved here so the translation job knows which file it consumes.
             _enter_step(run, step)
-            source = _attempt(run, lambda: _resolve_translation_source(run, plain))
+            source = _attempt(run, lambda: _resolve_translation_source(run, plain), lambda found: not found)
             run.done.append(step)
             if source:
                 _enqueue_translation(run, source[0], source[1], targets, step, flow_config.waits_for_sync(step))
@@ -1074,7 +1082,10 @@ def _continue_flow(run: _FlowRun, targets: list[str], lane: str) -> dict:
             )
             return {'status': 'queued_search', 'resolved': run.resolved, 'next_stage': 'search'}
         _enter_step(run, step)
-        remaining = _attempt(run, lambda: _SEARCH_LANE_STEPS[step](run, targets))
+        remaining = _attempt(
+            run, lambda: _SEARCH_LANE_STEPS[step](run, targets),
+            # An upgrade's targets are on disk already, so only what it returns says whether it found them
+            lambda left: left if left is not None else run.upgrades or _drop_targets_on_disk(run, targets))
         # A step that failed halfway may still have produced some of the targets
         targets = _drop_targets_on_disk(run, targets) if remaining is None else remaining
         run.done.append(step)
@@ -1227,6 +1238,7 @@ def run_pipeline_search_stage(
     source_language: Optional[str] = None,
     original_format: Optional[bool] = None,
     flow_tried: Optional[Iterable[str]] = None,
+    flow_failed: Optional[Iterable[str]] = None,
     upgrades: Optional[list] = None,
 ) -> dict:
     """Search-lane job (lane='search'): run the flow from the first step not yet done.
@@ -1240,7 +1252,7 @@ def run_pipeline_search_stage(
     run = _FlowRun(media_type, int(media_id), metadata, video_path,
                    _load_existing_subtitles(media_type, int(media_id)), trigger=trigger, job_id=job_id,
                    done=list(flow_done or []), source_language=source_language, original_format=original_format,
-                   tried=set(flow_tried or ()), upgrades=list(upgrades or []))
+                   tried=set(flow_tried or ()), upgrades=list(upgrades or []), failed=set(flow_failed or ()))
 
     if run.upgrades:
         # Kept as the upgrade task wrote them: their subtitles are on disk on purpose
@@ -1277,8 +1289,8 @@ def _find_existing_whisper_subtitle(video_path: str) -> tuple[Optional[str], Opt
 def _record_transcription(run: _FlowRun, subtitle_path: str, code2: str, engine: str) -> None:
     """Record the transcription in history, with the engine as provider, and report the file.
 
-    The row has no score: the upgrade task selects rows whose score can be beaten, and it leaves a transcription
-    alone, as it did when the flow recorded none.
+    It has its own history action, 8 (generated from audio), which the upgrade task never reads: what it selects
+    stays as if nothing had been recorded.
     """
     try:
         from languages.get_languages import language_from_alpha2
@@ -1295,10 +1307,10 @@ def _record_transcription(run: _FlowRun, subtitle_path: str, code2: str, engine:
 
         if run.media_type == 'episode':
             from sonarr.history import history_log
-            history_log(1, run.metadata.sonarrSeriesId, int(run.media_id), result)
+            history_log(8, run.metadata.sonarrSeriesId, int(run.media_id), result)
         else:
             from radarr.history import history_log_movie
-            history_log_movie(1, int(run.media_id), result)
+            history_log_movie(8, int(run.media_id), result)
     except Exception:
         logger.warning('Unable to record the transcription %s in history', subtitle_path, exc_info=True)
 
@@ -1370,6 +1382,7 @@ def run_pipeline_whisper_stage(
     flow_done: Optional[Iterable[str]] = None,
     original_format: Optional[bool] = None,
     flow_tried: Optional[Iterable[str]] = None,
+    flow_failed: Optional[Iterable[str]] = None,
 ) -> dict:
     """Audio step (lane='whisper', concurrency=1): transcribe the main audio and translate it if needed."""
     jobs_queue.raise_if_cancel_requested(job_id)
@@ -1384,7 +1397,7 @@ def run_pipeline_whisper_stage(
     run = _FlowRun(media_type, int(media_id), metadata, video_path,
                    _load_existing_subtitles(media_type, int(media_id)), trigger=trigger, job_id=job_id,
                    done=list(flow_done), original_format=original_format,
-                   tried=set(flow_tried or ()))
+                   tried=set(flow_tried or ()), failed=set(flow_failed or ()))
 
     targets = _drop_targets_on_disk(run, _resolve_targets(media_type, media_id, target_languages))
     if not targets:
@@ -1395,7 +1408,8 @@ def run_pipeline_whisper_stage(
     plain = _plain_targets(targets)
     if plain and (not queued_by_flow or 'audio' in order):
         _enter_step(run, 'audio')
-        transcription = _attempt(run, lambda: _transcribe_and_persist(run, plain))
+        transcription = _attempt(run, lambda: _transcribe_and_persist(run, plain),
+                                 lambda made: not (made and made[0]))
         whisper_path, lang_code2, failure = transcription or (None, None, 'no_result')
     else:
         whisper_path, lang_code2 = None, None
@@ -1438,6 +1452,7 @@ def run_pipeline_translate_stage(
     trigger: str = 'import',
     source_language: Optional[str] = None,
     flow_tried: Optional[Iterable[str]] = None,
+    flow_failed: Optional[Iterable[str]] = None,
 ) -> dict:
     """Translation job (lane='translate', concurrency=1): translate the source subtitle to each target language.
 
@@ -1452,7 +1467,7 @@ def run_pipeline_translate_stage(
     run = _FlowRun(media_type, int(media_id), metadata, video_path,
                    _load_existing_subtitles(media_type, int(media_id)), trigger=trigger, job_id=job_id,
                    done=list(flow_done or []), source_language=source_language, original_format=original_format,
-                   tried=set(flow_tried or ()))
+                   tried=set(flow_tried or ()), failed=set(flow_failed or ()))
 
     preserve_format = (
         bool(getattr(settings.translator, 'auto_translate_original_format', True))
@@ -1494,7 +1509,7 @@ def run_pipeline_translate_stage(
     status = 'missing_source'
     if source_available:
         run.last_step = 'translate'
-        _attempt(run, translate_missing)
+        _attempt(run, translate_missing, lambda _: _drop_targets_on_disk(run, missing))
         status = 'completed' if run.error is None else 'no_result'
     if missing and flow_done is not None:
         status = _continue_flow(run, missing, 'translate')['status']

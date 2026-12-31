@@ -277,8 +277,11 @@ class Subtitles(Resource):
                                                              video_path=video_path)
                 if modded_subtitles_path:
                     postprocess_subtitles(modded_subtitles_path, media_type, metadata, id)
+                    # Removing HI writes a file without the HI tag, and a renamed one loses the forced tag too
+                    renamed = modded_subtitles_path != subtitles_path
                     publish('subtitle.modified', media_type, id, video_path=video_path,
-                            subtitle_path=modded_subtitles_path, language=language, hi=hi, forced=forced,
+                            subtitle_path=modded_subtitles_path, language=language.split(':')[0],
+                            hi=hi and action != 'remove_HI', forced=forced and not renamed,
                             extra={'action': action})
             except OSError:
                 return 'Unable to edit subtitles file. Check logs.', 409

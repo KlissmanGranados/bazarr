@@ -66,8 +66,10 @@ class Event:
 
     def variables(self) -> dict[str, str]:
         """Template variables, named like the post-processing command placeholders."""
-        modifier = ' HI' if self.hi else ' forced' if self.forced else ''
-        suffix = ':hi' if self.hi else ':forced' if self.forced else ''
+        # the download commands get the language, name and codes, without the hi or forced modifier
+        plain = self.name in ('subtitle.downloaded', 'subtitle.upgraded')
+        modifier = '' if plain else ' HI' if self.hi else ' forced' if self.forced else ''
+        suffix = '' if plain else ':hi' if self.hi else ':forced' if self.forced else ''
         name = self._language_name()
         code3 = self.language_code3 or (alpha3_from_alpha2(self.language) if self.language else None)
         code2 = f'{self.language}{suffix}' if self.language else None

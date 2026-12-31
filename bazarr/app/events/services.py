@@ -29,7 +29,10 @@ def _hide_url(match) -> str:
 
 def scrub(text) -> str:
     """Remove from a failure text whatever may carry credentials: URLs beyond their host, and keys or tokens."""
-    text = re.sub(r'[A-Za-z][A-Za-z0-9+.-]*://[^\s\'"<>)\]]+', _hide_url, str(text))
+    # the whole value of a header that authorizes: its scheme and everything after it
+    text = re.sub(r'((?:authorization|cookie|x-[\w-]*(?:key|token|auth)[\w-]*)["\']?\s*[:=]\s*)'
+                  r'("[^"\r\n]*"|\'[^\'\r\n]*\'|[^\r\n]+)', r'\1[hidden]', str(text), flags=re.IGNORECASE)
+    text = re.sub(r'[A-Za-z][A-Za-z0-9+.-]*://[^\s\'"<>)\]]+', _hide_url, text)
     text = re.sub(r'\burl: \S+', 'url: [hidden]', text, flags=re.IGNORECASE)
     return re.sub(r'((?:api[_-]?key|token|password|passkey|secret|authorization|key)["\']?\s*[=:]\s*["\']?'
                   r'(?:Bearer\s+)?|Bearer\s+)[^\s&,\'"}]+', r'\1[hidden]', text, flags=re.IGNORECASE)
@@ -80,6 +83,12 @@ def mark_available(kind: str, service: str) -> None:
     with _lock:
         _unavailable.pop((kind, service), None)
         _announced.discard((kind, service))
+
+
+def in_outage(kind: str) -> list[str]:
+    """Services reported as unavailable that have not answered since, including those whose wait is over."""
+    with _lock:
+        return [service for service_kind, service in _announced if service_kind == kind]
 
 
 def unavailable(kind: str | None = None) -> list[dict]:

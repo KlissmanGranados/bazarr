@@ -104,6 +104,7 @@ class LapseSyncer(SubSyncer):
             if result['parts'] > 1:
                 message += f" The subtitles were split in {result['parts']} parts."
             os.replace(srtout, srt_path)
+            self.rewritten = True
             # sync_subtitles() checks this
             self.sync_result = {'sync_was_successful': True}
             self._log_history(message, video_path, srt_path, srt_lang, hi, forced, sonarr_series_id,

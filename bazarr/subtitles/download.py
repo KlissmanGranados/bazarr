@@ -8,6 +8,7 @@ import subliminal
 
 from subzero.language import Language
 from subliminal_patch.core import save_subtitles
+from subliminal_patch.extensions import provider_registry
 from subliminal_patch.core_persistent import download_best_subtitles
 
 from app.config import settings, get_array_from
@@ -135,11 +136,11 @@ def generate_subtitles(path, languages, audio_language, sceneName, title, media_
                                                                            min_score=int(min_score),
                                                                            hearing_impaired=hi_mode,
                                                                            use_original_format=original_format in (1, "1", "True", True))
+                            _mark_working_providers(pool, providers, language)
 
                     except Exception as e:
                         logging.exception(f'BAZARR Error downloading Subtitles for this file {path}: {str(e)}')
                         return None
-                    _mark_working_providers(pool, providers)
 
                 if downloaded_subtitles:
                     for video, subtitles in downloaded_subtitles.items():
@@ -208,12 +209,15 @@ def generate_subtitles(path, languages, audio_language, sceneName, title, media_
     logging.debug(f'BAZARR Ended searching Subtitles for file: {path}')
 
 
-def _mark_working_providers(pool, providers) -> None:
-    """A provider reported as unavailable that just took part in a search without being discarded works again."""
+def _mark_working_providers(pool, providers, language=None) -> None:
+    """End the outage of the providers that just answered a search without being discarded for an error."""
     discarded = getattr(pool, 'discarded_providers', None) or set()
-    for state in services.unavailable('provider'):
-        if state['service'] in providers and state['service'] not in discarded:
-            services.mark_available('provider', state['service'])
+    for name in services.in_outage('provider'):
+        # A provider that does not support the language was not asked
+        supported = name in provider_registry.names() and provider_registry[name].languages
+        if name in providers and name not in discarded and (not supported or language is None
+                                                            or language in supported):
+            services.mark_available('provider', name)
 
 
 def _blacklist_unusable_subtitles(video, subtitles, media_type, language, failed_subtitle=None):

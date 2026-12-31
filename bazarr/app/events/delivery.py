@@ -106,6 +106,10 @@ def emit(event: Event) -> None:
         logging.error(f'BAZARR unable to queue event {event.name}: {type(error).__name__}')
 
 
-def flush() -> None:
-    """Block until every emitted event has been delivered."""
-    _queue.join()
+def flush(timeout: float | None = None) -> bool:
+    """Wait until every emitted event has been delivered, at most ``timeout`` seconds. False when some are left."""
+    with _queue.all_tasks_done:
+        delivered = _queue.all_tasks_done.wait_for(lambda: not _queue.unfinished_tasks, timeout)
+    if not delivered:
+        logging.warning(f'BAZARR notifications not delivered within {timeout} seconds are lost')
+    return delivered

@@ -169,16 +169,15 @@ def test_processing_a_manual_pick_marks_its_sync_as_manual(quiet_processing, mon
     assert [sync.get("manual", False) for sync in syncs] == [True, False]
 
 
-@pytest.mark.parametrize("success, debug, expected", [(True, False, ["subtitle.modified"]), (False, False, []),
-                                                      (True, True, [])])
-def test_a_sync_that_rewrote_the_file_publishes_modified(monkeypatch, emitted, success, debug, expected):
+@pytest.mark.parametrize("rewritten, expected", [(True, ["subtitle.modified"]), (False, [])])
+def test_a_sync_that_rewrote_the_file_publishes_modified(monkeypatch, emitted, rewritten, expected):
     from subtitles import sync
 
-    syncer = SimpleNamespace(sync=lambda **_kw: None, sync_result={"sync_was_successful": success})
+    syncer = SimpleNamespace(sync=lambda **_kw: None, sync_result={"sync_was_successful": rewritten},
+                             rewritten=rewritten)
     monkeypatch.setattr(sync, "_create_subsyncer", lambda: syncer)
     monkeypatch.setattr(sync.jobs_queue, "update_job_progress", lambda **_kw: None)
     monkeypatch.setattr(sync.jobs_queue, "update_job_name", lambda **_kw: None)
-    monkeypatch.setitem(settings.subsync, "debug", debug)
     monkeypatch.setitem(settings.subsync, "use_subsync_threshold", False)
 
     sync.sync_subtitles("/v/a.mkv", "/v/a.es.srt", "es:hi", False, True, 0, sonarr_series_id=7,
@@ -247,6 +246,8 @@ def translation(monkeypatch, tmp_path):
         def translate(job_id=None):
             if candidate in failures:
                 raise failures[candidate]
+            with open(kwargs["dest_srt_file"], "a") as handle:
+                handle.write("x")
             return kwargs["dest_srt_file"]
         return SimpleNamespace(translate=translate)
 

@@ -7,7 +7,7 @@ import os
 from subliminal_patch.core import get_subtitle_path
 from subzero.language import Language
 
-from .core.post_translation import run_post_translation_hook
+from .core.post_translation import extract_audio_language_info, run_post_translation_hook
 from .core.translator_utils import (
     convert_language_codes,
     format_translation_job_name,
@@ -128,6 +128,14 @@ def _cleanup_partial_output(dest_path, existed_before):
         logging.debug(f'Unable to remove partial translation output {dest_path}: {cleanup_err}')
 
 
+def _file_state(path):
+    try:
+        stat = os.stat(path)
+    except (OSError, TypeError):
+        return None
+    return stat.st_mtime_ns, stat.st_size
+
+
 def translate_subtitles_file(video_path, source_srt_file, from_lang, to_lang, forced, hi,
                              media_type, sonarr_series_id, sonarr_episode_id, radarr_id, metadata,
                              original_format=False, job_id=None):
@@ -186,6 +194,7 @@ def translate_subtitles_file(video_path, source_srt_file, from_lang, to_lang, fo
             dest_extension = get_translation_extension(source_srt_file, original_format, candidate)
             candidate_dest = _resolve_dest_srt_file(video_path, lang_obj, dest_extension, forced, hi)
             existed_before = os.path.exists(candidate_dest)
+            state_before = _file_state(candidate_dest)
             logging.debug(f'Trying translator {candidate} -> {candidate_dest} '
                           f'(original_format={original_format}, ext={dest_extension})')
 
@@ -214,6 +223,8 @@ def translate_subtitles_file(video_path, source_srt_file, from_lang, to_lang, fo
                 used_translator = candidate
                 dest_srt_file = attempt_result if isinstance(attempt_result, str) and attempt_result else candidate_dest
                 result = attempt_result
+                # A translator may answer without writing anything, for a source with no lines
+                written = _file_state(dest_srt_file) not in (None, state_before)
                 if idx > 0:
                     logging.info(f"Translation succeeded with fallback provider '{candidate}' for {source_srt_file} "
                                  f"(primary was '{chain[0]}')")
@@ -247,9 +258,15 @@ def translate_subtitles_file(video_path, source_srt_file, from_lang, to_lang, fo
             radarr_id=radarr_id,
             metadata=metadata,
         )
-        publish('subtitle.translated', media_type, sonarr_episode_id if media_type != 'movie' else radarr_id,
-                video_path=video_path, subtitle_path=dest_srt_file, language=orig_to_lang, hi=bool(hi),
-                forced=bool(forced), service=used_translator)
+        if written:
+            # The values the post-translation command gets
+            audio_language, audio_code2, audio_code3 = extract_audio_language_info(metadata)
+            publish('subtitle.translated', media_type, sonarr_episode_id if media_type != 'movie' else radarr_id,
+                    video_path=video_path, subtitle_path=dest_srt_file, language=orig_to_lang, hi=bool(hi),
+                    forced=bool(forced), service=used_translator,
+                    score=getattr(settings.translator, 'default_score', 50),
+                    extra={'episode_language': audio_language, 'episode_language_code2': audio_code2,
+                           'episode_language_code3': audio_code3})
         if metadata is not None:
             from api.subtitles.subtitles import postprocess_subtitles
             # Manual API translations include metadata for library refresh; automated fallback

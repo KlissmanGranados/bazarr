@@ -287,11 +287,11 @@ def test_queue_finished_is_sent_once_when_the_last_flow_job_ends(queue, emitted)
     run_queue(queue)
 
     [event] = emitted
-    assert (event.name, event.extra) == ("queue.finished", {"finished": 1, "failed": 1})
+    assert (event.name, event.extra) == ("queue.finished", {"finished": 1, "failed": 1, "cancelled": 0})
 
     feed(queue, "d")
     run_queue(queue)
-    assert emitted[1].extra == {"finished": 1, "failed": 0}
+    assert emitted[1].extra == {"finished": 1, "failed": 0, "cancelled": 0}
 
 
 def test_queue_finished_waits_for_the_job_a_step_handed_off_to(queue, emitted, monkeypatch):
@@ -305,7 +305,7 @@ def test_queue_finished_waits_for_the_job_a_step_handed_off_to(queue, emitted, m
     assert emitted == []
     run_queue(queue)
 
-    assert [e.extra for e in emitted] == [{"finished": 2, "failed": 0}]
+    assert [e.extra for e in emitted] == [{"finished": 2, "failed": 0, "cancelled": 0}]
 
 
 def test_queue_finished_counts_when_the_rest_of_the_queue_is_removed(queue, emitted):
@@ -315,11 +315,11 @@ def test_queue_finished_counts_when_the_rest_of_the_queue_is_removed(queue, emit
 
     queue.remove_job_from_pending_queue(second)
 
-    assert [e.extra for e in emitted] == [{"finished": 1, "failed": 0}]
+    assert [e.extra for e in emitted] == [{"finished": 1, "failed": 0, "cancelled": 1}]
 
 
-def test_queue_finished_is_not_sent_when_nothing_ran(queue, emitted):
+def test_queue_finished_is_sent_when_every_pending_job_is_removed(queue, emitted):
     feed(queue, "a")
     queue.empty_jobs_queue("pending")
 
-    assert emitted == []
+    assert [e.extra for e in emitted] == [{"finished": 0, "failed": 0, "cancelled": 1}]

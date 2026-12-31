@@ -188,6 +188,7 @@ class JobsQueue:
         self._open_flow_jobs = set()
         self._flow_finished = 0
         self._flow_failed = 0
+        self._flow_cancelled = 0
         
         # Add locks for thread safety
         self._queue_lock = RLock()  # Reentrant lock for nested operations
@@ -635,19 +636,25 @@ class JobsQueue:
         if job.queue_lane is None:
             return
         with self._queue_lock:
+            if job.job_id not in self._open_flow_jobs:
+                return
             self._open_flow_jobs.discard(job.job_id)
             if job.status == 'completed':
                 self._flow_finished += 1
             elif job.status == 'failed':
                 self._flow_failed += 1
-            finished, failed = self._flow_finished, self._flow_failed
-            if self._open_flow_jobs or not (finished or failed):
+            else:  # canceled while running, or removed before it ran
+                self._flow_cancelled += 1
+            if self._open_flow_jobs:
                 return
-            self._flow_finished = self._flow_failed = 0
+            counts = {'finished': self._flow_finished, 'failed': self._flow_failed,
+                      'cancelled': self._flow_cancelled}
+            self._flow_finished = self._flow_failed = self._flow_cancelled = 0
 
         from app.events import publish
-        publish('queue.finished', extra={'finished': finished, 'failed': failed},
-                message=f'All subtitle jobs have finished: {finished} completed, {failed} failed.')
+        publish('queue.finished', extra=counts,
+                message=f"All subtitle jobs have finished: {counts['finished']} completed, {counts['failed']} failed, "
+                        f"{counts['cancelled']} cancelled.")
 
     @staticmethod
     def _run_callbacks_of_removed_jobs(jobs):

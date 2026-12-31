@@ -324,6 +324,7 @@ class SubSyncer:
                 if not settings.subsync.debug:
                     os.remove(self.srtin)
                     os.rename(self.srtout, self.srtin)
+                    self.rewritten = True
 
                     offset_seconds = result['offset_seconds'] or 0
                     framerate_scale_factor = result['framerate_scale_factor'] or 0

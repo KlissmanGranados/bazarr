@@ -225,7 +225,7 @@ def manual_upload_subtitle(path, language, forced, hi, media_type, subtitle, fil
         provider = "manual"
         event_fields = {'video_path': path, 'subtitle_path': subtitle_path, 'message': result.message,
                         'language': alpha2_from_alpha3(language), 'language_code3': language, 'hi': bool(hi),
-                        'forced': bool(forced), 'service': provider, 'manual': True,
+                        'forced': bool(forced), 'service': provider, 'manual': True, 'score': 100,
                         'extra': {'episode_language': audio_language['name'],
                                   'episode_language_code2': audio_language['code2'],
                                   'episode_language_code3': audio_language['code3'],

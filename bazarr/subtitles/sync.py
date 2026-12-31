@@ -137,8 +137,8 @@ def _sync_subtitles(video_path, srt_path, srt_lang, forced, hi, percent_score, s
             else:
                 # sync() swallows its own errors and leaves sync_result unset; only an accepted alignment is a success
                 success = bool(subsync.sync_result and subsync.sync_result.get('sync_was_successful'))
-            # A debug run leaves the subtitles file as it was
-            if success and not settings.subsync.debug:
+            # Whether the file was rewritten is up to the engine: a debug run of ffsubsync leaves it as it was
+            if getattr(subsync, 'rewritten', False):
                 code, _, modifier = str(srt_lang).partition(':')
                 publish('subtitle.modified', 'episode' if sonarr_episode_id else 'movie',
                         sonarr_episode_id or radarr_id, video_path=video_path, subtitle_path=srt_path,

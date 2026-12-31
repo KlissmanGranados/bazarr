@@ -20,11 +20,11 @@ _DOWNLOADED = (1, 2, 3)
 _UPLOADED = 4
 _TRANSLATED = 6
 _EXTRACTED = 7
-_ORIGIN_ACTIONS = (_DELETED, *_DOWNLOADED, _UPLOADED, _TRANSLATED, _EXTRACTED)
+_GENERATED = 8  # from audio
+_ORIGIN_ACTIONS = (_DELETED, *_DOWNLOADED, _UPLOADED, _TRANSLATED, _EXTRACTED, _GENERATED)
 
 _TRANSLATION_SOURCE = re.compile(r'^(.+?) subtitles translated to ')
 _UNKNOWN_SOURCES = ('Auto-detected', 'Unknown')
-_AUDIO_ENGINES = ('whisperai', 'groq', 'antigravity')
 
 # <video>.<marker>.<language>[.<modifier>].<extension>
 _MARKER = re.compile(rf'\.({TRANSLATED_SUBTITLE_MARKER}|{WHISPER_SUBTITLE_MARKER})'
@@ -52,7 +52,7 @@ def _from_history(entry):
         source = match.group(1) if match else None
         return _origin('translated', translator=entry.provider,
                        source_language=None if source in _UNKNOWN_SOURCES else source)
-    if entry.provider in _AUDIO_ENGINES:
+    if entry.action == _GENERATED or entry.provider == 'whisperai':
         return _origin('generated', engine=entry.provider)
     score = round(entry.score * 100 / entry.score_out_of) if entry.score and entry.score_out_of else None
     return _origin('downloaded', provider=entry.provider, score=score)
