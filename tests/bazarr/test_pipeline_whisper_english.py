@@ -39,7 +39,7 @@ def whisper_requests(monkeypatch):
     import subliminal_patch.providers.whisperai as whisperai
 
     monkeypatch.setitem(settings.whisperai, 'endpoint', 'http://whisper:9000')
-    monkeypatch.setitem(settings.whisperai, 'engine', 'local')
+    monkeypatch.setitem(settings.whisperai, 'engines', ['local'])
     monkeypatch.setattr(whisperai, 'WhisperAIProvider', _FakeWhisperProvider)
     calls = []
 
@@ -153,7 +153,7 @@ def test_whisper_service_builds_the_real_provider_from_bazarr_settings(monkeypat
     monkeypatch.setattr(whisperai.WhisperAIProvider, 'encode_audio_stream',
                         lambda self, path, _ffmpeg, audio_stream_language=None: encoded.append(
                             (path, audio_stream_language)) or b'audio')
-    monkeypatch.setitem(settings.whisperai, 'engine', 'local')
+    monkeypatch.setitem(settings.whisperai, 'engines', ['local'])
     calls = []
 
     def fake_post(url, params=None, files=None, timeout=None):

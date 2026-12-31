@@ -69,6 +69,9 @@ FLOW_DEFAULT_WAIT_FOR = MappingProxyType({'existing': (), 'search': (), 'transla
 FLOW_DEFAULT_ENABLED = MappingProxyType({'existing': True, 'search': True, 'translate': True, 'audio': False,
                                          'sync': False, 'fixes': False})
 # The same steps plus sync and fixes, in two groups that run one after the other. A step never changes group.
+# The engines that can transcribe the audio; ``whisperai.engines`` holds the ones used, in the order they are tried
+AUDIO_ENGINES = ('local', 'groq', 'antigravity')
+
 FLOW_GROUPS = MappingProxyType({'obtain': ('existing', 'search', 'audio'), 'process': ('sync', 'translate', 'fixes')})
 
 
@@ -424,8 +427,14 @@ validators = [
     Validator('whisperai.response', must_exist=True, default=5, is_type_of=int, gte=1),
     Validator('whisperai.timeout', must_exist=True, default=3600, is_type_of=int, gte=1),
     Validator('whisperai.pass_video_name', must_exist=True, default=False, is_type_of=bool),
-    Validator('whisperai.engine', must_exist=True, default='local', is_type_of=str,
-              is_in=['local', 'groq', 'antigravity']),
+    # Replaced by whisperai.engines: only the startup migration reads it
+    Validator('whisperai.engine', must_exist=True, default='local', is_type_of=str, is_in=list(AUDIO_ENGINES)),
+    Validator('whisperai.engines', must_exist=True, default=['local'], is_type_of=list,
+              condition=lambda engines: bool(engines) and all(engine in AUDIO_ENGINES for engine in engines)
+              and len(set(engines)) == len(engines),
+              messages={'condition': f'Audio engines: choose at least one of {", ".join(AUDIO_ENGINES)}, '
+                                     'each of them once.'}),
+    Validator('whisperai.engines_migrated', must_exist=True, default=False, is_type_of=bool),
     Validator('whisperai.antigravity_model', must_exist=True, default='gemini-helium-medium', is_type_of=str, cast=str),
     Validator('whisperai.groq_api_key', must_exist=True, default='', is_type_of=str, cast=str),
     Validator('whisperai.groq_model', must_exist=True, default='whisper-large-v3-turbo', is_type_of=str,
@@ -745,7 +754,8 @@ array_keys = ['oidc_allowed_subjects',
               'obtain_order',
               'process_order',
               'sync_wait_for',
-              'fixes_wait_for']
+              'fixes_wait_for',
+              'engines']
 
 empty_values = ['', 'None', 'null', 'undefined', None, []]
 
@@ -895,6 +905,31 @@ def migrate_flow_groups_config() -> None:
 # Runs after the flow migration, which writes the order it reads
 migrate_flow_groups_config()
 
+
+def migrate_audio_engines() -> None:
+    """
+    Derive ``whisperai.engines`` from the single engine it replaces, once (guarded by ``whisperai.engines_migrated``).
+
+    A cloud engine fell back to local Whisper when that one had an endpoint, so it stays as the second engine.
+
+    :return: None
+    """
+    whisper = settings.whisperai
+    if whisper.engines_migrated:
+        return
+
+    engines = [whisper.engine]
+    if whisper.engine != 'local' and str(whisper.endpoint or '').strip():
+        engines.append('local')
+    whisper.engines = engines
+    whisper.engines_migrated = True
+
+    write_config()
+    logging.debug('BAZARR migrated the audio engine to an ordered list')
+
+
+migrate_audio_engines()
+
 # backward compatibility: migrate gemini_key to gemini_keys
 if hasattr(settings.translator, 'gemini_key'):
     legacy_key = str(settings.translator.gemini_key).strip()
@@ -1023,6 +1058,7 @@ def save_settings(settings_items):
 
         # Only the startup migrations write these flags: resetting them would redo them on the next start
         if key.lower() in ('settings-flow-migrated', 'settings-flow-groups_migrated',
+                           'settings-whisperai-engines_migrated',
                            'settings-general-notifications_migrated', 'settings-general-media_servers_migrated'):
             continue
 

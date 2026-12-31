@@ -21,7 +21,7 @@ def state(monkeypatch):
     monkeypatch.setattr(settings.flow, "translate_enabled", False)
     monkeypatch.setattr(settings.flow, "audio_enabled", False)
     monkeypatch.setattr(settings.translator, "translator_type", "libretranslate")
-    monkeypatch.setattr(settings.whisperai, "engine", "local")
+    monkeypatch.setattr(settings.whisperai, "engines", ["local"])
 
 
 @pytest.fixture
@@ -103,9 +103,20 @@ def test_step_on_lists_the_configured_service(call, monkeypatch, flag, kind, nam
 @pytest.mark.parametrize("engine,label", [("groq", "Groq"), ("antigravity", "Antigravity")])
 def test_cloud_audio_engine(call, monkeypatch, engine, label):
     monkeypatch.setattr(settings.flow, "audio_enabled", True)
-    monkeypatch.setattr(settings.whisperai, "engine", engine)
+    monkeypatch.setattr(settings.whisperai, "engines", [engine])
 
     assert rows(call) == [row("audio", engine, label)]
+
+
+def test_backup_services_are_listed_in_the_order_they_are_tried(call, monkeypatch):
+    monkeypatch.setattr(settings.flow, "translate_enabled", True)
+    monkeypatch.setattr(settings.flow, "audio_enabled", True)
+    monkeypatch.setattr(settings.translator, "fallback_translators", ["gemini"])
+    monkeypatch.setattr(settings.whisperai, "engines", ["groq", "local"])
+    services.mark_unavailable("audio", "whisperai", "down")
+
+    assert [(service["name"], service["status"]) for service in rows(call)] == [
+        ("libretranslate", "ok"), ("gemini", "ok"), ("groq", "ok"), ("whisperai", "unavailable")]
 
 
 def test_step_off_hides_an_unavailable_service(call):

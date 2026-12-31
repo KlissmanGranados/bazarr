@@ -238,7 +238,7 @@ def engine(monkeypatch):
                                encode_audio_stream=lambda *_a, **_kw: b'audio')
     monkeypatch.setattr(whisperai, 'WhisperAIProvider', lambda **_kw: provider)
     monkeypatch.setattr(pipeline.antigravity_cli, 'find_binary', lambda: '/usr/local/bin/agy')
-    monkeypatch.setitem(settings.whisperai, 'engine', 'antigravity')
+    monkeypatch.setitem(settings.whisperai, 'engines', ['antigravity', 'local'])
     monkeypatch.setitem(settings.whisperai, 'endpoint', 'http://whisper:9000')
     state = SimpleNamespace(local=0, result=([{'start': 1, 'end': 2, 'text': 'agy'}], 'zh'))
 
@@ -264,7 +264,7 @@ def test_pipeline_uses_antigravity_when_selected(engine):
 
 
 def test_pipeline_uses_local_whisper_when_that_is_selected(engine, monkeypatch):
-    monkeypatch.setitem(settings.whisperai, 'engine', 'local')
+    monkeypatch.setitem(settings.whisperai, 'engines', ['local'])
 
     assert 'whisper' in pipeline._transcribe_with_whisper_service('/x/V.mkv')[0]
 
@@ -300,7 +300,7 @@ def test_lane_needs_the_cli_when_there_is_no_endpoint(engine, monkeypatch, binar
     ('antigravity', '', '/usr/local/bin/agy', 'Antigravity'), ('groq', 'k', None, 'Groq'),
     ('local', '', None, 'Whisper'), ('antigravity', '', None, 'Whisper'), ('groq', '', None, 'Whisper')])
 def test_job_label_names_the_engine_that_will_run(engine, monkeypatch, selected, key, binary, label):
-    monkeypatch.setitem(settings.whisperai, 'engine', selected)
+    monkeypatch.setitem(settings.whisperai, 'engines', list(dict.fromkeys([selected, 'local'])))
     monkeypatch.setitem(settings.whisperai, 'groq_api_key', key)
     monkeypatch.setattr(pipeline.antigravity_cli, 'find_binary', lambda: binary)
 

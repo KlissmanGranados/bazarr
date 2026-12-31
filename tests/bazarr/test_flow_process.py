@@ -59,7 +59,7 @@ class World:
         monkeypatch.setitem(settings.translator, 'translator_type', 'google_translate')
         monkeypatch.setitem(settings.translator, 'fallback_translators', [])
         monkeypatch.setitem(settings.whisperai, 'endpoint', 'http://whisper:9000')
-        monkeypatch.setitem(settings.whisperai, 'engine', 'local')
+        monkeypatch.setitem(settings.whisperai, 'engines', ['local'])
         for key in ('use_subsync_threshold', 'use_subsync_movie_threshold'):
             monkeypatch.setitem(settings.subsync, key, True)
         monkeypatch.setitem(settings.subsync, 'subsync_threshold', 90)

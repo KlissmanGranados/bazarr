@@ -38,7 +38,7 @@ def progress(monkeypatch):
     import subliminal_patch.providers.whisperai as whisperai
 
     monkeypatch.setitem(settings.whisperai, 'endpoint', 'http://whisper:9000')
-    monkeypatch.setitem(settings.whisperai, 'engine', 'local')
+    monkeypatch.setitem(settings.whisperai, 'engines', ['local'])
     monkeypatch.setattr(whisperai, 'WhisperAIProvider', _FakeWhisperProvider)
     monkeypatch.setattr(pipeline, '_WHISPER_PROGRESS_INTERVAL', 0.01)
     updates = []

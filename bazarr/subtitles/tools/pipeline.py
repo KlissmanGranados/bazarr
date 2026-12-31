@@ -10,7 +10,7 @@ import threading
 import time
 from dataclasses import dataclass, field
 from types import SimpleNamespace
-from typing import Iterable, Optional
+from typing import Iterable, NamedTuple, Optional
 
 import requests
 from subliminal_patch.core import SUBTITLE_EXTENSIONS, get_subtitle_path
@@ -676,28 +676,49 @@ def _post_with_progress(job_id, audio_seconds, engine, post):
             _whisper_speed = 0.5 * _whisper_speed + 0.5 * (elapsed / audio_seconds)
 
 
-def _whisper_engine_settings() -> tuple[str, Optional[str]]:
-    """Return (local endpoint, usable cloud engine: 'groq', 'antigravity' or None)."""
-    endpoint = (getattr(settings.whisperai, 'endpoint', '') or '').strip().rstrip('/')
-    engine = getattr(settings.whisperai, 'engine', 'local')
-    if engine == 'groq' and (getattr(settings.whisperai, 'groq_api_key', '') or '').strip():
-        return endpoint, 'groq'
-    if engine == 'antigravity' and antigravity_cli.find_binary():
-        return endpoint, 'antigravity'
-    return endpoint, None
+class AudioEngine(NamedTuple):
+    label: str
+    service: str  # its name in the service status, the events and the history
+
+
+AUDIO_ENGINES = {
+    'local': AudioEngine('Whisper', 'whisperai'),
+    'groq': AudioEngine('Groq', 'groq'),
+    'antigravity': AudioEngine('Antigravity', 'antigravity'),
+}
+
+
+def _whisper_endpoint() -> str:
+    return (settings.whisperai.endpoint or '').strip().rstrip('/')
+
+
+def _audio_engine_is_configured(engine: str) -> bool:
+    if engine == 'groq':
+        return bool((settings.whisperai.groq_api_key or '').strip())
+    if engine == 'antigravity':
+        return bool(antigravity_cli.find_binary())
+    return bool(_whisper_endpoint())
+
+
+def _usable_audio_engines() -> list[str]:
+    """The engines to try, in the configured order; one that is missing its settings is skipped."""
+    return [engine for engine in settings.whisperai.engines if _audio_engine_is_configured(engine)]
+
+
+def _first_audio_engine() -> AudioEngine:
+    return AUDIO_ENGINES[next(iter(_usable_audio_engines()), 'local')]
 
 
 def _audio_engine_label() -> str:
-    """Name of the engine that will generate subtitles from audio, as shown in the jobs queue."""
-    return {'groq': 'Groq', 'antigravity': 'Antigravity'}.get(_whisper_engine_settings()[1], 'Whisper')
+    """Name of the engine that is tried first, as shown in the jobs queue."""
+    return _first_audio_engine().label
 
 
 def _whisper_lane_available() -> bool:
-    """The Whisper lane needs the audio step enabled plus a usable cloud engine or a local endpoint."""
+    """The Whisper lane needs the audio step enabled plus an engine that can be used."""
     if 'audio' not in flow_config.effective_group_order('obtain'):
         return False
-    endpoint, cloud_engine = _whisper_engine_settings()
-    return bool(endpoint or cloud_engine)
+    return bool(_usable_audio_engines())
 
 
 def _audio_engine_failed(engine: str, error: Exception) -> None:
@@ -718,19 +739,59 @@ def _detected_language_code2(raw) -> Optional[str]:
         return None
 
 
+def _transcribe_with_groq(audio_bytes, audio_seconds, audio_code2, ffmpeg_path, timeout, job_id):
+    return _post_with_progress(job_id, audio_seconds, 'Groq', lambda: groq_transcriber.transcribe(
+        audio_bytes, ffmpeg_path, settings.whisperai.groq_api_key.strip(),
+        getattr(settings.whisperai, 'groq_model', None) or 'whisper-large-v3-turbo',
+        audio_code2, timeout))
+
+
+def _transcribe_with_antigravity(audio_bytes, _audio_seconds, audio_code2, ffmpeg_path, timeout, job_id):
+    return antigravity_transcriber.transcribe(
+        audio_bytes, ffmpeg_path, settings.whisperai.antigravity_model, audio_code2, timeout,
+        on_progress=lambda done, total: _report_whisper_progress(
+            job_id, 5 + int(89 * done / total), f'Transcribing with Antigravity · part {done + 1}/{total}'),
+        check_cancel=lambda: jobs_queue.raise_if_cancel_requested(job_id))
+
+
+def _transcribe_with_local_whisper(audio_bytes, audio_seconds, audio_code2, _ffmpeg_path, timeout, job_id):
+    # task=transcribe always: the translator chain handles other languages. JSON gives the segments
+    # and the detected language.
+    params = {'task': 'transcribe', 'output': 'json', 'encode': 'false'}
+    if audio_code2:
+        params['language'] = audio_code2
+    resp = _post_with_progress(job_id, audio_seconds, 'Whisper', lambda: requests.post(
+        f'{_whisper_endpoint()}/asr',
+        params=params,
+        files={'audio_file': ('audio_file', audio_bytes, 'application/octet-stream')},
+        timeout=timeout,
+    ))
+    resp.raise_for_status()
+    payload = resp.json()
+    return list(payload.get('segments') or []), payload.get('language')
+
+
+_TRANSCRIBERS = {
+    'local': _transcribe_with_local_whisper,
+    'groq': _transcribe_with_groq,
+    'antigravity': _transcribe_with_antigravity,
+}
+
+
 def _transcribe_with_whisper_service(
     video_path: str,
     preferred_audio_lang: Optional[str] = None,
     job_id: Optional[int] = None,
     target_languages: Optional[Iterable[str]] = None,
 ) -> tuple[Optional[str], Optional[str]]:
-    """Transcribe the primary audio track in its own language (never translating), with the selected engine.
+    """Transcribe the primary audio track in its own language (never translating), with the first engine that
+    answers.
 
     Returns (srt_text, output_code2). output_code2 is the track language, or the engine-detected one when the
     track has no language tag (None if it could not be determined).
     """
-    endpoint, cloud_engine = _whisper_engine_settings()
-    if not endpoint and not cloud_engine:
+    engines = _usable_audio_engines()
+    if not engines:
         return None, None
 
     jobs_queue.raise_if_cancel_requested(job_id)
@@ -759,66 +820,29 @@ def _transcribe_with_whisper_service(
         )
         audio_seconds = len(audio_bytes) / _WHISPER_PCM_BYTES_PER_SECOND if audio_bytes else None
 
-        segments, detected = None, None
-        _step_context.engine = cloud_engine
-        if cloud_engine == 'groq':
-            logger.info('Pipeline Groq transcribe (%s audio) for %s', audio_code2 or 'unknown', video_path)
+        for position, engine in enumerate(engines, start=1):
+            label, service = AUDIO_ENGINES[engine]
+            _step_context.engine = service
+            logger.info('Pipeline %s transcribe (%s audio) for %s', label, audio_code2 or 'unknown', video_path)
             try:
-                segments, detected = _post_with_progress(job_id, audio_seconds, 'Groq', lambda: groq_transcriber.transcribe(
-                    audio_bytes, ffmpeg_path, settings.whisperai.groq_api_key.strip(),
-                    getattr(settings.whisperai, 'groq_model', None) or 'whisper-large-v3-turbo',
-                    audio_code2, timeout))
+                segments, detected = _TRANSCRIBERS[engine](
+                    audio_bytes, audio_seconds, audio_code2, ffmpeg_path, timeout, job_id)
+                break
             except JobCanceled:
                 raise
             except Exception as exc:
+                _audio_engine_failed(service, exc)
+                following = engines[position:position + 1]
                 # Never log the key: only the exception text (status or error class), no headers.
-                logger.warning('Groq transcription failed (%s)%s', exc,
-                               '; falling back to local Whisper' if endpoint else '')
-                _audio_engine_failed('groq', exc)
-                if not endpoint:
-                    _report_step_error(exc, 'groq')
-                    return None, None
-                segments = None
-        elif cloud_engine == 'antigravity':
-            logger.info('Pipeline Antigravity transcribe (%s audio) for %s', audio_code2 or 'unknown', video_path)
-            try:
-                segments, detected = antigravity_transcriber.transcribe(
-                    audio_bytes, ffmpeg_path, settings.whisperai.antigravity_model, audio_code2, timeout,
-                    on_progress=lambda done, total: _report_whisper_progress(
-                        job_id, 5 + int(89 * done / total), f'Transcribing with Antigravity · part {done + 1}/{total}'),
-                    check_cancel=lambda: jobs_queue.raise_if_cancel_requested(job_id))
-            except JobCanceled:
-                raise
-            except Exception as exc:
-                logger.warning('Antigravity transcription failed (%s)%s', exc,
-                               '; falling back to local Whisper' if endpoint else '')
-                _audio_engine_failed('antigravity', exc)
-                if not endpoint:
-                    _report_step_error(exc, 'antigravity')
-                    return None, None
-                segments = None
-        if segments is None:
-            logger.info('Pipeline Whisper transcribe (%s audio) for %s', audio_code2 or 'unknown', video_path)
-            # task=transcribe always: the translator chain handles other languages. JSON gives the segments
-            # and the detected language.
-            params = {'task': 'transcribe', 'output': 'json', 'encode': 'false'}
-            if audio_code2:
-                params['language'] = audio_code2
-            _step_context.engine = 'whisperai'
-            try:
-                resp = _post_with_progress(job_id, audio_seconds, 'Whisper', lambda: requests.post(
-                    f'{endpoint}/asr',
-                    params=params,
-                    files={'audio_file': ('audio_file', audio_bytes, 'application/octet-stream')},
-                    timeout=timeout,
-                ))
-                resp.raise_for_status()
-                payload = resp.json()
-            except Exception as exc:
-                _audio_engine_failed('whisperai', exc)
-                exc.service = 'whisperai'
-                raise
-            segments, detected = list(payload.get('segments') or []), payload.get('language')
+                logger.warning('%s transcription failed (%s)%s', label, exc,
+                               f'; trying {AUDIO_ENGINES[following[0]].label}' if following else '')
+                if following:
+                    continue
+                if engine == 'local':
+                    exc.service = service
+                    raise
+                _report_step_error(exc, service)
+                return None, None
 
         services.mark_available('audio', _step_context.engine)
         _report_whisper_progress(job_id, 95, 'Saving the subtitle')
@@ -1781,7 +1805,7 @@ def _transcribe_and_persist(run: _FlowRun, targets: list[str]) -> tuple[Optional
         logger.info('Pipeline persisted audio transcription: %s (lang=%s)', whisper_path, lang_code2)
         _notify_postprocess(whisper_path, run.media_type, run.metadata, int(run.media_id))
         _record_transcription(run, whisper_path, lang_code2,
-                              _step_context.engine or _whisper_engine_settings()[1] or 'whisperai')
+                              _step_context.engine or _first_audio_engine().service)
         _add_obtained(run, whisper_path, lang_code2, 'audio')
     return whisper_path, lang_code2, ''
 

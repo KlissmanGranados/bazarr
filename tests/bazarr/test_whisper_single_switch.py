@@ -137,7 +137,7 @@ def test_pipeline_does_not_enqueue_whisper_when_switch_off_even_with_endpoint(mo
 
 
 def test_pipeline_enqueues_whisper_with_groq_key_and_no_endpoint(monkeypatch, tmp_path):
-    monkeypatch.setitem(settings.whisperai, 'engine', 'groq')
+    monkeypatch.setitem(settings.whisperai, 'engines', ['groq', 'local'])
     monkeypatch.setitem(settings.whisperai, 'groq_api_key', 'gsk_key')
     result, queued = _run_search_stage(monkeypatch, tmp_path, True, '')
 
@@ -146,7 +146,7 @@ def test_pipeline_enqueues_whisper_with_groq_key_and_no_endpoint(monkeypatch, tm
 
 
 def test_pipeline_does_not_enqueue_whisper_when_switch_on_without_endpoint(monkeypatch, tmp_path):
-    monkeypatch.setitem(settings.whisperai, 'engine', 'local')
+    monkeypatch.setitem(settings.whisperai, 'engines', ['local'])
     monkeypatch.setitem(settings.whisperai, 'groq_api_key', '')
     result, queued = _run_search_stage(monkeypatch, tmp_path, True, '')
 

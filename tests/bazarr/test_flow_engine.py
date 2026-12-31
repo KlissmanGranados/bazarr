@@ -42,7 +42,7 @@ class FlowRun:
             monkeypatch.setitem(settings.general, key, value)
         monkeypatch.setitem(settings.translator, 'auto_translate_pairs', ['en:es'])
         monkeypatch.setitem(settings.whisperai, 'endpoint', 'http://whisper:9000')
-        monkeypatch.setitem(settings.whisperai, 'engine', 'local')
+        monkeypatch.setitem(settings.whisperai, 'engines', ['local'])
         self.configure()
 
         metadata = SimpleNamespace(title='Show', season=1, episode=1, path=self.video, sonarrSeriesId=7,

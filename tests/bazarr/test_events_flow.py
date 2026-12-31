@@ -138,7 +138,7 @@ def engine(monkeypatch):
     monkeypatch.setattr("subliminal_patch.providers.whisperai.WhisperAIProvider", lambda **_kw: provider)
     monkeypatch.setattr("app.get_providers.get_providers_auth", lambda: {"whisperai": {"ffmpeg_path": "ffmpeg"}})
     monkeypatch.setitem(settings.whisperai, "endpoint", "http://whisper:9000")
-    monkeypatch.setitem(settings.whisperai, "engine", "groq")
+    monkeypatch.setitem(settings.whisperai, "engines", ["groq", "local"])
     monkeypatch.setitem(settings.whisperai, "groq_api_key", "k")
     groq = SimpleNamespace(error=None)
 
@@ -193,7 +193,7 @@ def test_an_unreachable_audio_engine_is_unavailable_and_fails_the_step(flow, emi
 def test_an_unreachable_local_whisper_is_unavailable(flow, emitted, engine, monkeypatch):
     flow.configure(disabled=["translate"])
     monkeypatch.setattr(pipeline, "_transcribe_with_whisper_service", _REAL_TRANSCRIBE)
-    monkeypatch.setitem(settings.whisperai, "engine", "local")
+    monkeypatch.setitem(settings.whisperai, "engines", ["local"])
     engine.local_error = requests.ConnectionError()
 
     run_flow(flow, ["ja"])

@@ -32,7 +32,7 @@ def engine(monkeypatch):
     import subliminal_patch.providers.whisperai as whisperai
 
     monkeypatch.setattr(whisperai, 'WhisperAIProvider', _FakeProvider)
-    monkeypatch.setitem(settings.whisperai, 'engine', 'groq')
+    monkeypatch.setitem(settings.whisperai, 'engines', ['groq', 'local'])
     monkeypatch.setitem(settings.whisperai, 'groq_api_key', KEY)
     monkeypatch.setitem(settings.whisperai, 'groq_model', 'whisper-large-v3-turbo')
     monkeypatch.setitem(settings.whisperai, 'endpoint', 'http://whisper:9000')
@@ -82,7 +82,7 @@ def test_groq_failure_falls_back_to_local_whisper(engine, failure, caplog):
 
     assert (text, code) == (SRT, 'ja')
     assert engine.local[0]['task'] == 'transcribe'
-    assert 'falling back to local Whisper' in caplog.text
+    assert 'trying Whisper' in caplog.text
     assert KEY not in caplog.text
 
 
@@ -128,7 +128,7 @@ def test_groq_job_reports_the_same_progress_stages(engine, monkeypatch):
 ])
 def test_lane_gate(monkeypatch, engine_name, key, endpoint, expected):
     monkeypatch.setitem(settings.flow, 'audio_enabled', True)
-    monkeypatch.setitem(settings.whisperai, 'engine', engine_name)
+    monkeypatch.setitem(settings.whisperai, 'engines', list(dict.fromkeys([engine_name, 'local'])))
     monkeypatch.setitem(settings.whisperai, 'groq_api_key', key)
     monkeypatch.setitem(settings.whisperai, 'endpoint', endpoint)
 
@@ -138,13 +138,13 @@ def test_lane_gate(monkeypatch, engine_name, key, endpoint, expected):
 def test_lane_gate_needs_the_audio_step(monkeypatch):
     monkeypatch.setitem(settings.general, 'use_whisper_fallback', True)
     monkeypatch.setitem(settings.flow, 'audio_enabled', False)
-    monkeypatch.setitem(settings.whisperai, 'engine', 'groq')
+    monkeypatch.setitem(settings.whisperai, 'engines', ['groq', 'local'])
     monkeypatch.setitem(settings.whisperai, 'groq_api_key', KEY)
 
     assert pipeline._whisper_lane_available() is False
 
 
 def test_config_defaults():
-    assert settings.whisperai.engine == 'local'
+    assert settings.whisperai.engines == ['local']
     assert settings.whisperai.groq_model == 'whisper-large-v3-turbo'
     assert settings.whisperai.groq_api_key == ''
