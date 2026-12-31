@@ -347,7 +347,7 @@ const WhenEditor: FunctionComponent = () => {
       <Stack gap={4}>
         <Check
           label="Run on import"
-          settingKey="settings-translator-auto_translate_on_import"
+          settingKey="settings-flow-run_on_import"
         ></Check>
         <Message>
           When Bazarr indexes a newly imported episode or movie, it runs the

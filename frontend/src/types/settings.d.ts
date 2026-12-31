@@ -209,6 +209,7 @@ declare namespace Settings {
     search_wait_for: string[];
     translate_wait_for: string[];
     audio_wait_for: string[];
+    run_on_import: boolean;
     migrated: boolean;
   }
 
@@ -240,7 +241,6 @@ declare namespace Settings {
     postprocessing_cmd: string;
     auto_translate_pairs: string[];
     auto_translate_manual_enabled: boolean;
-    auto_translate_on_import: boolean;
     auto_translate_original_format: boolean;
   }
 

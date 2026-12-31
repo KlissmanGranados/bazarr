@@ -27,17 +27,8 @@ export const useFlowSettings = () => {
     translate: useStaged<string[]>("settings-flow-translate_wait_for", []),
     audio: useStaged<string[]>("settings-flow-audio_wait_for", []),
   };
-  // Other backend code still reads the old audio switch.
-  const oldAudio = useStaged(
-    "settings-general-use_whisper_fallback",
-    enabled.audio.value,
-  );
-
   const setEnabled = (step: (typeof flowSteps)[number], value: boolean) => {
     enabled[step].update(value);
-    if (step === "audio") {
-      oldAudio.update(value);
-    }
   };
 
   return { order, enabled, waitFor, setEnabled };

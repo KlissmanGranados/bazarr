@@ -237,9 +237,7 @@ export const createDefaultReducer = (): SocketIO.Reducer[] => [
               ? { ...current[idx] }
               : ({ job_id: payload.job_id } as System.Jobs);
 
-          // The shared socket payload type does not list these two.
-          const { queue_lane: queueLane, flow_step: flowStep } =
-            payload as Partial<System.Jobs>;
+          const { queue_lane: queueLane, flow_step: flowStep } = payload;
 
           const updatedJob = {
             ...initialJob,

@@ -26,7 +26,6 @@ import { useInstanceName } from "@/apis/hooks/site";
 import { useModals } from "@/modules/modals";
 import {
   effectiveOrder,
-  FlowConfig,
   FlowStep,
   normalizeDependencies,
   normalizeOrder,
@@ -44,7 +43,6 @@ const recentColors: Record<string, string> = {
 
 /** The enabled flow steps in the order they run, from the saved settings. */
 const stepsOf = (flow: Settings.Flow): FlowStep[] =>
-  // effectiveOrder only reads these three fields of the flow configuration.
   effectiveOrder({
     order: normalizeOrder(flow.order),
     enabled: {
@@ -59,7 +57,7 @@ const stepsOf = (flow: Settings.Flow): FlowStep[] =>
       translate: normalizeDependencies(flow.translate_wait_for),
       audio: normalizeDependencies(flow.audio_wait_for),
     },
-  } as unknown as FlowConfig);
+  });
 
 const RunningJob: FunctionComponent<{
   job: System.Jobs;

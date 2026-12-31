@@ -56,7 +56,7 @@ const LapseTestButton: FunctionComponent = () => {
   };
 
   return (
-    <Button onClick={test} loading={testLapse.isPending}>
+    <Button type="button" onClick={test} loading={testLapse.isPending}>
       Test Connection
     </Button>
   );

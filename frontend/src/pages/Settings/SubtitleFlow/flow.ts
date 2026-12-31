@@ -70,6 +70,9 @@ export interface FlowConfig {
   groqModel: string;
 }
 
+/** What decides the order in which the steps run. */
+export type FlowShape = Pick<FlowConfig, "order" | "enabled" | "waitFor">;
+
 export interface FlowWarning {
   /** Parts of the list the warning is about. */
   parts: PartId[];
@@ -93,25 +96,25 @@ export const normalizeDependencies = (
 ): Dependency[] =>
   [...flowSteps, "sync" as const].filter((id) => values.includes(id));
 
-export const firstStep = (config: FlowConfig): FlowStep | undefined =>
+export const firstStep = (config: FlowShape): FlowStep | undefined =>
   config.order.find((step) => config.enabled[step]);
 
 /** What a step really waits for: nothing when it runs first. */
 export const dependenciesOf = (
-  config: FlowConfig,
+  config: FlowShape,
   step: FlowStep,
 ): Dependency[] =>
   step === firstStep(config)
     ? []
     : config.waitFor[step].filter((id) => id !== step);
 
-const enabledDependencies = (config: FlowConfig, step: FlowStep): FlowStep[] =>
+const enabledDependencies = (config: FlowShape, step: FlowStep): FlowStep[] =>
   dependenciesOf(config, step).filter(
     (id): id is FlowStep => id !== "sync" && config.enabled[id],
   );
 
 /** Same ordering rule as the backend: `subtitles/tools/flow_config.py`. */
-const sortSteps = (config: FlowConfig) => {
+const sortSteps = (config: FlowShape) => {
   const place = (
     ordered: FlowStep[],
     pending: FlowStep[],
@@ -135,7 +138,7 @@ const sortSteps = (config: FlowConfig) => {
 };
 
 /** Enabled steps in the order they really run. */
-export const effectiveOrder = (config: FlowConfig): FlowStep[] => {
+export const effectiveOrder = (config: FlowShape): FlowStep[] => {
   const { ordered, blocked } = sortSteps(config);
   return [...ordered, ...blocked];
 };

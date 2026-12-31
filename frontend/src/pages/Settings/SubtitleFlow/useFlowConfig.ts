@@ -30,8 +30,7 @@ export const useFlowConfig = (): FlowConfig => {
   const syncEnabled =
     useSettingValue<boolean>("settings-subsync-use_subsync") ?? false;
   const importEnabled =
-    useSettingValue<boolean>("settings-translator-auto_translate_on_import") ??
-    false;
+    useSettingValue<boolean>("settings-flow-run_on_import") ?? true;
   const embeddedEnabled =
     useSettingValue<boolean>("settings-general-use_embedded_subs") ?? false;
   const languageEquals =

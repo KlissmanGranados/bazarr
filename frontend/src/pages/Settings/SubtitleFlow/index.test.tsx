@@ -82,7 +82,6 @@ const renderPage = (
       translator_type: "google_translate",
       fallback_translators: [],
       auto_translate_pairs: ["en:es"],
-      auto_translate_on_import: false,
       translate_fallback_enabled: false,
       translate_fallback_source_language: "en",
       default_score: 80,
@@ -106,6 +105,7 @@ const renderPage = (
       search_wait_for: [],
       translate_wait_for: ["sync"],
       audio_wait_for: [],
+      run_on_import: false,
       ...overrides.flow,
     },
     subsync: { use_subsync: true, ...overrides.subsync },
@@ -278,7 +278,7 @@ describe("SettingsSubtitleFlowView", () => {
       expect(sent).not.toHaveProperty("settings-general-use_whisper_fallback");
     });
 
-    it("stages the old audio key together with the audio step", async () => {
+    it("stages only the flow key for the audio step", async () => {
       const mutate = vitest.fn();
       renderPage({}, mutate);
 
@@ -288,7 +288,7 @@ describe("SettingsSubtitleFlowView", () => {
       const sent = await save(mutate);
 
       expect(sent["settings-flow-audio_enabled"]).toBe(false);
-      expect(sent["settings-general-use_whisper_fallback"]).toBe(false);
+      expect(sent).not.toHaveProperty("settings-general-use_whisper_fallback");
     });
 
     it("says what each step waits for", () => {
@@ -833,6 +833,36 @@ describe("SettingsSubtitleFlowView", () => {
       );
 
       expect(test).toHaveBeenCalledWith("http", "asr:9000/");
+    });
+
+    it("stages Run on import as a flow setting and follows it", async () => {
+      const mutate = vitest.fn();
+      renderPage({}, mutate);
+      await open("When it runs");
+      const toggleImport = screen.getByRole("switch", {
+        name: "Run on import",
+      });
+      expect(toggleImport).not.toBeChecked();
+
+      await userEvent.click(toggleImport);
+
+      expect(
+        screen.getByText("Runs on import, on schedule and on demand."),
+      ).toBeInTheDocument();
+      expect(
+        card("when").getByText("On import, on schedule and on demand"),
+      ).toBeInTheDocument();
+      expect(await save(mutate)).toEqual({
+        "settings-flow-run_on_import": true,
+      });
+    });
+
+    it("runs on import when the setting has no value yet", () => {
+      renderPage({ flow: { run_on_import: undefined } });
+
+      expect(
+        summary().getByText("Runs on import, on schedule and on demand."),
+      ).toBeInTheDocument();
     });
 
     it("explains import behavior and links the scheduler", async () => {

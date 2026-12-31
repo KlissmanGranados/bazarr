@@ -17,10 +17,13 @@ export const buildNavActions = (
     parentIcon?: IconDefinition,
   ): void => {
     for (const route of routeList) {
-      // Hidden routes are excluded from the sidebar, but named children of
-      // settings groups (the tab pages) should still be searchable. Unnamed
-      // hidden routes (legacy redirects) stay excluded.
-      if (route.hidden && !(route.name && parentPath.startsWith("/settings"))) {
+      // Hidden routes are excluded from the sidebar, but named tab pages of
+      // settings groups and of the Activity tabs should still be searchable.
+      // Unnamed hidden routes (legacy redirects) stay excluded.
+      const isActivityPage = parentPath.startsWith("/activity/");
+      const isTabPage = isActivityPage || parentPath.startsWith("/settings");
+
+      if (route.hidden && !(route.name && isTabPage)) {
         continue;
       }
 
@@ -43,7 +46,8 @@ export const buildNavActions = (
         const icon = route.icon || parentIcon;
         actions.push({
           id: fullPath,
-          label: route.name,
+          // "Episodes" alone does not say which list it opens.
+          label: isActivityPage ? `${parentName}: ${route.name}` : route.name,
           description: parentName,
           leftSection: icon ? <FontAwesomeIcon icon={icon} /> : undefined,
           onClick: () => navigate(fullPath),

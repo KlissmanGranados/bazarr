@@ -46,8 +46,6 @@ const baseSettings = {
   general: {
     theme: "auto",
     use_whisper_fallback: true,
-    use_whisper_fallback_series: true,
-    use_whisper_fallback_on_import: true,
     use_postprocessing: true,
     use_postprocessing_threshold: true,
     use_postprocessing_threshold_movie: true,
@@ -172,6 +170,28 @@ describe("Subtitle processing sections", () => {
         "href",
         "https://github.com/Schwponaco-org/lapse/blob/main/docs/bazarr.md",
       );
+    });
+
+    it("tests LAPSE without saving the settings form", async () => {
+      const mutate = vitest.fn();
+      mockTestLapse.mockResolvedValueOnce({ success: true, message: "ok" });
+      await renderLapse();
+      mockedUseSettingsMutation.mockReturnValue({ mutate, isPending: false });
+      // A staged change, so that a submit would reach the backend.
+      await userEvent.type(
+        screen.getByRole("textbox", { name: "LAPSE URL" }),
+        "/",
+      );
+      const button = screen.getByRole("button", {
+        name: "Test Connection",
+        hidden: true,
+      });
+
+      await userEvent.click(button);
+
+      expect(mockTestLapse).toHaveBeenCalled();
+      expect(mutate).not.toHaveBeenCalled();
+      expect(button).toHaveAttribute("type", "button");
     });
 
     it("tests LAPSE with the current URL and path", async () => {

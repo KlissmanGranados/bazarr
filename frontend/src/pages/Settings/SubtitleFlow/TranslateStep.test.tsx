@@ -71,7 +71,6 @@ const baseSettings = {
     postprocessing_cmd: "",
     auto_translate_pairs: ["en:es"],
     auto_translate_manual_enabled: true,
-    auto_translate_on_import: false,
     auto_translate_original_format: true,
   },
 } as unknown as Settings;

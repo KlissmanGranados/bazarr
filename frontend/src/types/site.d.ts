@@ -14,6 +14,8 @@ declare namespace Manager {
     progress_max: number;
     progress_message: string;
     status: string;
+    queue_lane?: string | null;
+    flow_step?: string | null;
   }
 }
 
