@@ -4,6 +4,7 @@ from flask_restx import Resource, Namespace, reqparse, fields, marshal
 from operator import itemgetter
 
 from app.database import TableHistory, TableHistoryMovie, database, select
+from app.events import services
 from app.get_providers import list_throttled_providers, reset_throttled_providers
 
 from ..utils import authenticate, False_Keys
@@ -77,6 +78,8 @@ class Providers(Resource):
 
         if action == 'reset':
             reset_throttled_providers()
+            # the user's reset also forgets every unavailable translator and audio engine
+            services.reset()
             return '', 204
 
         return 'Unknown action', 400

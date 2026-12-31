@@ -69,6 +69,16 @@ declare namespace System {
     retry: string;
   }
 
+  interface Service {
+    kind: "provider" | "translator" | "audio";
+    name: string;
+    label: string;
+    status: "ok" | "throttled" | "unavailable";
+    reason: string | null;
+    since: string | null;
+    retry: string | null;
+  }
+
   type LogType = "INFO" | "WARNING" | "ERROR" | "DEBUG";
 
   interface Log {

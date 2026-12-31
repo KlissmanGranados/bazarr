@@ -17,6 +17,7 @@ from .languages_profiles import api_ns_system_languages_profiles
 from .notifications import api_ns_system_notifications
 from .jobs import api_ns_system_jobs
 from .destinations import api_ns_system_destinations
+from .services import api_ns_system_services
 
 api_ns_list_system = [
     api_ns_system,
@@ -32,6 +33,7 @@ api_ns_list_system = [
     api_ns_system_ping,
     api_ns_system_releases,
     api_ns_system_searches,
+    api_ns_system_services,
     api_ns_system_settings,
     api_ns_system_status,
     api_ns_system_tasks,

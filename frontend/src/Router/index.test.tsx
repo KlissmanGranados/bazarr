@@ -328,4 +328,24 @@ describe("Activity routes", () => {
 
     expect(route && getRedirectTarget(route)).toBe(target);
   });
+
+  it("redirects the old system/providers address", () => {
+    const route = matchedRoute(getRoutes(), "/system/providers");
+
+    expect(route?.name).toBeUndefined();
+    expect(route?.hidden).toBe(true);
+    expect(route && getRedirectTarget(route)).toBe("/system/services");
+  });
+
+  it("lists Services in the menu and the search instead of Providers", () => {
+    const actions = buildNavActions(getRoutes(), vi.fn());
+    const system = actions.filter((action) => action.id.startsWith("/system/"));
+
+    expect(
+      system.find((action) => action.id === "/system/services")?.label,
+    ).toBe("Services");
+    expect(system.map((action) => action.id)).not.toContain(
+      "/system/providers",
+    );
+  });
 });

@@ -44,8 +44,8 @@ import SettingsUIView from "@/pages/Settings/UI";
 import SystemAnnouncementsView from "@/pages/System/Announcements";
 import SystemBackupsView from "@/pages/System/Backups";
 import SystemLogsView from "@/pages/System/Logs";
-import SystemProvidersView from "@/pages/System/Providers";
 import SystemReleasesView from "@/pages/System/Releases";
+import SystemServicesView from "@/pages/System/Services";
 import SystemTasksView from "@/pages/System/Tasks";
 import WantedMoviesView from "@/pages/Wanted/Movies";
 import WantedSeriesView from "@/pages/Wanted/Series";
@@ -517,10 +517,15 @@ const useRoutes = (): CustomRouteObject[] => {
                 element: <SystemLogsView></SystemLogsView>,
               },
               {
-                path: "providers",
-                name: "Providers",
+                path: "services",
+                name: "Services",
                 badge: data?.providers,
-                element: <SystemProvidersView></SystemProvidersView>,
+                element: <SystemServicesView></SystemServicesView>,
+              },
+              {
+                path: "providers",
+                hidden: true,
+                element: <Navigate to="/system/services" replace></Navigate>,
               },
               {
                 path: "backup",

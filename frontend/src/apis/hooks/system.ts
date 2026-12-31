@@ -17,6 +17,13 @@ export const useBadges = () =>
     staleTime: 1000 * 10,
   });
 
+export const useSystemServices = () =>
+  useQuery({
+    // Under the providers key, so resetting the providers refreshes it too
+    queryKey: [QueryKeys.System, QueryKeys.Providers, "services"],
+    queryFn: () => api.system.services(),
+  });
+
 export const useFileSystem = (
   type: "bazarr" | "sonarr" | "radarr",
   path: string,
