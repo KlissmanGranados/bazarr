@@ -1,4 +1,5 @@
 import { SelectorOption } from "@/components";
+import { msg, uiLanguages } from "@/i18n";
 
 export const pageSizeOptions: SelectorOption<number>[] = [
   {
@@ -27,28 +28,34 @@ export const pageSizeOptions: SelectorOption<number>[] = [
   },
 ];
 
+// A language is named in itself, so it can be found from any other one.
+export const uiLanguageOptions: SelectorOption<string>[] = [
+  { label: msg("Same as the browser"), value: "auto" },
+  ...Object.entries(uiLanguages).map(([value, label]) => ({ label, value })),
+];
+
 export const colorSchemeOptions: SelectorOption<string>[] = [
   {
-    label: "Auto",
+    label: msg("Auto"),
     value: "auto",
   },
   {
-    label: "Light",
+    label: msg("Light"),
     value: "light",
   },
   {
-    label: "Dark",
+    label: msg("Dark"),
     value: "dark",
   },
 ];
 
 export const showLiveBadgeOption: SelectorOption<string>[] = [
   {
-    label: "Show Live Badge When SignalR is Connected",
+    label: msg("Show Live Badge When SignalR is Connected"),
     value: "true",
   },
   {
-    label: "Don't Show Live Badge When SignalR is Connected",
+    label: msg("Don't Show Live Badge When SignalR is Connected"),
     value: "false",
   },
 ];

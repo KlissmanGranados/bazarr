@@ -1,5 +1,6 @@
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
+import { startLanguage } from "./i18n";
 import { AllProviders } from "./providers";
 import { Router } from "./Router";
 
@@ -9,11 +10,14 @@ if (container === null) {
   Error("Cannot initialize app, root not found");
 } else {
   const root = createRoot(container);
-  root.render(
-    <StrictMode>
-      <AllProviders>
-        <Router />
-      </AllProviders>
-    </StrictMode>,
-  );
+  // Wait for the catalog so the first paint is already in the right language.
+  void startLanguage().finally(() => {
+    root.render(
+      <StrictMode>
+        <AllProviders>
+          <Router />
+        </AllProviders>
+      </StrictMode>,
+    );
+  });
 }

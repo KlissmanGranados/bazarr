@@ -62,6 +62,7 @@ declare namespace Settings {
     path_mappings_movie: [string, string][];
     page_size: number;
     theme: string;
+    ui_language: string;
     port: number;
     upgrade_subs: boolean;
     postprocessing_cmd?: string;

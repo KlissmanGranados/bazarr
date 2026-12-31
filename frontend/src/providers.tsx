@@ -3,6 +3,7 @@ import { Notifications } from "@mantine/notifications";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { ReactQueryDevtools } from "@tanstack/react-query-devtools";
 import queryClient from "@/apis/queries";
+import LanguageLoader from "@/App/LanguageLoader";
 import ThemeProvider from "@/App/ThemeProvider";
 import OnboardingProvider from "@/contexts/OnboardingProvider";
 import { ModalsProvider } from "@/modules/modals";
@@ -14,6 +15,7 @@ export const AllProviders: FunctionComponent<PropsWithChildren> = ({
 }) => {
   return (
     <QueryClientProvider client={queryClient}>
+      <LanguageLoader />
       <ThemeProvider>
         <ModalsProvider>
           <OnboardingProvider>
