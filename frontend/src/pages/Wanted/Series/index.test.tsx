@@ -61,4 +61,49 @@ describe("Wanted Series", () => {
 
     await screen.findByText(/No missing Series subtitles/i);
   });
+
+  it("shows the flow step per row, asking once for the page", async () => {
+    const requests: string[][] = [];
+
+    server.use(
+      http.get("/api/episodes/wanted", () =>
+        HttpResponse.json({
+          data: [101, 102].map((id) => ({
+            sonarrSeriesId: 1,
+            sonarrEpisodeId: id,
+            seriesTitle: `Show ${id}`,
+            episode_number: "1x01",
+            episodeTitle: "Pilot",
+            missing_subtitles: [],
+          })),
+          total: 2,
+        }),
+      ),
+      http.get("/api/subtitles/flow-status", ({ request }) => {
+        const params = new URL(request.url).searchParams;
+        requests.push([params.get("type") ?? "", ...params.getAll("id[]")]);
+
+        return HttpResponse.json({
+          data: [101, 102].map((id) => ({
+            id,
+            state: id === 101 ? "running" : "queued",
+            lane: "translate",
+            step: "translate",
+            position: id === 101 ? null : 2,
+            next_attempt_at: null,
+            missing: ["es"],
+            last: null,
+            reasons: [],
+          })),
+        });
+      }),
+    );
+
+    customRender(<WantedSeriesView />);
+
+    expect(await screen.findByText("Translate: running")).toBeInTheDocument();
+    expect(screen.getByText("Translate: queued #2")).toBeInTheDocument();
+    expect(screen.getByText("Flow status")).toBeInTheDocument();
+    expect(requests).toEqual([["episode", "101", "102"]]);
+  });
 });

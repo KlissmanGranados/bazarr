@@ -7,6 +7,7 @@ const base: FlowStatus.Item = {
   id: 1,
   state: "idle",
   lane: null,
+  step: null,
   position: null,
   nextAttemptAt: null,
   missing: ["es"],
@@ -14,97 +15,150 @@ const base: FlowStatus.Item = {
   reasons: [],
 };
 
+const render = (status: Partial<FlowStatus.Item>, now?: number) =>
+  customRender(<FlowStatusBadge status={{ ...base, ...status }} now={now} />);
+
+const colorOf = (text: string) =>
+  screen
+    .getByText(text)
+    .closest(".mantine-Badge-root")
+    ?.getAttribute("data-flow-color");
+
+const last = (
+  stage: FlowStatus.Step,
+  status: string,
+): FlowStatus.Item["last"] => ({ stage, status, at: "2026-01-01T00:00:00" });
+
+const steps = [
+  ["existing", "Existing subtitles", "blue"],
+  ["search", "Search online", "blue"],
+  ["translate", "Translate", "green"],
+  ["audio", "Generate from audio", "yellow"],
+] as const;
+
 describe("FlowStatusBadge", () => {
-  it("renders nothing when the subtitles are resolved", () => {
-    customRender(
-      <FlowStatusBadge status={{ ...base, state: "resolved", missing: [] }} />,
-    );
-
-    expect(screen.queryByRole("button")).toBeNull();
-  });
-
   it("renders nothing without a status", () => {
     customRender(<FlowStatusBadge status={undefined} />);
 
     expect(screen.queryByRole("button")).toBeNull();
   });
 
+  it("renders nothing when nothing is missing and no step ever ran", () => {
+    render({ state: "resolved", missing: [] });
+
+    expect(screen.queryByRole("button")).toBeNull();
+  });
+
   it("shows waiting for search when idle", () => {
-    customRender(<FlowStatusBadge status={base} />);
+    render({});
 
     expect(screen.getByText("Waiting for search")).toBeInTheDocument();
   });
 
+  it.each(steps)("names the running %s step", (step, label, color) => {
+    render({ state: "running", lane: "search", step });
+
+    expect(colorOf(`${label}: running`)).toBe(color);
+  });
+
+  it.each(steps)("names the queued %s step", (step, label) => {
+    render({ state: "queued", step, position: 3 });
+
+    expect(screen.getByText(`${label}: queued #3`)).toBeInTheDocument();
+  });
+
   it.each([
-    ["search", "Search", "blue"],
-    ["translate", "Translate", "green"],
-    ["whisper", "Audio", "yellow"],
-  ] as const)("shows the %s lane color when running", (lane, label, color) => {
-    customRender(
-      <FlowStatusBadge status={{ ...base, state: "running", lane }} />,
-    );
+    ["search", "Search online"],
+    ["translate", "Translate"],
+    ["whisper", "Generate from audio"],
+  ] as const)("names the step from the %s lane alone", (lane, label) => {
+    render({ state: "queued", lane });
 
-    const badge = screen
-      .getByText(`${label}: running`)
-      .closest(".mantine-Badge-root");
-    expect(badge).toHaveAttribute("data-flow-color", color);
+    expect(screen.getByText(`${label}: queued`)).toBeInTheDocument();
   });
 
-  it("shows the queue position when queued", () => {
-    customRender(
-      <FlowStatusBadge
-        status={{ ...base, state: "queued", lane: "whisper", position: 3 }}
-      />,
-    );
+  it.each(steps)("says the %s step found the subtitle", (step, label) => {
+    render({ state: "resolved", missing: [], last: last(step, "resolved") });
 
-    expect(screen.getByText("Audio: queued #3")).toBeInTheDocument();
+    expect(colorOf(`${label}: found`)).toBe("teal");
   });
 
-  it("shows a relative time when in backoff", () => {
-    const now = new Date("2026-01-01T00:00:00Z");
-    const nowMs = now.getTime();
-    const next = new Date(now.getTime() + 2 * 3600 * 1000 + 60_000);
-    customRender(
-      <FlowStatusBadge
-        now={nowMs}
-        status={{
-          ...base,
-          state: "backoff",
-          nextAttemptAt: next.toISOString(),
-        }}
-      />,
-    );
+  it("says found without a step when the subtitle was already there", () => {
+    render({
+      state: "resolved",
+      missing: [],
+      last: last("audio", "already_resolved"),
+    });
 
-    const badge = screen.getByText("Next search in 2 h");
-    expect(badge.closest(".mantine-Badge-root")).toHaveAttribute(
-      "data-flow-color",
-      "gray",
-    );
+    expect(screen.getByText("Found")).toBeInTheDocument();
   });
 
-  it("lists the reasons in a popover", async () => {
-    customRender(
-      <FlowStatusBadge
-        status={{
-          ...base,
-          state: "queued",
-          lane: "whisper",
-          position: 1,
-          reasons: [
-            "No subtitle online or on disk; waiting to generate it from audio",
-          ],
-          missing: ["es", "fr"],
-        }}
-      />,
+  it.each([
+    "no_result",
+    "no_source",
+    "whisper_empty",
+    "whisper_unknown_language",
+    "missing_source",
+    "missing_video",
+  ])("says no result after %s and lists the reasons", async (status) => {
+    render({ last: last("audio", status), reasons: [`Reason ${status}`] });
+
+    expect(colorOf("No result")).toBe("red");
+
+    await userEvent.click(screen.getByRole("button"));
+
+    expect(await screen.findByText(`Reason ${status}`)).toBeInTheDocument();
+    expect(screen.getByText("Missing: es")).toBeInTheDocument();
+  });
+
+  it("shows when the next attempt is", async () => {
+    const now = new Date("2026-01-01T00:00:00Z").getTime();
+    const next = new Date(now + 2 * 3600 * 1000 + 60_000);
+    render(
+      {
+        state: "backoff",
+        nextAttemptAt: next.toISOString(),
+        last: last("search", "no_result"),
+      },
+      now,
     );
 
-    await userEvent.click(screen.getByText("Audio: queued #1"));
+    expect(colorOf("Next attempt in 2 h")).toBe("gray");
+
+    await userEvent.click(screen.getByRole("button"));
+
+    expect(
+      await screen.findByText(`Next attempt: ${next.toLocaleString()}`),
+    ).toBeInTheDocument();
+  });
+
+  it("falls back for a step the screen does not know", () => {
+    render({ state: "running", step: "ocr" as FlowStatus.Step });
+
+    expect(colorOf("Subtitle flow: running")).toBe("gray");
+  });
+
+  it("falls back for a state the screen does not know", () => {
+    render({ state: "paused" as FlowStatus.State });
+
+    expect(screen.getByText("Status unknown")).toBeInTheDocument();
+  });
+
+  it("keeps waiting for a result the screen does not know", () => {
+    render({ last: last("search", "brand_new") });
+
+    expect(screen.getByText("Waiting for search")).toBeInTheDocument();
+  });
+
+  it("speaks of the flow, not of a pipeline", async () => {
+    render({});
+
+    await userEvent.click(screen.getByRole("button"));
 
     expect(
       await screen.findByText(
-        "No subtitle online or on disk; waiting to generate it from audio",
+        "No subtitle flow step has run for this item yet.",
       ),
     ).toBeInTheDocument();
-    expect(screen.getByText("Missing: es, fr")).toBeInTheDocument();
   });
 });

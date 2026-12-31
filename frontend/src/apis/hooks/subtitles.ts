@@ -34,29 +34,6 @@ export const useSubtitleAction = () => {
   });
 };
 
-export const useAutoTranslateSubtitle = () => {
-  const client = useQueryClient();
-  return useMutation({
-    mutationKey: [QueryKeys.Subtitles, "auto-translate"],
-    mutationFn: (form: FormType.AutoTranslateSubtitle) =>
-      api.subtitles.autoTranslate(form),
-    onSuccess: (_, form) => {
-      client.invalidateQueries({
-        queryKey: [QueryKeys.History],
-      });
-      if (form.type === "movie") {
-        client.invalidateQueries({
-          queryKey: [QueryKeys.Movies, form.id],
-        });
-      } else {
-        client.invalidateQueries({
-          queryKey: [QueryKeys.Series],
-        });
-      }
-    },
-  });
-};
-
 export const useEpisodeSubtitleModification = () => {
   const client = useQueryClient();
 

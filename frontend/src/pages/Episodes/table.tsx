@@ -1,22 +1,25 @@
-import React, { forwardRef, useCallback, useEffect, useMemo } from "react";
-import { Group, Text, Tooltip } from "@mantine/core";
-import { showNotification } from "@mantine/notifications";
+import React, {
+  forwardRef,
+  useCallback,
+  useEffect,
+  useMemo,
+  useState,
+} from "react";
+import { Group, Menu, Text, Tooltip } from "@mantine/core";
 import { faBookmark as farBookmark } from "@fortawesome/free-regular-svg-icons";
 import {
   faBookmark,
+  faHand,
   faHistory,
-  faLanguage,
   faMusic,
   faUser,
 } from "@fortawesome/free-solid-svg-icons";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import {
-  useAutoTranslateSubtitle,
   useDownloadEpisodeSubtitles,
   useEpisodeAudioLanguage,
   useEpisodesProvider,
   useFlowStatus,
-  useSystemSettings,
 } from "@/apis/hooks";
 import { Action, GroupTable } from "@/components";
 import FlowStatusBadge from "@/components/FlowStatusBadge";
@@ -29,7 +32,6 @@ import {
 } from "@/components/tables/features";
 import TextPopover from "@/components/TextPopover";
 import { useModals } from "@/modules/modals";
-import { notification } from "@/modules/task";
 import { BuildKey } from "@/utilities";
 import { AudioCell, Subtitle } from "./components";
 
@@ -50,15 +52,6 @@ const Table = forwardRef<TableInstance<Item.Episode> | null, Props>(
 
     const { mutateAsync } = useDownloadEpisodeSubtitles();
     const audioMutation = useEpisodeAudioLanguage();
-    const { data: settings } = useSystemSettings();
-    const { mutateAsync: autoTranslateAsync, isPending: isAutoTranslating } =
-      useAutoTranslateSubtitle();
-
-    const autoTranslateEnabled =
-      settings?.translator?.auto_translate_manual_enabled ?? false;
-    const hasAutoTranslatePairs =
-      (settings?.translator?.auto_translate_pairs?.length ?? 0) > 0;
-
     const episodeIds = useMemo(
       () => episodes?.map((episode) => episode.sonarrEpisodeId) ?? [],
       [episodes],
@@ -69,6 +62,10 @@ const Table = forwardRef<TableInstance<Item.Episode> | null, Props>(
     );
 
     const modals = useModals();
+
+    // Held here because the cells are rebuilt whenever the table re-renders
+    // (every status poll), which would close a menu keeping its own state.
+    const [manualMenuId, setManualMenuId] = useState<number | null>(null);
 
     const download = useCallback(
       (item: Item.Episode, result: SearchResultType) => {
@@ -210,7 +207,7 @@ const Table = forwardRef<TableInstance<Item.Episode> | null, Props>(
           },
         },
         {
-          header: "Status",
+          header: "Flow status",
           id: "flowStatus",
           cell: ({ row: { original } }) => (
             <FlowStatusBadge
@@ -224,48 +221,38 @@ const Table = forwardRef<TableInstance<Item.Episode> | null, Props>(
           cell: ({ row }) => {
             return (
               <Group gap="xs" wrap="nowrap">
-                <Action
-                  label="Manual Search"
-                  disabled={disabled}
-                  onClick={() => {
-                    modals.openContextModal(EpisodeSearchModal, {
-                      item: row.original,
-                      download,
-                      query: useEpisodesProvider,
-                    });
-                  }}
-                  icon={faUser}
-                ></Action>
-                {autoTranslateEnabled && (
-                  <Action
-                    label="Auto-Translate"
-                    disabled={
-                      disabled || !hasAutoTranslatePairs || isAutoTranslating
-                    }
-                    onClick={async () => {
-                      try {
-                        await autoTranslateAsync({
-                          type: "episode",
-                          id: row.original.sonarrEpisodeId,
+                <Menu
+                  withinPortal
+                  opened={manualMenuId === row.original.sonarrEpisodeId}
+                  onChange={(opened) =>
+                    setManualMenuId(
+                      opened ? row.original.sonarrEpisodeId : null,
+                    )
+                  }
+                >
+                  <Menu.Target>
+                    <Action
+                      label="Manual"
+                      disabled={disabled}
+                      icon={faHand}
+                    ></Action>
+                  </Menu.Target>
+                  <Menu.Dropdown>
+                    <Menu.Item
+                      mih={{ base: 44, sm: "auto" }}
+                      leftSection={<FontAwesomeIcon icon={faUser} />}
+                      onClick={() => {
+                        modals.openContextModal(EpisodeSearchModal, {
+                          item: row.original,
+                          download,
+                          query: useEpisodesProvider,
                         });
-                        showNotification(
-                          notification.info(
-                            "Auto-Translation started",
-                            `Submitted ${row.original.title} for automatic translation`,
-                          ),
-                        );
-                      } catch {
-                        showNotification(
-                          notification.error(
-                            "Auto-Translation failed",
-                            "Unable to queue automatic translation",
-                          ),
-                        );
-                      }
-                    }}
-                    icon={faLanguage}
-                  ></Action>
-                )}
+                      }}
+                    >
+                      Manual Search
+                    </Menu.Item>
+                  </Menu.Dropdown>
+                </Menu>
                 <Action
                   label="Audio Language"
                   disabled={disabled}
@@ -303,16 +290,13 @@ const Table = forwardRef<TableInstance<Item.Episode> | null, Props>(
         },
       ],
       [
-        autoTranslateAsync,
-        autoTranslateEnabled,
         audioMutation,
         seriesAudioOverride,
         disabled,
         download,
         flowStatusAt,
         flowStatusById,
-        hasAutoTranslatePairs,
-        isAutoTranslating,
+        manualMenuId,
         modals,
         SubtitlesCell,
       ],

@@ -1,5 +1,12 @@
 import { FunctionComponent, useState } from "react";
-import { Badge, List, Popover, Stack, Text } from "@mantine/core";
+import {
+  Badge,
+  List,
+  Popover,
+  Stack,
+  Text,
+  UnstyledButton,
+} from "@mantine/core";
 
 interface Props {
   status: FlowStatus.Item | undefined;
@@ -7,17 +14,40 @@ interface Props {
   now?: number;
 }
 
-const LANE_COLOR: Record<FlowStatus.Lane, string> = {
-  search: "blue",
-  translate: "green",
-  whisper: "yellow",
+const STEPS: Record<FlowStatus.Step, { label: string; color: string }> = {
+  existing: { label: "Existing subtitles", color: "blue" },
+  search: { label: "Search online", color: "blue" },
+  translate: { label: "Translate", color: "green" },
+  audio: { label: "Generate from audio", color: "yellow" },
 };
 
-const LANE_LABEL: Record<FlowStatus.Lane, string> = {
-  search: "Search",
-  translate: "Translate",
-  whisper: "Audio",
+// Jobs that do not name their step are still told apart by their queue lane.
+const LANE_STEP: Record<FlowStatus.Lane, FlowStatus.Step> = {
+  search: "search",
+  translate: "translate",
+  whisper: "audio",
 };
+
+const UNKNOWN_STEP = { label: "Subtitle flow", color: "gray" };
+
+const stepOf = (step: string | null | undefined) =>
+  STEPS[step as FlowStatus.Step] ?? UNKNOWN_STEP;
+
+const NO_RESULT_STATUSES = new Set([
+  "no_result",
+  "no_source",
+  "whisper_empty",
+  "whisper_unknown_language",
+  "missing_source",
+  "missing_video",
+]);
+
+const FOUND_STATUSES = new Set([
+  "resolved",
+  "completed",
+  "resolved_by_whisper",
+  "already_resolved",
+]);
 
 const formatRelative = (target: string, now: Date) => {
   const minutes = Math.max(
@@ -30,25 +60,48 @@ const formatRelative = (target: string, now: Date) => {
   return `${Math.floor(hours / 24)} d`;
 };
 
+// Null when there is nothing worth saying.
 const describe = (status: FlowStatus.Item, now: Date) => {
-  const lane = status.lane ?? "search";
   switch (status.state) {
     case "running":
-      return { color: LANE_COLOR[lane], text: `${LANE_LABEL[lane]}: running` };
-    case "queued":
+    case "queued": {
+      const step = stepOf(
+        status.step ?? LANE_STEP[status.lane ?? ("search" as const)],
+      );
+      const position =
+        status.state === "queued" && status.position
+          ? ` #${status.position}`
+          : "";
       return {
-        color: LANE_COLOR[lane],
-        text: `${LANE_LABEL[lane]}: queued${status.position ? ` #${status.position}` : ""}`,
+        color: step.color,
+        text: `${step.label}: ${status.state}${position}`,
       };
+    }
     case "backoff":
       return {
         color: "gray",
         text: status.nextAttemptAt
-          ? `Next search in ${formatRelative(status.nextAttemptAt, now)}`
-          : "Waiting to search again",
+          ? `Next attempt in ${formatRelative(status.nextAttemptAt, now)}`
+          : "Waiting for the next attempt",
       };
+    case "idle":
+      return NO_RESULT_STATUSES.has(status.last?.status ?? "")
+        ? { color: "red", text: "No result" }
+        : { color: "gray", text: "Waiting for search" };
+    case "resolved": {
+      // Found is only claimed for what a step of the flow reported.
+      const last = status.last;
+      if (!last || !FOUND_STATUSES.has(last.status)) return null;
+      return {
+        color: "teal",
+        text:
+          last.status === "already_resolved"
+            ? "Found"
+            : `${stepOf(last.stage).label}: found`,
+      };
+    }
     default:
-      return { color: "gray", text: "Waiting for search" };
+      return { color: "gray", text: "Status unknown" };
   }
 };
 
@@ -57,30 +110,40 @@ const FlowStatusBadge: FunctionComponent<Props> = ({ status, now }) => {
   const [mounted] = useState(() => Date.now());
   const reference = new Date(now ?? mounted);
 
-  if (!status || status.state === "resolved") {
+  const description = status && describe(status, reference);
+
+  if (!status || !description) {
     return null;
   }
 
-  const { color, text } = describe(status, reference);
+  const { color, text } = description;
 
   return (
     <Popover withArrow shadow="md" width={300}>
       <Popover.Target>
-        <Badge
-          component="button"
-          type="button"
-          variant="light"
-          color={color}
-          data-flow-color={color}
-          style={{ cursor: "pointer" }}
-        >
-          {text}
-        </Badge>
+        {/* The button is the touch target: 44px tall on phones. */}
+        <UnstyledButton mih={{ base: 44, sm: "auto" }}>
+          <Badge
+            variant="light"
+            color={color}
+            data-flow-color={color}
+            h="auto"
+            styles={{ label: { whiteSpace: "normal" } }}
+            style={{ cursor: "pointer" }}
+          >
+            {text}
+          </Badge>
+        </UnstyledButton>
       </Popover.Target>
       <Popover.Dropdown>
         <Stack gap="xs">
           {status.missing.length > 0 && (
             <Text size="sm">Missing: {status.missing.join(", ")}</Text>
+          )}
+          {status.state === "backoff" && status.nextAttemptAt && (
+            <Text size="sm">
+              Next attempt: {new Date(status.nextAttemptAt).toLocaleString()}
+            </Text>
           )}
           {status.reasons.length > 0 ? (
             <List size="sm">
@@ -90,7 +153,7 @@ const FlowStatusBadge: FunctionComponent<Props> = ({ status, now }) => {
             </List>
           ) : (
             <Text size="sm" c="dimmed">
-              No pipeline step has run for this item yet.
+              No subtitle flow step has run for this item yet.
             </Text>
           )}
         </Stack>

@@ -4,17 +4,31 @@ import { Anchor, Badge, Group } from "@mantine/core";
 import { faSearch } from "@fortawesome/free-solid-svg-icons";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import {
+  useFlowStatus,
   useMovieAction,
   useMovieSubtitleModification,
   useMovieWantedPagination,
 } from "@/apis/hooks";
 import Language from "@/components/bazarr/Language";
+import FlowStatusBadge from "@/components/FlowStatusBadge";
 import { AppColumnDef as ColumnDef } from "@/components/tables/features";
 import WantedView from "@/pages/views/WantedView";
 import { BuildKey } from "@/utilities";
 
 const WantedMoviesView: FunctionComponent = () => {
   const { download } = useMovieSubtitleModification();
+
+  const query = useMovieWantedPagination();
+
+  // One request for all the rows of the page.
+  const ids = useMemo(
+    () => query.data?.data.map((item) => item.radarrId) ?? [],
+    [query.data],
+  );
+  const { byId: flowStatusById, dataUpdatedAt: flowStatusAt } = useFlowStatus(
+    "movie",
+    ids,
+  );
 
   const columns = useMemo<ColumnDef<Wanted.Movie>[]>(
     () => [
@@ -68,12 +82,21 @@ const WantedMoviesView: FunctionComponent = () => {
           );
         },
       },
+      {
+        header: "Flow status",
+        id: "flowStatus",
+        cell: ({ row: { original } }) => (
+          <FlowStatusBadge
+            status={flowStatusById.get(original.radarrId)}
+            now={flowStatusAt || undefined}
+          />
+        ),
+      },
     ],
-    [download],
+    [download, flowStatusAt, flowStatusById],
   );
 
   const { mutateAsync } = useMovieAction();
-  const query = useMovieWantedPagination();
 
   return (
     <WantedView

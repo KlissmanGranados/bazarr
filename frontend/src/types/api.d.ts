@@ -531,28 +531,30 @@ type BackendError = {
 declare namespace FlowStatus {
   type State = "resolved" | "running" | "queued" | "backoff" | "idle";
   type Lane = "search" | "translate" | "whisper";
+  type Step = "existing" | "search" | "translate" | "audio";
+
+  interface Outcome {
+    stage: Step;
+    // Open ended: the backend may report statuses this screen does not know.
+    status: string;
+    at: string;
+  }
 
   interface RawItem {
     id: number;
     state: State;
     lane: Lane | null;
+    step: Step | null;
     position: number | null;
     next_attempt_at: string | null;
     missing: string[];
-    last: { stage: Lane; status: string; at: string } | null;
+    last: Outcome | null;
     reasons: string[];
   }
 
-  interface Item {
-    id: number;
-    state: State;
-    lane: Lane | null;
-    position: number | null;
+  type Item = Omit<RawItem, "next_attempt_at"> & {
     nextAttemptAt: string | null;
-    missing: string[];
-    last: { stage: Lane; status: string; at: string } | null;
-    reasons: string[];
-  }
+  };
 }
 
 declare namespace Destination {

@@ -6,15 +6,29 @@ import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import {
   useEpisodeSubtitleModification,
   useEpisodeWantedPagination,
+  useFlowStatus,
   useSeriesAction,
 } from "@/apis/hooks";
 import Language from "@/components/bazarr/Language";
+import FlowStatusBadge from "@/components/FlowStatusBadge";
 import { AppColumnDef as ColumnDef } from "@/components/tables/features";
 import WantedView from "@/pages/views/WantedView";
 import { BuildKey } from "@/utilities";
 
 const WantedSeriesView: FunctionComponent = () => {
   const { download } = useEpisodeSubtitleModification();
+
+  const query = useEpisodeWantedPagination();
+
+  // One request for all the rows of the page.
+  const ids = useMemo(
+    () => query.data?.data.map((item) => item.sonarrEpisodeId) ?? [],
+    [query.data],
+  );
+  const { byId: flowStatusById, dataUpdatedAt: flowStatusAt } = useFlowStatus(
+    "episode",
+    ids,
+  );
 
   const columns = useMemo<ColumnDef<Wanted.Episode>[]>(
     () => [
@@ -80,12 +94,21 @@ const WantedSeriesView: FunctionComponent = () => {
           );
         },
       },
+      {
+        header: "Flow status",
+        id: "flowStatus",
+        cell: ({ row: { original } }) => (
+          <FlowStatusBadge
+            status={flowStatusById.get(original.sonarrEpisodeId)}
+            now={flowStatusAt || undefined}
+          />
+        ),
+      },
     ],
-    [download],
+    [download, flowStatusAt, flowStatusById],
   );
 
   const { mutateAsync } = useSeriesAction();
-  const query = useEpisodeWantedPagination();
   return (
     <WantedView
       name="Series"

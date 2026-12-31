@@ -6,7 +6,7 @@ import {
   useState,
 } from "react";
 import { Navigate, useParams } from "react-router";
-import { Container, Group, Stack } from "@mantine/core";
+import { Container, Group, Menu, Stack } from "@mantine/core";
 import { useDocumentTitle } from "@mantine/hooks";
 import { showNotification } from "@mantine/notifications";
 import {
@@ -16,9 +16,9 @@ import {
   faCircleChevronDown,
   faCircleChevronRight,
   faCloudUploadAlt,
+  faHand,
   faHardDrive,
   faHdd,
-  faLanguage,
   faPlay,
   faSearch,
   faStop,
@@ -26,14 +26,13 @@ import {
   faTriangleExclamation,
   faWrench,
 } from "@fortawesome/free-solid-svg-icons";
+import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import {
-  useAutoTranslateSubtitle,
   useEpisodesBySeriesId,
   useIsAnyActionRunning,
   useSeriesAction,
   useSeriesById,
   useSeriesModification,
-  useSystemSettings,
 } from "@/apis/hooks";
 import { useInstanceName } from "@/apis/hooks/site";
 import { Toolbox, UploadDropzone } from "@/components";
@@ -61,15 +60,6 @@ const SeriesEpisodesView: FunctionComponent = () => {
 
   const mutation = useSeriesModification();
   const { mutateAsync: action } = useSeriesAction();
-  const { data: settings } = useSystemSettings();
-  const { mutateAsync: autoTranslateAsync, isPending: isAutoTranslating } =
-    useAutoTranslateSubtitle();
-
-  const autoTranslateEnabled =
-    settings?.translator?.auto_translate_manual_enabled ?? false;
-  const hasAutoTranslatePairs =
-    (settings?.translator?.auto_translate_pairs?.length ?? 0) > 0;
-
   const available = episodes?.length !== 0;
 
   const details = useMemo(
@@ -195,77 +185,48 @@ const SeriesEpisodesView: FunctionComponent = () => {
             >
               Search
             </Toolbox.Button>
-            {autoTranslateEnabled && (
-              <Toolbox.Button
-                icon={faLanguage}
-                disabled={
-                  series === undefined ||
-                  series.episodeFileCount === 0 ||
-                  !available ||
-                  !hasAutoTranslatePairs ||
-                  hasTask
-                }
-                loading={isAutoTranslating}
-                onClick={async () => {
-                  if (series) {
-                    try {
-                      await autoTranslateAsync({
-                        type: "series",
-                        id,
-                      });
-                      showNotification(
-                        notification.info(
-                          "Auto-Translation started",
-                          `Submitted ${series.title} episodes for automatic translation`,
-                        ),
-                      );
-                    } catch {
-                      showNotification(
-                        notification.error(
-                          "Auto-Translation failed",
-                          "Unable to queue automatic translation",
-                        ),
-                      );
-                    }
+            <Menu withinPortal>
+              <Menu.Target>
+                <Toolbox.Button icon={faHand}>Manual</Toolbox.Button>
+              </Menu.Target>
+              <Menu.Dropdown>
+                <Menu.Item
+                  mih={{ base: 44, sm: "auto" }}
+                  leftSection={<FontAwesomeIcon icon={faCloudUploadAlt} />}
+                  disabled={
+                    series === undefined ||
+                    series.episodeFileCount === 0 ||
+                    series.profileId === null ||
+                    !available ||
+                    hasTask
                   }
-                }}
-              >
-                Auto-Translate
-              </Toolbox.Button>
-            )}
+                  onClick={() => openDropzone.current?.()}
+                >
+                  Upload
+                </Menu.Item>
+                <Menu.Item
+                  mih={{ base: 44, sm: "auto" }}
+                  leftSection={<FontAwesomeIcon icon={faBriefcase} />}
+                  disabled={
+                    series === undefined ||
+                    series.episodeFileCount === 0 ||
+                    !available ||
+                    hasTask
+                  }
+                  onClick={() => {
+                    if (episodes) {
+                      modals.openContextModal(SubtitleToolsModal, {
+                        payload: episodes,
+                      });
+                    }
+                  }}
+                >
+                  Mass Edit
+                </Menu.Item>
+              </Menu.Dropdown>
+            </Menu>
           </Group>
           <Group gap="xs">
-            <Toolbox.Button
-              disabled={
-                series === undefined ||
-                series.episodeFileCount === 0 ||
-                !available ||
-                hasTask
-              }
-              icon={faBriefcase}
-              onClick={() => {
-                if (episodes) {
-                  modals.openContextModal(SubtitleToolsModal, {
-                    payload: episodes,
-                  });
-                }
-              }}
-            >
-              Mass Edit
-            </Toolbox.Button>
-            <Toolbox.Button
-              disabled={
-                series === undefined ||
-                series.episodeFileCount === 0 ||
-                series.profileId === null ||
-                !available ||
-                hasTask
-              }
-              icon={faCloudUploadAlt}
-              onClick={() => openDropzone.current?.()}
-            >
-              Upload
-            </Toolbox.Button>
             <Toolbox.Button
               icon={faWrench}
               disabled={hasTask}

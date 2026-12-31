@@ -5,10 +5,9 @@ import { useDocumentTitle } from "@mantine/hooks";
 import { showNotification } from "@mantine/notifications";
 import {
   faCloudUploadAlt,
-  faEllipsis,
+  faHand,
   faHardDrive,
   faHistory,
-  faLanguage,
   faSearch,
   faSync,
   faToolbox,
@@ -18,12 +17,10 @@ import {
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import { isNumber } from "lodash";
 import {
-  useAutoTranslateSubtitle,
   useDownloadMovieSubtitles,
   useFlowStatus,
   useIsMovieActionRunning,
   useMoviesProvider,
-  useSystemSettings,
 } from "@/apis/hooks";
 import {
   useMovieAction,
@@ -31,7 +28,7 @@ import {
   useMovieModification,
 } from "@/apis/hooks/movies";
 import { useInstanceName } from "@/apis/hooks/site";
-import { Action, Toolbox, UploadDropzone } from "@/components";
+import { Toolbox, UploadDropzone } from "@/components";
 import { QueryOverlay } from "@/components/async";
 import FlowStatusBadge from "@/components/FlowStatusBadge";
 import { ItemEditModal } from "@/components/forms/ItemEditForm";
@@ -58,15 +55,6 @@ const MovieDetailView: FunctionComponent = () => {
   const mutation = useMovieModification();
   const { mutateAsync: action } = useMovieAction();
   const { mutateAsync: downloadAsync } = useDownloadMovieSubtitles();
-  const { data: settings } = useSystemSettings();
-  const { mutateAsync: autoTranslateAsync, isPending: isAutoTranslating } =
-    useAutoTranslateSubtitle();
-
-  const autoTranslateEnabled =
-    settings?.translator?.auto_translate_manual_enabled ?? false;
-  const hasAutoTranslatePairs =
-    (settings?.translator?.auto_translate_pairs?.length ?? 0) > 0;
-
   const download = useCallback(
     (item: Item.Movie, result: SearchResultType) => {
       const {
@@ -127,8 +115,6 @@ const MovieDetailView: FunctionComponent = () => {
 
   const openDropzone = useRef<VoidFunction>(null);
 
-  const flowStatus = flowStatusById.get(id);
-
   if (isNaN(id) || (isFetched && !movie)) {
     return <Navigate to={RouterNames.NotFound}></Navigate>;
   }
@@ -188,62 +174,53 @@ const MovieDetailView: FunctionComponent = () => {
             >
               Search
             </Toolbox.Button>
-            <Toolbox.Button
-              icon={faUser}
-              disabled={!isNumber(movie?.profileId) || hasTask}
-              onClick={() => {
-                if (movie) {
-                  modals.openContextModal(MovieSearchModal, {
-                    item: movie,
-                    download,
-                    query: useMoviesProvider,
-                  });
-                }
-              }}
-            >
-              Manual
-            </Toolbox.Button>
-            {autoTranslateEnabled && (
-              <Toolbox.Button
-                icon={faLanguage}
-                disabled={!movie || !hasAutoTranslatePairs || hasTask}
-                loading={isAutoTranslating}
-                onClick={async () => {
-                  if (movie) {
-                    try {
-                      await autoTranslateAsync({
-                        type: "movie",
-                        id,
+            <Menu withinPortal>
+              <Menu.Target>
+                <Toolbox.Button icon={faHand}>Manual</Toolbox.Button>
+              </Menu.Target>
+              <Menu.Dropdown>
+                <Menu.Item
+                  mih={{ base: 44, sm: "auto" }}
+                  leftSection={<FontAwesomeIcon icon={faUser} />}
+                  disabled={!isNumber(movie?.profileId) || hasTask}
+                  onClick={() => {
+                    if (movie) {
+                      modals.openContextModal(MovieSearchModal, {
+                        item: movie,
+                        download,
+                        query: useMoviesProvider,
                       });
-                      showNotification(
-                        notification.info(
-                          "Auto-Translation started",
-                          `Submitted ${movie.title} for automatic translation`,
-                        ),
-                      );
-                    } catch {
-                      showNotification(
-                        notification.error(
-                          "Auto-Translation failed",
-                          "Unable to queue automatic translation",
-                        ),
-                      );
                     }
-                  }
-                }}
-              >
-                Auto-Translate
-              </Toolbox.Button>
-            )}
+                  }}
+                >
+                  Manual Search
+                </Menu.Item>
+                <Menu.Item
+                  mih={{ base: 44, sm: "auto" }}
+                  leftSection={<FontAwesomeIcon icon={faCloudUploadAlt} />}
+                  disabled={!allowEdit || movie.profileId === null || hasTask}
+                  onClick={() => openDropzone.current?.()}
+                >
+                  Upload
+                </Menu.Item>
+                <Menu.Item
+                  mih={{ base: 44, sm: "auto" }}
+                  leftSection={<FontAwesomeIcon icon={faToolbox} />}
+                  disabled={hasTask}
+                  onClick={() => {
+                    if (movie) {
+                      modals.openContextModal(SubtitleToolsModal, {
+                        payload: [movie],
+                      });
+                    }
+                  }}
+                >
+                  Mass Edit
+                </Menu.Item>
+              </Menu.Dropdown>
+            </Menu>
           </Group>
           <Group gap="xs">
-            <Toolbox.Button
-              disabled={!allowEdit || movie.profileId === null || hasTask}
-              icon={faCloudUploadAlt}
-              onClick={() => openDropzone.current?.()}
-            >
-              Upload
-            </Toolbox.Button>
             <Toolbox.Button
               icon={faWrench}
               disabled={hasTask}
@@ -262,50 +239,24 @@ const MovieDetailView: FunctionComponent = () => {
             >
               Edit Movie
             </Toolbox.Button>
-            <Menu>
-              <Menu.Target>
-                <Action
-                  label="More Actions"
-                  icon={faEllipsis}
-                  disabled={hasTask}
-                />
-              </Menu.Target>
-              <Menu.Dropdown>
-                <Menu.Item
-                  leftSection={<FontAwesomeIcon icon={faToolbox} />}
-                  onClick={() => {
-                    if (movie) {
-                      modals.openContextModal(SubtitleToolsModal, {
-                        payload: [movie],
-                      });
-                    }
-                  }}
-                >
-                  Mass Edit
-                </Menu.Item>
-                <Menu.Item
-                  leftSection={<FontAwesomeIcon icon={faHistory} />}
-                  onClick={() => {
-                    if (movie) {
-                      modals.openContextModal(MovieHistoryModal, { movie });
-                    }
-                  }}
-                >
-                  History
-                </Menu.Item>
-              </Menu.Dropdown>
-            </Menu>
+            <Toolbox.Button
+              icon={faHistory}
+              disabled={hasTask}
+              onClick={() => {
+                if (movie) {
+                  modals.openContextModal(MovieHistoryModal, { movie });
+                }
+              }}
+            >
+              History
+            </Toolbox.Button>
           </Group>
         </Toolbox>
         <Stack>
-          {flowStatus && flowStatus.state !== "resolved" && (
-            <Group gap="xs">
-              <FlowStatusBadge
-                status={flowStatus}
-                now={flowStatusAt || undefined}
-              />
-            </Group>
-          )}
+          <FlowStatusBadge
+            status={flowStatusById.get(id)}
+            now={flowStatusAt || undefined}
+          />
           <ItemOverview item={movie ?? null} details={[]}></ItemOverview>
           <Table movie={movie ?? null} disabled={hasTask}></Table>
         </Stack>
