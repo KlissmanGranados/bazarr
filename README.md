@@ -27,6 +27,12 @@ Bazarr is a companion application to Sonarr and Radarr. It manages and downloads
 
 Bazarr does not scan your disk to detect series and movies. It only manages the series and movies that are indexed in Sonarr and Radarr.
 
+## In this fork
+
+Subtitles travel through one configurable **subtitle flow** in two groups, Obtain (existing subtitles, search online, generate from audio) and Process (timing sync, translate, fixes), and notifications are **events sent to destinations you add** (Apprise, a webhook of your own, Autoscan, Plex, Jellyfin). The interface is built for phones first.
+
+See [Subtitle flow and event notifications](docs/subtitle-flow-and-notifications.md) for how a subtitle travels, the events and webhook variables, where each option moved, and what happens to an existing install on upgrade.
+
 ## Links
 
 | Resource | Link |
