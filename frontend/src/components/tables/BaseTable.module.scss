@@ -23,3 +23,105 @@
     --table-hover-color: var(--mantine-color-gray-3);
   }
 }
+
+// On phones every row is a card with one field per line, so nothing scrolls
+// sideways. Markup is unchanged: only the table boxes are re-laid out.
+@include mantine.phone {
+  .container {
+    overflow-x: visible;
+    background-color: transparent;
+    border: 0;
+    box-shadow: none;
+  }
+
+  .table,
+  .table tbody,
+  .table thead:not([hidden]),
+  .table tbody tr {
+    display: block;
+    width: 100%;
+  }
+
+  // Column titles move into the cells. Only headers you can act on (sorting,
+  // select all) stay, as a row of controls above the cards.
+  .table thead tr {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--mantine-spacing-xs);
+    border: 0;
+
+    th {
+      display: none;
+    }
+
+    th:has(input),
+    th[style*="cursor: pointer"] {
+      display: flex;
+      align-items: center;
+      gap: var(--mantine-spacing-xs);
+      min-height: mantine.rem(44px);
+    }
+  }
+
+  .table tbody tr {
+    margin-bottom: var(--mantine-spacing-xs);
+    padding-block: mantine.rem(4px);
+    border: 1px solid
+      light-dark(var(--mantine-color-gray-3), var(--mantine-color-dark-4));
+    border-radius: var(--mantine-radius-sm);
+
+    // The striped variant paints the rows itself; plain rows need a surface.
+    &:nth-of-type(even) {
+      background-color: var(--mantine-color-body);
+    }
+  }
+
+  // A group header titles the cards under it rather than being one of them.
+  .table tbody tr[data-group] {
+    margin-top: var(--mantine-spacing-md);
+    font-weight: 700;
+    border-width: 0 0 2px;
+    border-radius: 0;
+  }
+
+  .cell {
+    display: block;
+    width: 100%;
+    min-width: 0;
+    white-space: normal;
+    overflow-wrap: anywhere;
+
+    &:empty {
+      display: none;
+    }
+
+    // The label sits in its own gutter, so whatever the cell renders (text,
+    // badges, buttons) lines up in one value column and wraps inside it.
+    &[data-label] {
+      position: relative;
+      padding-left: calc(mantine.rem(104px) + var(--mantine-spacing-xs));
+
+      &::before {
+        content: attr(data-label);
+        position: absolute;
+        left: var(--mantine-spacing-xs);
+        width: mantine.rem(96px);
+        color: var(--mantine-color-dimmed);
+        font-weight: 500;
+      }
+    }
+
+    :global(.mantine-Group-root) {
+      flex-wrap: wrap;
+    }
+
+    :global(.table-no-wrap) {
+      white-space: normal;
+    }
+
+    :global(.mantine-ActionIcon-root) {
+      min-width: mantine.rem(44px);
+      min-height: mantine.rem(44px);
+    }
+  }
+}

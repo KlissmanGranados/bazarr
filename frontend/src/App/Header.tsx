@@ -67,6 +67,9 @@ const AppHeader: FunctionComponent = () => {
             onClick={() => show(!showed)}
             size="sm"
             hiddenFrom="sm"
+            aria-label="Toggle navigation"
+            aria-expanded={showed}
+            className={styles.control}
           ></Burger>
           <Anchor onClick={goHome}>
             <Avatar
@@ -91,6 +94,7 @@ const AppHeader: FunctionComponent = () => {
           <Group gap="xs" justify="right" wrap="nowrap">
             <Action
               label="Jobs Manager"
+              className={styles.control}
               tooltip={{ position: "left", openDelay: 2000 }}
               icon={faListCheck}
               size="sm"
@@ -103,6 +107,7 @@ const AppHeader: FunctionComponent = () => {
               <Menu.Target>
                 <Action
                   label="System"
+                  className={styles.control}
                   tooltip={{ position: "left", openDelay: 2000 }}
                   loading={offline}
                   c={offline ? "warning" : undefined}

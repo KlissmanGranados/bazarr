@@ -24,3 +24,19 @@
     justify-content: space-between;
   }
 }
+
+// Thumb-sized header controls. The block padding shrinks so they fit the 64px
+// header, which stays on one line down to 360px.
+@include mantine.phone {
+  .header {
+    padding: mantine.rem(10px) var(--mantine-spacing-xs);
+  }
+
+  // The search trigger is rendered by the shared Search component, so it is
+  // reached through its container.
+  .control,
+  .searchArea :global(.mantine-ActionIcon-root) {
+    min-width: mantine.rem(44px);
+    min-height: mantine.rem(44px);
+  }
+}

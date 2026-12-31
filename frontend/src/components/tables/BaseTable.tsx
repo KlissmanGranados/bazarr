@@ -1,6 +1,7 @@
 import React, { ReactNode, useMemo } from "react";
 import { Box, Skeleton, Table, Text } from "@mantine/core";
 import { flexRender } from "@tanstack/react-table";
+import { cellLabel } from "@/components/tables/cellLabel";
 import {
   AppHeader as Header,
   AppRow as Row,
@@ -40,7 +41,11 @@ const DefaultRowRenderer = <T extends RowData>(
 ): React.JSX.Element | null => (
   <Table.Tr key={row.id}>
     {row.getVisibleCells().map((cell) => (
-      <Table.Td key={cell.id}>
+      <Table.Td
+        key={cell.id}
+        className={styles.cell}
+        data-label={cellLabel(cell)}
+      >
         {flexRender(cell.column.columnDef.cell, cell.getContext())}
       </Table.Td>
     ))}
@@ -73,14 +78,14 @@ const BaseTable = <T extends RowData>(props: BaseTableProps<T>) => {
       .fill(0)
       .map((_, i) => (
         <Table.Tr key={i}>
-          <Table.Td colSpan={colCount}>
+          <Table.Td className={styles.cell} colSpan={colCount}>
             <Skeleton height={24}></Skeleton>
           </Table.Td>
         </Table.Tr>
       ))
   ) : empty && tableStyles?.emptyText ? (
     <Table.Tr>
-      <Table.Td colSpan={colCount}>
+      <Table.Td className={styles.cell} colSpan={colCount}>
         <Text ta="center">{tableStyles.emptyText}</Text>
       </Table.Td>
     </Table.Tr>

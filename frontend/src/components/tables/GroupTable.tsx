@@ -3,6 +3,7 @@ import { Box, Table, Text } from "@mantine/core";
 import { faChevronCircleRight } from "@fortawesome/free-solid-svg-icons";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import { flexRender } from "@tanstack/react-table";
+import { cellLabel } from "@/components/tables/cellLabel";
 import {
   AppCell as Cell,
   AppHeader as Header,
@@ -10,6 +11,7 @@ import {
   RowData,
 } from "@/components/tables/features";
 import SimpleTable, { SimpleTableProps } from "@/components/tables/SimpleTable";
+import styles from "@/components/tables/BaseTable.module.scss";
 
 const renderCell = <T extends RowData = RowData>(
   cell: Cell<T, unknown>,
@@ -34,8 +36,12 @@ const renderRow = <T extends RowData>(row: Row<T>) => {
       const rotation = row.getIsExpanded() ? 90 : undefined;
 
       return (
-        <Table.Tr key={row.id} style={{ cursor: "pointer" }}>
-          <Table.Td key={cell.id} colSpan={row.getVisibleCells().length}>
+        <Table.Tr key={row.id} style={{ cursor: "pointer" }} data-group>
+          <Table.Td
+            key={cell.id}
+            className={styles.cell}
+            colSpan={row.getVisibleCells().length}
+          >
             <Text p={2} onClick={() => row.toggleExpanded()}>
               {flexRender(cell.column.columnDef.cell, cell.getContext())}
               <Box component="span" mx={12}>
@@ -58,7 +64,13 @@ const renderRow = <T extends RowData>(row: Row<T>) => {
           .getVisibleCells()
           .filter((cell) => !cell.getIsPlaceholder())
           .map((cell) => (
-            <Table.Td key={cell.id}>{renderCell(cell, row)}</Table.Td>
+            <Table.Td
+              key={cell.id}
+              className={styles.cell}
+              data-label={cellLabel(cell)}
+            >
+              {renderCell(cell, row)}
+            </Table.Td>
           ))}
       </Table.Tr>
     );

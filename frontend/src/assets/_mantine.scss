@@ -42,6 +42,14 @@ $mantine-breakpoint-xl: "88em";
   }
 }
 
+// Below Mantine's `sm` breakpoint: the exact complement of
+// `larger-than($mantine-breakpoint-sm)`.
+@mixin phone {
+  @media not all and (min-width: $mantine-breakpoint-sm) {
+    @content;
+  }
+}
+
 @mixin larger-than($breakpoint) {
   @media (min-width: $breakpoint) {
     @content;

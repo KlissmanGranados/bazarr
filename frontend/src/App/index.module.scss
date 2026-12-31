@@ -6,4 +6,12 @@
     var(--mantine-color-gray-0),
     var(--mantine-color-dark-8)
   );
+
+  // Side gutters on phones, and long words (paths, release names) wrap instead
+  // of widening the page.
+  @include mantine.phone {
+    min-width: 0;
+    padding-inline: var(--mantine-spacing-xs);
+    overflow-wrap: break-word;
+  }
 }

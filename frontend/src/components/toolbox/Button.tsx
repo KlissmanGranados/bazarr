@@ -9,6 +9,8 @@ import {
 import { Button, ButtonProps, Text } from "@mantine/core";
 import { IconDefinition } from "@fortawesome/fontawesome-svg-core";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
+import clsx from "clsx";
+import styles from "./Toolbox.module.scss";
 
 type ToolboxButtonProps = Omit<ButtonProps, "color" | "variant" | "leftIcon"> &
   Omit<ComponentProps<"button">, "ref"> & {
@@ -19,6 +21,7 @@ type ToolboxButtonProps = Omit<ButtonProps, "color" | "variant" | "leftIcon"> &
 const ToolboxButton: FunctionComponent<ToolboxButtonProps> = ({
   icon,
   children,
+  className,
   ...props
 }) => {
   return (
@@ -27,6 +30,7 @@ const ToolboxButton: FunctionComponent<ToolboxButtonProps> = ({
       variant="subtle"
       leftSection={<FontAwesomeIcon icon={icon}></FontAwesomeIcon>}
       {...props}
+      className={clsx(styles.button, className)}
     >
       <Text size="xs">{children}</Text>
     </Button>
