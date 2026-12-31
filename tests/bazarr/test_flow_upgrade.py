@@ -82,7 +82,7 @@ class Upgrade:
         self.upgradable = {10: None}
 
     def configure(self, disabled=()):
-        self.monkeypatch.setitem(settings.flow, 'order', ['existing', 'search', 'translate', 'audio'])
+        self.monkeypatch.setitem(settings.flow, 'obtain_order', ['existing', 'search', 'audio'])
         for step in ('existing', 'search', 'translate', 'audio'):
             self.monkeypatch.setitem(settings.flow, f'{step}_enabled', step not in disabled)
 
@@ -407,7 +407,7 @@ def test_nothing_is_enqueued_when_the_search_step_is_off(media, caplog):
 
     assert media.jobs == []
     upgrade.jobs_queue.add_job_from_function.assert_not_called()
-    assert caplog.text.count('search step') == 1
+    assert caplog.text.count('Search online step') == 1
 
 
 def test_a_queued_upgrade_does_nothing_once_the_search_step_is_off(media, monkeypatch):

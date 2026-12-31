@@ -42,8 +42,8 @@ class SubtitlesAutoTranslate(Resource):
             return 'On-demand automatic translation is disabled in settings', 409
 
         from subtitles.tools import flow_config, pipeline
-        if 'translate' not in flow_config.effective_order():
-            return 'The translate step of the subtitle flow is off', 409
+        if 'translate' not in flow_config.effective_group_order('process'):
+            return 'The Translate step of the subtitle flow is off', 409
 
         if media_type not in ('episode', 'movie', 'series'):
             return 'Invalid media type; expected episode, movie, or series', 400

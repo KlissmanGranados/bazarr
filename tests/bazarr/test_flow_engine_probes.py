@@ -20,7 +20,7 @@ def test_audio_engine_error_still_runs_the_following_steps(flow, queue, monkeypa
 
     monkeypatch.setattr(pipeline, '_transcribe_with_whisper_service', down)
     monkeypatch.setattr(pipeline, 'jobs_queue', queue)
-    flow.configure(order=['audio', 'existing', 'search', 'translate'])
+    flow.configure(obtain=['audio', 'existing', 'search'])
     flow.online = {'es'}
 
     pipeline.enqueue_subtitle_pipeline('episode', 1, target_languages=['es'])
@@ -33,6 +33,7 @@ def test_audio_engine_error_still_runs_the_following_steps(flow, queue, monkeypa
 # S3, D2: a step waiting for another one runs after it
 def test_a_step_dependency_reorders_the_run(flow):
     flow.configure(disabled=["translate"], search=["audio"])
+    flow.monkeypatch.setattr(pipeline, '_audio_languages', lambda _metadata: [])
     flow.transcription = (None, None)
 
     flow.run()
@@ -54,10 +55,10 @@ def test_a_sync_of_another_file_does_not_hold_the_translation(flow, queue):
     assert queue._reserve_next_runnable_job().queue_lane == 'translate'
 
 
-# S5: the first enabled step waits for nothing
+# S20: the first enabled step of a group waits for nothing
 def test_translate_first_does_not_wait_for_a_sync(flow, queue):
     source = flow.write('en.srt')
-    flow.configure(order=['translate', 'existing', 'search', 'audio'], translate=['sync'])
+    flow.configure(process=['translate', 'sync', 'fixes'], translate=['sync'])
     flow.monkeypatch.setattr(pipeline, 'jobs_queue', queue)
     pipeline.enqueue_subtitle_pipeline('episode', 1, target_languages=['es'])
     lookup = queue._reserve_next_runnable_job()

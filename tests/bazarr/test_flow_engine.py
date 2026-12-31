@@ -12,7 +12,9 @@ from app.jobs_queue import JobCanceled, JobsQueue
 from subtitles.tools import pipeline, pipeline_status
 from subtitles.tools.translate.auto_translate import EmbeddedSubtitleTrack
 
-STEPS = ['existing', 'search', 'translate', 'audio']
+OBTAIN = ['existing', 'search', 'audio']
+PROCESS = ['sync', 'translate', 'fixes']
+STEPS = OBTAIN + PROCESS
 SRT = '1\n00:00:01,000 --> 00:00:02,000\nHello\n'
 LABEL = 'Show S01E01'
 
@@ -55,8 +57,8 @@ class FlowRun:
         monkeypatch.setattr(pipeline, 'translate_subtitles_file', self._translate)
         monkeypatch.setattr(pipeline.jobs_queue, 'feed_jobs_pending_queue', self._feed)
 
-    def configure(self, order=None, disabled=(), **wait_for):
-        flow = {'order': list(order or STEPS)}
+    def configure(self, obtain=None, process=None, disabled=(), **wait_for):
+        flow = {'obtain_order': list(obtain or OBTAIN), 'process_order': list(process or PROCESS)}
         for step in STEPS:
             flow[f'{step}_enabled'] = step not in disabled
             flow[f'{step}_wait_for'] = wait_for.get(step, ['sync'] if step == 'translate' else [])
@@ -184,37 +186,27 @@ def test_default_order_ends_with_the_audio_engine_and_its_translation(flow):
 
 # --- order and on/off ------------------------------------------------------------------------------------------
 
-def test_translate_before_search_never_searches_the_target_when_a_source_exists(flow):
-    flow.configure(order=['existing', 'translate', 'search', 'audio'])
+def test_the_wanted_language_online_beats_a_source_in_another_language(flow):
+    flow.embedded = {'en'}
     flow.write('en.srt')
-
-    flow.run()
-
-    assert flow.queued == [SEARCH_JOB, translate_job('en')]
-    assert flow.online_calls == []
-
-
-def test_translate_before_search_searches_the_target_when_there_is_no_source(flow):
-    flow.configure(order=['translate', 'search', 'existing', 'audio'])
     flow.online = {'es'}
 
     flow.run()
 
     assert flow.queued == [SEARCH_JOB]
-    assert flow.online_calls == ['en', 'es']
+    assert flow.calls == [('online', 'es')]
 
 
-def test_a_failed_translation_goes_on_with_the_following_steps_and_still_fails(flow):
-    flow.configure(order=['existing', 'translate', 'search', 'audio'], disabled=['audio'])
+def test_a_failed_translation_ends_the_flow_and_fails_the_job(flow):
     flow.write('en.srt')
-    flow.online = {'es'}
     flow.translation_error = RuntimeError('all translation providers failed')
 
     flow.run()
 
-    assert flow.queued == [SEARCH_JOB, translate_job('en'), SEARCH_JOB]
-    assert flow.online_calls == ['es']
+    assert flow.queued == [SEARCH_JOB, translate_job('en')]
+    assert flow.calls == [('online', 'es'), ('translate', 'en', 'es')]
     assert flow.errors == [flow.translation_error]
+    assert (flow.outcome['stage'], flow.outcome['status']) == ('translate', 'no_result')
 
 
 def test_search_disabled_makes_no_online_request_for_target_or_source(flow):
@@ -226,20 +218,20 @@ def test_search_disabled_makes_no_online_request_for_target_or_source(flow):
     assert flow.queued == [SEARCH_JOB, AUDIO_JOB, translate_job('ja')]
 
 
-def test_translate_disabled_goes_to_audio_without_resolving_a_source(flow):
+def test_translate_disabled_looks_for_no_source_and_does_not_transcribe_another_language(flow):
     flow.configure(disabled=['translate'])
     flow.write('en.srt')
     flow.embedded = {'en'}
 
     flow.run()
 
-    # the audio step still translates its own transcription
-    assert flow.queued == [SEARCH_JOB, AUDIO_JOB, translate_job('ja')]
-    assert flow.calls == [('online', 'es'), ('transcribe',), ('translate', 'ja', 'es')]
+    assert flow.queued == [SEARCH_JOB]
+    assert flow.calls == [('online', 'es')]
+    assert flow.outcome['status'] == 'no_source'
 
 
 def test_audio_first_starts_in_the_audio_lane(flow):
-    flow.configure(order=['audio', 'existing', 'search', 'translate'])
+    flow.configure(obtain=['audio', 'existing', 'search'])
     flow.online = {'es'}
 
     flow.run()
@@ -249,7 +241,7 @@ def test_audio_first_starts_in_the_audio_lane(flow):
 
 
 def test_audio_first_without_a_transcription_hands_off_to_the_search_lane(flow):
-    flow.configure(order=['audio', 'existing', 'search', 'translate'])
+    flow.configure(obtain=['audio', 'existing', 'search'])
     flow.transcription = (None, None)
     flow.online = {'es'}
 
@@ -261,7 +253,7 @@ def test_audio_first_without_a_transcription_hands_off_to_the_search_lane(flow):
 
 
 def test_audio_first_without_an_engine_starts_with_the_next_step(flow):
-    flow.configure(order=['audio', 'existing', 'search', 'translate'])
+    flow.configure(obtain=['audio', 'existing', 'search'])
     flow.monkeypatch.setitem(settings.whisperai, 'endpoint', '')
     flow.online = {'es'}
 
@@ -282,10 +274,10 @@ def test_existing_disabled_extracts_nothing_for_the_target(flow):
 
 @pytest.mark.parametrize('disabled, order', [
     (['existing'], None),
-    ([], ['search', 'existing', 'translate', 'audio']),
+    ([], ['search', 'existing', 'audio']),
 ])
 def test_a_target_already_on_disk_is_always_dropped(flow, disabled, order):
-    flow.configure(order=order, disabled=disabled)
+    flow.configure(obtain=order, disabled=disabled)
     flow.write('es.srt')
 
     flow.run()
@@ -296,7 +288,7 @@ def test_a_target_already_on_disk_is_always_dropped(flow, disabled, order):
 
 
 def test_existing_after_search_extracts_only_when_search_finds_nothing(flow):
-    flow.configure(order=['search', 'existing', 'translate', 'audio'])
+    flow.configure(obtain=['search', 'existing', 'audio'])
     flow.embedded = {'es'}
 
     flow.run()
@@ -349,10 +341,10 @@ def test_a_step_disabled_while_the_audio_job_waited_is_not_run(flow):
 
 # --- failing steps ---------------------------------------------------------------------------------------------
 
-def test_a_failing_audio_step_goes_on_with_translate_and_still_fails(flow):
-    flow.configure(order=['existing', 'search', 'audio', 'translate'])
+def test_a_failing_audio_step_goes_on_with_the_following_steps_and_still_fails(flow):
+    flow.configure(obtain=['audio', 'existing', 'search'])
     flow.broken = {'transcribe': RuntimeError('engine down')}
-    # the source shows up after the job was queued, so only the translate step can use it
+    # the source shows up after the job was queued, so only the steps after audio can use it
     original = flow._transcribe
 
     def transcribe_after_a_source_appears(**kwargs):
@@ -363,21 +355,19 @@ def test_a_failing_audio_step_goes_on_with_translate_and_still_fails(flow):
 
     flow.run()
 
-    assert flow.queued == [SEARCH_JOB, AUDIO_JOB, translate_job('en')]
+    assert flow.queued == [AUDIO_JOB, SEARCH_JOB, translate_job('en')]
     assert flow.errors == [flow.broken['transcribe']]
     assert flow.outcome['status'] == 'completed'
 
 
-@pytest.mark.parametrize('broken, order, expected_jobs', [
-    ('extract', ['existing', 'search', 'translate', 'audio'], [SEARCH_JOB]),
-    ('online', ['search', 'existing', 'translate', 'audio'], [SEARCH_JOB]),
-    ('translate', ['translate', 'search', 'existing', 'audio'], [SEARCH_JOB, translate_job('en')]),
-    ('transcribe', ['audio', 'existing', 'search', 'translate'], [AUDIO_JOB, SEARCH_JOB]),
+@pytest.mark.parametrize('broken, order, disabled, expected_jobs', [
+    ('extract', None, ['search', 'translate', 'audio'], [SEARCH_JOB]),
+    ('online', ['search', 'existing', 'audio'], ['existing', 'translate', 'audio'], [SEARCH_JOB]),
+    ('translate', None, ['audio'], [SEARCH_JOB, translate_job('en')]),
+    ('transcribe', ['audio', 'existing', 'search'], [], [AUDIO_JOB, SEARCH_JOB]),
 ])
-def test_every_failing_step_leaves_a_no_result_outcome(flow, broken, order, expected_jobs):
-    failing_step = order[0]
-    # only the failing step and the ones needed to reach the end are enabled
-    flow.configure(order=order, disabled=[] if broken == 'transcribe' else [s for s in STEPS if s != failing_step])
+def test_every_failing_step_leaves_a_no_result_outcome(flow, broken, order, disabled, expected_jobs):
+    flow.configure(obtain=order, disabled=disabled)
     error = RuntimeError(f'{broken} failed')
     flow.broken = {broken: error}
     flow.embedded = {'es'} if broken == 'extract' else set()
@@ -406,12 +396,12 @@ def test_a_failing_step_runs_the_next_one_in_the_same_job(flow):
 
 
 @pytest.mark.parametrize('broken, order', [
-    ('online', ['search', 'existing', 'translate', 'audio']),
-    ('transcribe', ['audio', 'existing', 'search', 'translate']),
-    ('translate', ['translate', 'search', 'existing', 'audio']),
+    ('online', ['search', 'existing', 'audio']),
+    ('transcribe', ['audio', 'existing', 'search']),
+    ('translate', None),
 ])
 def test_cancel_wins_over_a_step_error(flow, broken, order):
-    flow.configure(order=order)
+    flow.configure(obtain=order)
     flow.write('en.srt')
 
     def cancel_then_fail(*_args, **_kwargs):
@@ -434,7 +424,7 @@ def test_cancel_wins_over_a_step_error(flow, broken, order):
 
 
 def test_a_cancel_requested_during_a_step_queues_no_following_job(flow):
-    flow.configure(order=['existing', 'search', 'audio', 'translate'])
+    flow.configure(obtain=['existing', 'search', 'audio'])
 
     def cancel_and_find_nothing(**_kwargs):
         flow.monkeypatch.setattr(pipeline.jobs_queue, 'is_cancel_requested', lambda _job_id: True)
@@ -490,7 +480,7 @@ def test_flow_status_names_the_step_of_the_job(flow, queue, monkeypatch):
     monkeypatch.setattr(pipeline_status, 'get_missing_languages_map', lambda _t, ids: {i: ['es'] for i in ids})
     monkeypatch.setattr(pipeline_status, 'get_failed_attempt_pairs', lambda *_a: [])
     monkeypatch.setattr(pipeline_status, 'get_adaptive_search_policy', lambda: None)
-    flow.configure(order=['audio', 'existing', 'search', 'translate'])
+    flow.configure(obtain=['audio', 'existing', 'search'])
     flow.transcription = (None, None)
 
     pipeline.enqueue_subtitle_pipeline('episode', 1, target_languages=['es'])

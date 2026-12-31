@@ -7,6 +7,12 @@ from subtitles.tools import pipeline
 
 
 @pytest.fixture(autouse=True)
+def _translate_on(monkeypatch):
+    # without the Translate step, audio only serves a target in its own language
+    monkeypatch.setitem(settings.flow, 'translate_enabled', True)
+
+
+@pytest.fixture(autouse=True)
 def _stub_init_module(monkeypatch):
     # Importing the api package imports init, which boots the whole app; stub it like the other API tests do.
     import sys

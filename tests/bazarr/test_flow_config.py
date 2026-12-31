@@ -16,9 +16,10 @@ from app.config import settings
 STEPS = ['existing', 'search', 'translate', 'audio']
 
 
-def _flow(order=None, disabled=(), audio=True, **wait_for):
+def _flow(obtain=None, process=None, disabled=(), audio=True, **wait_for):
     """Plain-value flow section with every step enabled and no dependencies unless stated."""
-    flow = {'order': list(STEPS if order is None else order)}
+    flow = {'obtain_order': list(obtain or ['existing', 'search', 'audio']),
+            'process_order': list(process or ['sync', 'translate', 'fixes'])}
     for step in STEPS:
         flow[f'{step}_enabled'] = step not in disabled and (audio or step != 'audio')
         flow[f'{step}_wait_for'] = wait_for.get(step, [])
@@ -34,99 +35,98 @@ def flow_config():
 # --- normalization ---------------------------------------------------------------------------------------------
 
 def test_normalize_drops_unknown_and_duplicated_steps_and_appends_missing_ones(flow_config):
-    result = flow_config.normalize({'order': ['translate', 'bogus', 'translate', 'search']})
+    result = flow_config.normalize_group('obtain', {'obtain_order': ['audio', 'bogus', 'audio', 'search']})
 
-    assert result.order == ('translate', 'search', 'existing', 'audio')
+    assert result.order == ('audio', 'search', 'existing')
 
 
 def test_normalize_uses_defaults_for_missing_keys(flow_config):
-    result = flow_config.normalize({})
+    obtain = flow_config.normalize_group('obtain', {})
 
-    assert result.order == tuple(STEPS)
-    assert result.enabled == {'existing': True, 'search': True, 'translate': True, 'audio': False}
-    assert result.wait_for == {'existing': (), 'search': (), 'translate': ('sync',), 'audio': ()}
+    assert obtain.order == ('existing', 'search', 'audio')
+    assert obtain.enabled == {'existing': True, 'search': True, 'audio': False}
+    assert obtain.wait_for == {'existing': (), 'search': (), 'audio': ()}
 
 
 def test_normalize_cleans_unknown_self_and_duplicated_dependencies(flow_config):
-    result = flow_config.normalize(_flow(search=['search', 'bogus', 'sync', 'audio', 'sync']))
+    result = flow_config.normalize_group('obtain', _flow(search=['search', 'bogus', 'sync', 'audio', 'audio']))
 
-    assert result.wait_for['search'] == ('sync', 'audio')
+    assert result.wait_for['search'] == ('audio',)
 
 
 def test_normalize_accepts_a_scalar_where_a_list_is_expected(flow_config):
-    result = flow_config.normalize({'order': 'audio', 'search_wait_for': 'sync'})
+    result = flow_config.normalize_group('obtain', {'obtain_order': 'audio', 'search_wait_for': 'existing'})
 
-    assert result.order == ('audio', 'existing', 'search', 'translate')
-    assert result.wait_for['search'] == ('sync',)
+    assert result.order == ('audio', 'existing', 'search')
+    assert result.wait_for['search'] == ('existing',)
 
 
 def test_first_enabled_step_has_no_dependencies(flow_config):
-    flow = _flow(disabled=['existing'], existing=['audio'], search=['sync', 'translate'], translate=['sync'])
+    flow = _flow(disabled=['existing'], existing=['audio'], search=['audio']) | {'audio_wait_for': ['search']}
 
-    result = flow_config.normalize(flow)
+    result = flow_config.normalize_group('obtain', flow)
 
     assert result.wait_for['search'] == ()
-    assert result.wait_for['translate'] == ('sync',)
+    assert result.wait_for['audio'] == ('search',)
     assert result.wait_for['existing'] == ('audio',)  # disabled: not the first step, kept as stored
 
 
 def test_normalize_reads_the_global_settings_when_nothing_is_passed(flow_config, monkeypatch):
-    monkeypatch.setitem(settings.flow, 'order', ['audio', 'search', 'existing', 'translate'])
+    monkeypatch.setitem(settings.flow, 'obtain_order', ['audio', 'search', 'existing'])
 
-    assert flow_config.normalize().order == ('audio', 'search', 'existing', 'translate')
+    assert flow_config.normalize_group('obtain').order == ('audio', 'search', 'existing')
 
 
 # --- effective order -------------------------------------------------------------------------------------------
 
 def test_effective_order_keeps_configured_order_and_only_enabled_steps(flow_config):
-    flow = _flow(order=['translate', 'audio', 'search', 'existing'], disabled=['audio'])
+    flow = _flow(obtain=['audio', 'search', 'existing'], disabled=['audio'])
 
-    assert flow_config.effective_order(flow) == ['translate', 'search', 'existing']
+    assert flow_config.effective_group_order('obtain', flow) == ['search', 'existing']
 
 
 def test_effective_order_moves_a_step_after_what_it_waits_for(flow_config):
-    flow = _flow(search=['audio'])
-
-    assert flow_config.effective_order(flow) == ['existing', 'translate', 'audio', 'search']
+    assert flow_config.effective_group_order('obtain', _flow(search=['audio'])) == ['existing', 'audio', 'search']
 
 
-def test_effective_order_ignores_disabled_dependencies_and_sync(flow_config):
+def test_effective_order_ignores_disabled_dependencies_and_other_groups(flow_config):
     flow = _flow(audio=False, search=['audio', 'sync'])
 
-    assert flow_config.effective_order(flow) == ['existing', 'search', 'translate']
+    assert flow_config.effective_group_order('obtain', flow) == ['existing', 'search']
 
 
 def test_effective_order_still_returns_every_enabled_step_on_a_hand_edited_cycle(flow_config):
-    flow = _flow(search=['translate'], translate=['search'])
+    flow = _flow(search=['audio']) | {'audio_wait_for': ['search']}
 
-    assert flow_config.effective_order(flow) == ['existing', 'audio', 'search', 'translate']
+    assert flow_config.effective_group_order('obtain', flow) == ['existing', 'search', 'audio']
 
 
 # --- validation and sync ---------------------------------------------------------------------------------------
 
 def test_validation_reports_a_cycle_between_steps(flow_config):
-    errors = flow_config.validation_errors(_flow(search=['translate'], translate=['audio']) |
-                                           {'audio_wait_for': ['search']})
+    errors = flow_config.group_validation_errors('obtain', _flow(search=['audio']) | {'audio_wait_for': ['search']})
 
     assert len(errors) == 1
-    assert 'Search -> Translate -> Generate from audio -> Search' in errors[0]
+    assert 'Search online -> Generate from audio -> Search online' in errors[0]
 
 
 @pytest.mark.parametrize('flow', [
-    _flow(translate=['search', 'sync']),
+    _flow(search=['existing']) | {'audio_wait_for': ['search']},
     _flow(existing=['search'], search=['existing']),  # the first step's dependency is ignored
-    _flow(disabled=['translate'], search=['translate'], translate=['search']),
+    _flow(disabled=['audio'], search=['audio']) | {'audio_wait_for': ['search']},
 ])
 def test_validation_accepts_flows_without_an_active_cycle(flow_config, flow):
-    assert flow_config.validation_errors(flow) == []
+    assert flow_config.group_validation_errors('obtain', flow) == []
 
 
-def test_waits_for_sync(flow_config):
-    flow = _flow(search=['sync'], translate=['search'], existing=['sync'])
-
-    assert flow_config.waits_for_sync('search', flow) is True
-    assert flow_config.waits_for_sync('translate', flow) is False
-    assert flow_config.waits_for_sync('existing', flow) is False  # first step
+@pytest.mark.parametrize('flow, sync_on, held', [
+    (_flow(translate=['sync']), True, True),
+    (_flow(translate=['fixes']), True, False),
+    (_flow(translate=['sync']), False, True),  # a download is synchronized by its own setting
+    (_flow(process=['translate', 'sync', 'fixes'], translate=['sync']), True, False),  # Translate is first
+])
+def test_what_holds_a_translation(flow_config, flow, sync_on, held):
+    assert flow_config.holds_translation_for_sync(flow | {'sync_enabled': sync_on}) is held
 
 
 # --- settings save ---------------------------------------------------------------------------------------------
@@ -156,11 +156,12 @@ def _persisted(saving):
 
 
 def test_save_keeps_one_element_flow_lists_as_lists(saving):
-    app_config.save_settings([(f'settings-flow-{step}_wait_for', ['sync']) for step in STEPS] +
-                             [('settings-flow-order', ['search'])])
+    app_config.save_settings([('settings-flow-search_wait_for', ['existing']),
+                              ('settings-flow-translate_wait_for', ['sync']),
+                              ('settings-flow-order', ['search'])])
 
     flow = _persisted(saving)['flow']
-    assert [flow[f'{step}_wait_for'] for step in STEPS] == [['sync']] * 4
+    assert (flow['search_wait_for'], flow['translate_wait_for']) == (['existing'], ['sync'])
     assert flow['order'] == ['search']
 
 
@@ -175,11 +176,11 @@ def test_save_rejects_a_dependency_cycle_and_writes_nothing(saving):
     stored = app_config.get_settings()['flow']
 
     with pytest.raises(ValidationError) as error:
-        app_config.save_settings([('settings-flow-translate_enabled', ['true']),
-                                  ('settings-flow-search_wait_for', ['translate']),
-                                  ('settings-flow-translate_wait_for', ['search'])])
+        app_config.save_settings([('settings-flow-audio_enabled', ['true']),
+                                  ('settings-flow-search_wait_for', ['audio']),
+                                  ('settings-flow-audio_wait_for', ['search'])])
 
-    assert 'Search -> Translate -> Search' in error.value.message
+    assert 'Search online -> Generate from audio -> Search online' in error.value.message
     assert not saving.path.exists()
     saving.database.execute.assert_not_called()
     # The rejected values are rolled back to what the file holds
@@ -191,7 +192,7 @@ def test_save_rejects_a_duplicated_step_in_the_order(saving):
     stored = app_config.get_settings()['flow']
 
     with pytest.raises(ValidationError) as error:
-        app_config.save_settings([('settings-flow-order', ['search', 'existing', 'search'])])
+        app_config.save_settings([('settings-flow-obtain_order', ['search', 'existing', 'search'])])
 
     assert 'order' in error.value.message
     assert not saving.path.exists()
@@ -208,8 +209,8 @@ def test_save_cannot_change_the_migration_flag(saving):
 
 
 def test_save_of_unrelated_settings_is_not_blocked_by_a_stored_cycle(saving):
-    settings.flow['search_wait_for'] = ['translate']
-    settings.flow['translate_wait_for'] = ['search']
+    settings.flow['search_wait_for'] = ['audio']
+    settings.flow['audio_wait_for'] = ['search']
 
     app_config.save_settings([('settings-general-enabled_providers', ['opensubtitlescom'])])
 

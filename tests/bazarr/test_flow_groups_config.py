@@ -168,7 +168,7 @@ def test_save_stores_the_new_orders_and_switches(stored):
     # unknown id
     ([('obtain_order', ['existing', 'search', 'audio', 'bogus'])], 'order of Obtain'),
     ([('process_order', ['sync', 'translate', 'bogus'])], 'order of Process'),
-    ([('sync_wait_for', ['bogus'])], 'Sync may only wait for: translate, fixes.'),
+    ([('sync_wait_for', ['bogus'])], 'Timing sync may only wait for: translate, fixes.'),
     # id of the other group
     ([('obtain_order', ['existing', 'search', 'sync'])], 'order of Obtain'),
     ([('process_order', ['sync', 'translate', 'fixes', 'audio'])], 'order of Process'),
@@ -179,7 +179,7 @@ def test_save_stores_the_new_orders_and_switches(stored):
     ([('obtain_order', ['existing', 'search', 'audio', 'search'])], 'order of Obtain'),
     ([('process_order', ['sync', 'sync', 'fixes'])], 'order of Process'),
     # itself
-    ([('sync_wait_for', ['sync'])], 'Sync may only wait for'),
+    ([('sync_wait_for', ['sync'])], 'Timing sync may only wait for'),
     ([('fixes_wait_for', ['fixes'])], 'Fixes may only wait for'),
     ([('translate_wait_for', ['translate'])], 'Translate may only wait for'),
     # cycles
@@ -240,13 +240,15 @@ def test_save_rejects_an_obtain_cycle_that_only_the_group_order_has(stored):
     assert stored.read_bytes() == before
 
 
-def test_save_of_present_keys_is_not_judged_by_a_stored_obtain_order(stored):
-    app_config.save_settings([('settings-flow-obtain_order', ['audio', 'existing', 'search'])])
+def test_save_of_one_dependency_is_judged_with_the_stored_group(stored):
+    app_config.save_settings([('settings-flow-obtain_order', ['audio', 'existing', 'search']),
+                              ('settings-flow-existing_wait_for', ['search'])])
+    before = stored.read_bytes()
 
-    app_config.save_settings([('settings-flow-existing_wait_for', ['search']),
-                              ('settings-flow-search_wait_for', ['existing'])])
+    with pytest.raises(ValidationError):
+        app_config.save_settings([('settings-flow-search_wait_for', ['existing'])])
 
-    assert _persisted(stored)['search_wait_for'] == ['existing']
+    assert stored.read_bytes() == before
 
 
 def test_save_cannot_change_the_groups_migration_flag(stored):
@@ -273,7 +275,7 @@ def test_settings_api_answers_406_with_the_message(stored):
         message, code = post(SystemSettings())
 
     assert code == 406
-    assert message == 'Subtitle flow: Sync may only wait for: translate, fixes.'
+    assert message == 'Subtitle flow: Timing sync may only wait for: translate, fixes.'
     assert stored.read_bytes() == before
 
 
@@ -388,3 +390,31 @@ def test_start_migrates_an_install_whose_flow_was_already_migrated(tmp_path):
 
     _start(tmp_path)
     assert (tmp_path / 'config.yaml').read_bytes() == first
+
+
+# --- saving judges the groups only ----------------------------------------------------------------------------
+
+@pytest.mark.parametrize('items, message', [
+    ([('existing_wait_for', ['existing'])], 'Existing subtitles may only wait for'),
+    ([('search_wait_for', ['translate'])], 'Search online may only wait for'),
+    ([('audio_wait_for', ['sync'])], 'Generate from audio may only wait for'),
+    ([('search_wait_for', ['bogus'])], 'Search online may only wait for'),
+    ([('translate_wait_for', ['search'])], 'Translate may only wait for'),
+    ([('existing_wait_for', ['search']), ('search_wait_for', ['existing']), ('audio_enabled', ['true'])],
+     'Existing subtitles -> Search online'),
+])
+def test_any_posted_key_of_a_group_validates_it(stored, items, message):
+    app_config.save_settings([('settings-flow-obtain_order', ['audio', 'existing', 'search'])])
+    before = stored.read_bytes()
+
+    with pytest.raises(ValidationError) as error:
+        app_config.save_settings([(f'settings-flow-{key}', value) for key, value in items])
+
+    assert message in error.value.message
+    assert stored.read_bytes() == before
+
+
+def test_the_old_order_is_not_judged_on_save(stored):
+    app_config.save_settings([('settings-flow-order', ['search', 'bogus', 'search'])])
+
+    assert _persisted(stored)['order'] == ['search', 'bogus', 'search']

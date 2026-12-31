@@ -8,6 +8,12 @@ from app.config import settings
 from subtitles.tools import pipeline
 
 
+@pytest.fixture(autouse=True)
+def _translate_on(monkeypatch):
+    # without the Translate step, audio only serves a target in its own language
+    monkeypatch.setitem(settings.flow, 'translate_enabled', True)
+
+
 class _FakeWhisperProvider:
     def __init__(self, **_kwargs):
         pass

@@ -317,17 +317,16 @@ def test_a_forced_target_is_left_out_of_translate_and_audio(flow):  # noqa: F811
                           ('translate', 'ja', 'es')]
 
 
-def test_a_forced_target_is_searched_after_a_translation_ordered_first(flow):  # noqa: F811
-    flow.configure(order=['translate', 'search', 'existing', 'audio'])
+def test_a_forced_target_is_searched_before_a_source_to_translate_from(flow):  # noqa: F811
     flow.write('en.srt')
 
     flow.run(targets=('es', 'es:forced'))
 
-    assert flow.calls == [('translate', 'en', 'es'), ('online', 'es', 'forced')]
+    assert flow.calls == [('online', 'es'), ('online', 'es', 'forced'), ('translate', 'en', 'es')]
 
 
 def test_a_forced_target_is_searched_after_audio_ordered_first(flow):  # noqa: F811
-    flow.configure(order=['audio', 'search', 'existing', 'translate'])
+    flow.configure(obtain=['audio', 'search', 'existing'])
 
     flow.run(targets=('es', 'es:forced'))
 
@@ -335,7 +334,7 @@ def test_a_forced_target_is_searched_after_audio_ordered_first(flow):  # noqa: F
 
 
 def test_a_forced_target_never_starts_in_the_audio_lane(flow):  # noqa: F811
-    flow.configure(order=['audio', 'search', 'existing', 'translate'])
+    flow.configure(obtain=['audio', 'search', 'existing'])
 
     flow.run(targets=('es:forced',))
 
@@ -633,14 +632,15 @@ def test_a_flow_where_only_the_translation_was_tried_is_recorded(flow, recorded)
 @pytest.mark.parametrize('transcription', [(None, None), RuntimeError('engine down')])
 def test_a_flow_where_only_the_audio_engine_ran_is_recorded(flow, recorded, transcription):  # noqa: F811
     flow.configure(disabled=['search', 'translate'])
+    # without Translate, audio only runs for a target in its own language
     if isinstance(transcription, Exception):
         flow.broken['transcribe'] = transcription
     else:
         flow.transcription = transcription
 
-    flow.run(trigger='wanted')
+    flow.run(targets=('ja',), trigger='wanted')
 
-    assert recorded == [('series', 1, ['es'])]
+    assert recorded == [('series', 1, ['ja'])]
 
 
 def test_a_search_is_still_counted_after_the_job_handoffs(flow, recorded):  # noqa: F811

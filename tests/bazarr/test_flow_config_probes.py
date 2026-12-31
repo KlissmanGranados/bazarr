@@ -35,7 +35,7 @@ def stored(monkeypatch, tmp_path):
 @pytest.mark.parametrize('key, value', [
     ('settings-flow-search_wait_for', ['search']),
     ('settings-flow-search_wait_for', ['bogus']),
-    ('settings-flow-order', ['bogus', 'search']),
+    ('settings-flow-obtain_order', ['bogus', 'search']),
 ])
 def test_save_rejects_values_it_would_ignore(stored, key, value):
     before = stored.read_bytes()

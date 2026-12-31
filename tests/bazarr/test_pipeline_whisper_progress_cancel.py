@@ -13,6 +13,12 @@ AUDIO_SECONDS = 60
 PCM_BYTES_PER_SECOND = 32000  # Whisper audio is 16 kHz mono 16-bit PCM
 
 
+@pytest.fixture(autouse=True)
+def _translate_on(monkeypatch):
+    # without the Translate step, audio only serves a target in its own language
+    monkeypatch.setitem(settings.flow, 'translate_enabled', True)
+
+
 class _FakeWhisperProvider:
     def __init__(self, **_kwargs):
         pass

@@ -23,8 +23,9 @@ from .tools.pipeline import enqueue_subtitle_upgrade
 
 
 def upgrade_subtitles(wait_for_completion=False):
-    if 'search' not in flow_config.effective_order():
-        logging.info('BAZARR Subtitles are not upgraded because the search step of the subtitle flow is disabled.')
+    if 'search' not in flow_config.effective_group_order('obtain'):
+        logging.info('BAZARR Subtitles are not upgraded because the Search online step of the subtitle flow is '
+                     'disabled.')
         return
 
     use_sonarr = settings.general.use_sonarr

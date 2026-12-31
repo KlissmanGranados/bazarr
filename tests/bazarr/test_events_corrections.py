@@ -429,7 +429,7 @@ def test_queue_finished_is_sent_when_every_job_is_cancelled(emitted, monkeypatch
 def test_the_translate_step_fails_only_without_a_subtitle(flow, emitted, monkeypatch, found):  # noqa: F811
     from subtitles.tools import pipeline
 
-    flow.configure(disabled=["existing", "audio"])
+    flow.configure(disabled=["audio"])
     flow.online = {"en"} if found else set()
     flow.embedded = {"en"}
 
@@ -460,21 +460,15 @@ def test_a_step_that_failed_after_writing_the_subtitle_is_not_reported(flow, emi
     assert of(emitted, "step.failed") == []
 
 
-def test_a_step_is_reported_once_per_run_across_jobs(flow, emitted, monkeypatch):  # noqa: F811
-    from subtitles.tools import pipeline
-
-    flow.configure()
-    flow.transcription = (SRT, "ja")
-    flow.translation_error = RuntimeError("translator down")
-    real = pipeline._resolve_translation_source
-
-    def fail_first(run, targets):
-        monkeypatch.setattr(pipeline, "_resolve_translation_source", real)
-        raise RuntimeError("cannot resolve")
-
-    monkeypatch.setattr(pipeline, "_resolve_translation_source", fail_first)
+def test_a_step_is_reported_once_per_run_across_jobs(flow, emitted):  # noqa: F811
+    flow.broken = {"online": RuntimeError("provider down")}
+    flow.transcription = (None, None)
 
     run_flow(flow)
 
-    assert [e.extra["step"] for e in of(emitted, "step.failed")] == ["translate"]
-    assert any(job["func"] == "run_pipeline_translate_stage" for job in flow.jobs)
+    # both rounds of the search raised, and the audio job was told the step had been reported
+    assert flow.online_calls == ["es", "en"]
+    assert [e.extra["step"] for e in of(emitted, "step.failed")] == ["search"]
+    assert flow.jobs[-1]["func"] == "run_pipeline_whisper_stage"
+    assert flow.jobs[-1]["kwargs"]["flow_failed"] == ["search"]
+

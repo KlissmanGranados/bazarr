@@ -959,12 +959,11 @@ def validate_auth():
 
 def validate_flow(saved_keys):
     # Imported here: importing the subtitles package loads the whole subtitle stack
-    from subtitles.tools.flow_config import saved_groups_errors, validation_errors
+    from subtitles.tools.flow_config import saved_groups_errors
 
-    errors = validation_errors(saved_keys=saved_keys) + saved_groups_errors(saved_keys=saved_keys)
+    errors = saved_groups_errors(saved_keys=saved_keys)
     if errors:
-        # Both models can find the same cycle
-        raise ValidationError(' '.join(dict.fromkeys(errors)))
+        raise ValidationError(' '.join(errors))
 
 
 def convert_whisper_provider_items(settings_items):

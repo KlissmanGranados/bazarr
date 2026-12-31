@@ -9,10 +9,17 @@ from alembic.operations import Operations
 from sqlalchemy import create_engine, inspect, text
 
 import app.database as app_database
+from app.config import settings
 from app.database import TableEpisodes, TableShows
 from subtitles.tools import pipeline
 
 SONARR_AUDIO = "['Japanese']"
+
+
+@pytest.fixture(autouse=True)
+def _translate_on(monkeypatch):
+    # without the Translate step, audio only serves a target in its own language
+    monkeypatch.setitem(settings.flow, 'translate_enabled', True)
 
 
 @pytest.fixture
