@@ -1,0 +1,99 @@
+// Invented values that show the shape of what each event sends.
+const movie = "/media/Movies/Arrival (2016)";
+const video = `${movie}/Arrival (2016).mkv`;
+const subtitle = `${movie}/Arrival (2016).es.srt`;
+
+interface Sample {
+  message: string;
+  subtitle?: boolean;
+  service?: string;
+  score?: number;
+  media?: boolean;
+}
+
+const samples: Record<string, Sample> = {
+  "subtitle.downloaded": {
+    message:
+      "Arrival: Spanish subtitles downloaded from opensubtitlescom with a score of 92%.",
+    subtitle: true,
+    service: "opensubtitlescom",
+    score: 92,
+  },
+  "subtitle.upgraded": {
+    message:
+      "Arrival: Spanish subtitles upgraded from podnapisi with a score of 96%.",
+    subtitle: true,
+    service: "podnapisi",
+    score: 96,
+  },
+  "subtitle.translated": {
+    message: "Arrival: Spanish subtitles translated by Gemini.",
+    subtitle: true,
+    service: "Gemini",
+  },
+  "subtitle.generated": {
+    message: "Arrival: Spanish subtitles generated from audio by Whisper.",
+    subtitle: true,
+    service: "Whisper",
+  },
+  "subtitle.extracted": {
+    message: "Arrival: Spanish subtitles extracted.",
+    subtitle: true,
+  },
+  "subtitle.uploaded": {
+    message: "Arrival: Spanish subtitles uploaded.",
+    subtitle: true,
+  },
+  "subtitle.modified": {
+    message: "Arrival: Spanish subtitles modified.",
+    subtitle: true,
+  },
+  "subtitle.deleted": {
+    message: "Arrival: Spanish subtitles deleted.",
+    subtitle: true,
+  },
+  "flow.no_result": { message: "Arrival: no Spanish subtitles found." },
+  "step.failed": {
+    message: "Arrival: a subtitle flow step failed (Gemini).",
+    service: "Gemini",
+  },
+  "service.unavailable": {
+    message: "Whisper is unavailable.",
+    service: "Whisper",
+    media: false,
+  },
+  "queue.finished": { message: "All queued jobs have finished.", media: false },
+  "import.nothing_missing": {
+    message: "Arrival: no missing subtitles on import.",
+  },
+};
+
+export const samplePayload = (event: string) => {
+  const {
+    message = "An event happened.",
+    subtitle: hasSubtitle = false,
+    service = null,
+    score = null,
+    media = true,
+  } = samples[event] ?? {};
+
+  return {
+    event,
+    time: "2026-01-15T21:04:05+00:00",
+    media_type: media ? "movie" : null,
+    title: media ? "Arrival" : null,
+    message,
+    series_id: null,
+    episode_id: null,
+    radarr_id: media ? 42 : null,
+    language: media ? "es" : null,
+    hi: false,
+    forced: false,
+    directory: media ? movie : null,
+    video_path: media ? video : null,
+    subtitle_path: hasSubtitle ? subtitle : null,
+    service,
+    score,
+    extra: {},
+  };
+};

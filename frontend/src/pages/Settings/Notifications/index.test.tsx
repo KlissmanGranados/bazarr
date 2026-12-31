@@ -8,6 +8,10 @@ import SettingsNotificationsView from "./index";
 
 vi.mock("@/apis/raw", () => ({
   default: {
+    destinations: {
+      list: vitest.fn(() => Promise.resolve([])),
+      events: vitest.fn(() => Promise.resolve({ data: [], kinds: [] })),
+    },
     system: {
       testNotification: vitest.fn(() => Promise.resolve()),
     },

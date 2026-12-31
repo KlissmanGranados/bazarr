@@ -4,10 +4,14 @@ import { faQuoteLeftAlt } from "@fortawesome/free-solid-svg-icons";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import { Check, Layout, Message, Section } from "@/pages/Settings/components";
 import { NotificationView } from "./components";
+import Destinations from "./Destinations";
+import Events from "./Events";
 
 const SettingsNotificationsView: FunctionComponent = () => {
   return (
     <Layout name="Notifications">
+      <Destinations></Destinations>
+      <Events></Events>
       <Blockquote
         bg="transparent"
         mt="xl"
@@ -37,6 +41,9 @@ const SettingsNotificationsView: FunctionComponent = () => {
         </Text>
       </Blockquote>
       <Section header="Notifications">
+        <Text size="sm" c="dimmed">
+          These services still work and will move to destinations.
+        </Text>
         <NotificationView></NotificationView>
       </Section>
       <Section header="Options">

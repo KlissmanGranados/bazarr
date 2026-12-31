@@ -554,3 +554,46 @@ declare namespace FlowStatus {
     reasons: string[];
   }
 }
+
+declare namespace Destination {
+  type Kind = "apprise" | "webhook" | "autoscan";
+
+  interface Config {
+    url: string;
+    method?: string;
+    headers?: Record<string, string>;
+    body?: string;
+    username?: string;
+    password?: string;
+  }
+
+  interface Item {
+    id: number;
+    kind: Kind;
+    name: string;
+    enabled: boolean;
+    config: Config;
+    events: string[];
+  }
+
+  interface Input {
+    kind: Kind;
+    name: string;
+    enabled?: boolean;
+    config: Config;
+    events: string[];
+  }
+
+  type Changes = Partial<Omit<Item, "id" | "kind">>;
+
+  interface EventDefinition {
+    id: string;
+    label: string;
+    description: string;
+  }
+
+  interface Catalog {
+    data: EventDefinition[];
+    kinds: { kind: Kind; events: string[] }[];
+  }
+}

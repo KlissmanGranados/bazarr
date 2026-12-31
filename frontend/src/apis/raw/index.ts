@@ -1,4 +1,5 @@
 import badges from "./badges";
+import destinations from "./destinations";
 import episodes from "./episodes";
 import files from "./files";
 import history from "./history";
@@ -13,6 +14,7 @@ import utils from "./utils";
 
 const api = {
   badges,
+  destinations,
   episodes,
   files,
   jellyfin,

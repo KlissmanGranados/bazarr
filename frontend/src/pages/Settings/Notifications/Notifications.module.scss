@@ -1,0 +1,61 @@
+.wrap {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.empty {
+  border-style: dashed;
+}
+
+.choice {
+  min-height: mantine.rem(44px);
+  padding: var(--mantine-spacing-sm);
+  border: 1px solid var(--mantine-color-default-border);
+  border-radius: var(--mantine-radius-sm);
+}
+
+.event {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--mantine-spacing-sm);
+  padding: var(--mantine-spacing-sm);
+
+  & + & {
+    border-top: 1px solid var(--mantine-color-default-border);
+  }
+}
+
+.eventName {
+  flex: 1 1 mantine.rem(280px);
+  min-height: mantine.rem(44px);
+  padding: mantine.rem(4px) var(--mantine-spacing-xs);
+  border-radius: var(--mantine-radius-sm);
+
+  &[aria-pressed="true"] {
+    background-color: var(--mantine-primary-color-light);
+  }
+}
+
+.toggles {
+  flex: 1 1 mantine.rem(280px);
+  min-width: 0;
+}
+
+@include mantine.phone {
+  .button {
+    width: 100%;
+    min-height: mantine.rem(44px);
+  }
+
+  .switch :global(.mantine-Switch-label) {
+    display: flex;
+    align-items: center;
+    min-height: mantine.rem(44px);
+  }
+
+  .form :global(.mantine-Input-input) {
+    min-height: mantine.rem(44px);
+  }
+}
