@@ -11,7 +11,6 @@ import {
   Text,
   Title,
 } from "@mantine/core";
-import { useSystemSettings } from "@/apis/hooks";
 import {
   useDeleteDestination,
   useDestinations,
@@ -21,23 +20,8 @@ import {
 import { useModals } from "@/modules/modals";
 import { DestinationModal } from "./DestinationForm";
 import { kinds } from "./kinds";
+import ServerState from "./ServerState";
 import styles from "./Notifications.module.scss";
-
-const ServerState: FunctionComponent<{
-  setting: "use_plex" | "use_jellyfin";
-}> = ({ setting }) => {
-  const { data: settings } = useSystemSettings();
-
-  if (!settings) {
-    return null;
-  }
-
-  return (
-    <Text size="sm">
-      {settings.general[setting] ? "Connected" : "Not connected"}
-    </Text>
-  );
-};
 
 const DestinationCard: FunctionComponent<{
   destination: Destination.Item;
@@ -113,9 +97,15 @@ const DestinationCard: FunctionComponent<{
             {definition?.summary(config)}
           </Text>
         )}
-        <Text size="sm">
-          Receives {count} {count === 1 ? "event" : "events"}
-        </Text>
+        {count === 0 ? (
+          <Text size="sm" c="warning">
+            Receives no events. Nothing is sent to it.
+          </Text>
+        ) : (
+          <Text size="sm">
+            Receives {count} {count === 1 ? "event" : "events"}
+          </Text>
+        )}
         {test.isSuccess && <Alert color="green">Connection works.</Alert>}
         {test.isError && (
           <Alert color="red" title="Test failed" className={styles.wrap}>
@@ -126,6 +116,7 @@ const DestinationCard: FunctionComponent<{
           <Button
             variant="default"
             className={styles.button}
+            aria-label={`Configure ${name}`}
             onClick={configure}
           >
             Configure
@@ -134,6 +125,7 @@ const DestinationCard: FunctionComponent<{
             <Button
               variant="default"
               className={styles.button}
+              aria-label={`Test ${name}`}
               loading={test.isPending}
               onClick={() => test.mutate({ kind, config: {} })}
             >
@@ -143,6 +135,7 @@ const DestinationCard: FunctionComponent<{
           <Button
             variant="default"
             className={styles.button}
+            aria-label={`Remove ${name}`}
             onClick={confirmRemove}
           >
             Remove

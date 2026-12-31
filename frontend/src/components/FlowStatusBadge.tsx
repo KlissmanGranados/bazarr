@@ -8,7 +8,9 @@ import {
   UnstyledButton,
 } from "@mantine/core";
 import { useUncontrolled } from "@mantine/hooks";
+import { useLanguages } from "@/apis/hooks";
 import { LANE_STEP, stepOf } from "@/components/bazarr/flowSteps";
+import { createLanguageNameResolver } from "@/utilities/languages";
 
 interface Props {
   status: FlowStatus.Item | undefined;
@@ -106,6 +108,22 @@ const describe = (status: FlowStatus.Item, now: Date) => {
   }
 };
 
+// A missing language is stored as "es", "es:hi" or "es:forced".
+const MissingLanguages: FunctionComponent<{ missing: string[] }> = ({
+  missing,
+}) => {
+  const { data: languages } = useLanguages();
+  const nameOf = createLanguageNameResolver(languages ?? []);
+
+  const names = missing.map((item) => {
+    const [code, flag] = item.split(":");
+    const suffix = flag === "hi" ? " HI" : flag === "forced" ? " Forced" : "";
+    return nameOf(code) + suffix;
+  });
+
+  return <Text size="sm">Missing: {names.join(", ")}</Text>;
+};
+
 const FlowStatusBadge: FunctionComponent<Props> = ({
   status,
   now,
@@ -164,7 +182,7 @@ const FlowStatusBadge: FunctionComponent<Props> = ({
             </Text>
           )}
           {status.missing.length > 0 && (
-            <Text size="sm">Missing: {status.missing.join(", ")}</Text>
+            <MissingLanguages missing={status.missing} />
           )}
           {status.state === "backoff" && status.nextAttemptAt && (
             <Text size="sm">

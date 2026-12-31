@@ -1,21 +1,12 @@
 import { FunctionComponent, useEffect, useRef } from "react";
 import { Button, Card, Group, Stack, Text, Title } from "@mantine/core";
-import { Message } from "@/pages/Settings/components";
 import { PartEditor } from "./editors";
-import {
-  FlowWarning,
-  groupNames,
-  groupOf,
-  PartId,
-  partNames,
-  partQuestions,
-} from "./flow";
+import { groupNames, groupOf, PartId, partNames, partQuestions } from "./flow";
 import styles from "./SubtitleFlow.module.scss";
 
 interface Props {
   parts: PartId[];
   selected: PartId;
-  warnings: FlowWarning[];
   onSelect: (part: PartId | null) => void;
 }
 
@@ -23,7 +14,6 @@ interface Props {
 export const EditorPane: FunctionComponent<Props> = ({
   parts,
   selected,
-  warnings,
   onSelect,
 }) => {
   const heading = useRef<HTMLHeadingElement>(null);
@@ -66,13 +56,6 @@ export const EditorPane: FunctionComponent<Props> = ({
             Back to flow
           </Button>
         </Group>
-        {warnings
-          .filter((warning) => warning.parts.includes(selected))
-          .map((warning) => (
-            <Message key={warning.message} type="warning">
-              {warning.message}
-            </Message>
-          ))}
         <Stack gap="xs">
           <PartEditor key={selected} part={selected} />
         </Stack>

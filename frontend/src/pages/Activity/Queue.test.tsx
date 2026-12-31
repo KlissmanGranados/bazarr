@@ -318,3 +318,16 @@ describe("jobs socket event", () => {
     ]);
   });
 });
+
+describe("Activity queue Other box", () => {
+  it("is hidden when it has no job to show", async () => {
+    serve(allOn, [job(1, "Done", { status: "completed" })]);
+
+    customRender(<ActivityQueueView />);
+
+    await screen.findByRole("region", { name: "Recent" });
+    expect(
+      screen.queryByRole("region", { name: "Other" }),
+    ).not.toBeInTheDocument();
+  });
+});

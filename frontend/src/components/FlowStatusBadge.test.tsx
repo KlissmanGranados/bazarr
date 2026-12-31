@@ -1,6 +1,8 @@
 import userEvent from "@testing-library/user-event";
+import { http, HttpResponse } from "msw/http";
 import { describe, expect, it } from "vitest";
 import { customRender, screen } from "@/tests";
+import server from "@/tests/mocks/node";
 import FlowStatusBadge from "./FlowStatusBadge";
 
 const base: FlowStatus.Item = {
@@ -262,5 +264,26 @@ describe("FlowStatusBadge", () => {
       ),
     ).toBeInTheDocument();
     expect(screen.queryByText(/^(Last step|Step):/)).not.toBeInTheDocument();
+  });
+});
+
+describe("FlowStatusBadge missing languages", () => {
+  it("names them, keeping an unknown code", async () => {
+    server.use(
+      http.get("/api/system/languages", () =>
+        HttpResponse.json([
+          { code2: "es", code3: "spa", name: "Spanish", enabled: true },
+        ]),
+      ),
+    );
+    render({ missing: ["es", "es:hi", "es:forced", "qq"] });
+
+    await openDetail();
+
+    expect(
+      await screen.findByText(
+        "Missing: Spanish, Spanish HI, Spanish Forced, qq",
+      ),
+    ).toBeInTheDocument();
   });
 });

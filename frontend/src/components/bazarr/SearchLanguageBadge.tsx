@@ -26,7 +26,7 @@ const SearchLanguageBadge: FunctionComponent<Props> = ({
     style={{ cursor: "pointer" }}
     onClick={onClick}
   >
-    <Language.Text span value={language}></Language.Text>
+    <Language.Text span value={language}></Language.Text> missing
   </Badge>
 );
 

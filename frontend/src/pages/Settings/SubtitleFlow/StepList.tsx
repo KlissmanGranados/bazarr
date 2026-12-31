@@ -10,7 +10,8 @@ import {
   Title,
   UnstyledButton,
 } from "@mantine/core";
-import { Message } from "@/pages/Settings/components";
+import { faTriangleExclamation } from "@fortawesome/free-solid-svg-icons";
+import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import {
   FlowGroup,
   FlowStep,
@@ -107,6 +108,7 @@ const StepCard: FunctionComponent<CardProps> = ({
   onSelect,
 }) => {
   const config = useFlowConfig();
+  const marks = warnings.filter((warning) => warning.parts.includes(part));
 
   return (
     <Card
@@ -138,16 +140,25 @@ const StepCard: FunctionComponent<CardProps> = ({
             </Stack>
           </Group>
         </UnstyledButton>
+        {/* The text is in the summary: the step only carries a mark for it. */}
+        {marks.length > 0 && (
+          <Group gap="xs">
+            {marks.map((warning) => (
+              <Text
+                key={warning.message}
+                span
+                c="warning"
+                role="img"
+                aria-label={warning.message}
+              >
+                <FontAwesomeIcon icon={faTriangleExclamation} />
+              </Text>
+            ))}
+          </Group>
+        )}
         {part !== "wanted" && part !== "after" && part !== "when" && (
           <StepControls step={part} />
         )}
-        {warnings
-          .filter((warning) => warning.parts.includes(part))
-          .map((warning) => (
-            <Message key={warning.message} type="warning">
-              {warning.message}
-            </Message>
-          ))}
       </Stack>
     </Card>
   );

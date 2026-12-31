@@ -294,6 +294,7 @@ const ActivityQueueView: FunctionComponent = () => {
   const all = jobs ?? [];
   const inColumn = (step: string | null) =>
     groups.some(({ steps }) => steps.some((known) => known === step));
+  const other = all.filter((job) => !inColumn(job.flow_step));
 
   return (
     <Stack p="xs" gap="md">
@@ -339,10 +340,9 @@ const ActivityQueueView: FunctionComponent = () => {
                 </div>
               </Stack>
             ))}
-          <Lane
-            name="Other"
-            jobs={all.filter((job) => !inColumn(job.flow_step))}
-          />
+          {other.some(
+            (job) => job.status === "running" || job.status === "pending",
+          ) && <Lane name="Other" jobs={other} />}
           <Recent jobs={all} />
         </>
       )}

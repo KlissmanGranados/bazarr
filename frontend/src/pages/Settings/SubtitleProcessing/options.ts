@@ -1,5 +1,5 @@
 import { SelectorOption } from "@/components";
-import { ProviderList } from "@/pages/Settings/Providers/list";
+import { ProviderList, providerName } from "@/pages/Settings/Providers/list";
 
 const buildColor = (name: string) => `color(name=${name})`;
 
@@ -72,7 +72,7 @@ export const colorOptions: SelectorOption<string>[] = [
 
 export const providerOptions: SelectorOption<string>[] = ProviderList.map(
   (v) => ({
-    label: v.key,
+    label: providerName(v.key),
     value: v.key,
   }),
 );

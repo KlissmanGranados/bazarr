@@ -69,12 +69,7 @@ const Summary: FunctionComponent<{ warnings: FlowWarning[] }> = ({
           <Text size="sm" fw={500}>
             After saving
           </Text>
-          <Text size="sm">
-            {afterText(
-              config,
-              languages.length === 1 ? languages[0] : undefined,
-            )}
-          </Text>
+          <Text size="sm">{afterText(config)}</Text>
           <Text size="sm" fw={500}>
             When it runs
           </Text>

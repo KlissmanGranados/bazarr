@@ -43,8 +43,13 @@ describe("Blacklist Movies", () => {
     customRender(<BlacklistMoviesView />);
 
     await waitFor(() => {
-      expect(screen.getByText("yifysubtitles")).toBeInTheDocument();
+      expect(screen.getByText("YIFY Subtitles")).toBeInTheDocument();
     });
+    expect(
+      screen.getByRole("link", {
+        name: "Batman vs Teenage Mutant Ninja Turtles",
+      }),
+    ).toHaveAttribute("href", "/movies/50");
   });
 
   it("should render without blacklisted movies", async () => {
@@ -65,5 +70,22 @@ describe("Blacklist Movies", () => {
     });
 
     server.resetHandlers();
+  });
+});
+
+describe("Blacklist Movies provider names", () => {
+  it.each([
+    ["opensubtitlescom", "OpenSubtitles.com"],
+    ["someprovider", "someprovider"],
+  ])("names %s as %s", async (provider, name) => {
+    server.use(
+      http.get("/api/movies/blacklist", () =>
+        HttpResponse.json({ data: [{ provider, subs_id: "1" }] }),
+      ),
+    );
+
+    customRender(<BlacklistMoviesView />);
+
+    expect(await screen.findByText(name)).toBeInTheDocument();
   });
 });

@@ -156,7 +156,7 @@ const MovieView: FunctionComponent = () => {
                   color="warning"
                   key={uniqueId(`${BuildKey(v.code2, v.hi, v.forced)}_`)}
                 >
-                  <Language.Text value={v}></Language.Text>
+                  <Language.Text span value={v}></Language.Text> missing
                 </Badge>
               ))}
             </>

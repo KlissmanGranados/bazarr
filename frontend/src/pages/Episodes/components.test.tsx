@@ -85,6 +85,7 @@ describe("Subtitle", () => {
   it("renders an external subtitle", () => {
     renderSubtitle();
     expect(screen.getByText("en")).toBeInTheDocument();
+    expect(screen.queryByText(/missing/)).not.toBeInTheDocument();
   });
 
   it("renders an embedded subtitle", () => {
@@ -112,7 +113,9 @@ describe("Subtitle", () => {
 
   it("renders a missing subtitle", () => {
     renderSubtitle({ missing: true, subtitle: embeddedSubtitle });
-    expect(screen.getByText("en")).toBeInTheDocument();
+    expect(screen.getByText("en").parentElement).toHaveTextContent(
+      "en missing",
+    );
   });
 });
 

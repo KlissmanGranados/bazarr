@@ -48,6 +48,7 @@ export const logLevelOptions: SelectorOption<string>[] = [
 export const ProviderList: Readonly<ProviderInfo[]> = [
   {
     key: "addic7ed",
+    name: "Addic7ed",
     description: "Requires Anti-Captcha Provider or cookies",
     inputs: [
       {
@@ -164,6 +165,7 @@ export const ProviderList: Readonly<ProviderInfo[]> = [
   },
   {
     key: "assrt",
+    name: "Assrt",
     description: "Chinese Subtitles Provider",
     inputs: [
       {
@@ -319,7 +321,11 @@ export const ProviderList: Readonly<ProviderInfo[]> = [
       },
     ],
   },
-  { key: "hosszupuska", description: "Hungarian Subtitles Provider" },
+  {
+    key: "hosszupuska",
+    name: "Hosszupuska",
+    description: "Hungarian Subtitles Provider",
+  },
   {
     key: "karagarga",
     name: "Karagarga.in",
@@ -412,6 +418,7 @@ export const ProviderList: Readonly<ProviderInfo[]> = [
   },
   {
     key: "napiprojekt",
+    name: "Napiprojekt",
     description: "Polish Subtitles Provider",
     message:
       "Hash-only search is a temporary workaround for catalogue search failures. It searches only for subtitles matching your video file's fingerprint and may return fewer results. Subtitles visible on the NapiProjekt website may not appear in Bazarr. Author filters are ignored while enabled.",
@@ -435,6 +442,7 @@ export const ProviderList: Readonly<ProviderInfo[]> = [
   },
   {
     key: "napisy24",
+    name: "Napisy24",
     description: "Polish Subtitles Provider",
     message:
       "The provided credentials must have API access. Leave empty to use the defaults.",
@@ -449,7 +457,7 @@ export const ProviderList: Readonly<ProviderInfo[]> = [
       },
     ],
   },
-  { key: "nekur", description: "Latvian Subtitles Provider" },
+  { key: "nekur", name: "Nekur", description: "Latvian Subtitles Provider" },
   {
     key: "opensubtitlescom",
     name: "OpenSubtitles.com",
@@ -646,7 +654,11 @@ export const ProviderList: Readonly<ProviderInfo[]> = [
     name: "Subs.sab.bz",
     description: "Bulgarian Subtitles Provider",
   },
-  { key: "subscenter", description: "Hebrew Subtitles Provider" },
+  {
+    key: "subscenter",
+    name: "Subscenter",
+    description: "Hebrew Subtitles Provider",
+  },
   {
     key: "subsro",
     name: "Subs.ro",
@@ -666,7 +678,11 @@ export const ProviderList: Readonly<ProviderInfo[]> = [
     name: "Subsunacs.net",
     description: "Bulgarian Subtitles Provider",
   },
-  { key: "subsynchro", description: "French Subtitles Provider" },
+  {
+    key: "subsynchro",
+    name: "Subsynchro",
+    description: "French Subtitles Provider",
+  },
   {
     key: "subtis",
     name: "Subtis",
@@ -715,9 +731,10 @@ export const ProviderList: Readonly<ProviderInfo[]> = [
       },
     ],
   },
-  { key: "supersubtitles" },
+  { key: "supersubtitles", name: "Supersubtitles" },
   {
     key: "titlovi",
+    name: "Titlovi",
     inputs: [
       {
         type: "text",
@@ -779,7 +796,11 @@ export const ProviderList: Readonly<ProviderInfo[]> = [
     ],
   },
   { key: "tvsubtitles", name: "TVSubtitles" },
-  { key: "wizdom", description: "Wizdom.xyz Subtitles Provider" },
+  {
+    key: "wizdom",
+    name: "Wizdom",
+    description: "Wizdom.xyz Subtitles Provider",
+  },
   {
     key: "xsubs",
     name: "XSubs",
@@ -813,6 +834,10 @@ export const ProviderList: Readonly<ProviderInfo[]> = [
       "Chinese Subtitles Provider.\nRequires Anti-Captcha Provider to solve numeric captchas for each search and download.",
   },
 ];
+
+/** The one name a provider is shown with; an unknown id is shown as it is. */
+export const providerName = (id: string) =>
+  ProviderList.find((provider) => provider.key === id)?.name ?? id;
 
 export const IntegrationList: Readonly<ProviderInfo[]> = [
   {

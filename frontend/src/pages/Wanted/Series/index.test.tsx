@@ -146,6 +146,7 @@ describe("Wanted Series", () => {
       name.startsWith("__m__"),
     );
     expect(style).toContain(`.${inline}{min-height:calc(2.75rem`);
+    expect(button).toHaveTextContent("es missing");
     await waitFor(() => expect(requests).toHaveLength(1));
 
     // The cells are rebuilt when the status arrives, so ask for the button again.

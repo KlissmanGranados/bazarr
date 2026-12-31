@@ -54,7 +54,24 @@ describe("Blacklist Series", () => {
     customRender(<BlacklistSeriesView />);
 
     await waitFor(() => {
-      expect(screen.getByText("animetosho")).toBeInTheDocument();
+      expect(screen.getByText("Anime Tosho")).toBeInTheDocument();
     });
+  });
+});
+
+describe("Blacklist Series provider names", () => {
+  it.each([
+    ["opensubtitlescom", "OpenSubtitles.com"],
+    ["someprovider", "someprovider"],
+  ])("names %s as %s", async (provider, name) => {
+    server.use(
+      http.get("/api/episodes/blacklist", () =>
+        HttpResponse.json({ data: [{ provider, subs_id: "1" }] }),
+      ),
+    );
+
+    customRender(<BlacklistSeriesView />);
+
+    expect(await screen.findByText(name)).toBeInTheDocument();
   });
 });

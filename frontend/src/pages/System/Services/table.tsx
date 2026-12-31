@@ -2,6 +2,7 @@ import { FunctionComponent, useMemo } from "react";
 import { Badge } from "@mantine/core";
 import { AppColumnDef as ColumnDef } from "@/components/tables/features";
 import SimpleTable from "@/components/tables/SimpleTable";
+import { providerName } from "@/pages/Settings/Providers/list";
 
 const STATUSES: Record<
   System.Service["status"],
@@ -22,7 +23,10 @@ const Table: FunctionComponent<Props> = ({ services, emptyText }) => {
     () => [
       {
         header: "Name",
-        accessorKey: "label",
+        accessorFn: (service) =>
+          service.kind === "provider"
+            ? providerName(service.label)
+            : service.label,
       },
       {
         header: "Status",

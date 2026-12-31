@@ -67,6 +67,18 @@ export const useFlowConfig = (): FlowConfig => {
   const fixes = useModifications();
   const commandEnabled =
     useSettingValue<boolean>("settings-general-use_postprocessing") ?? false;
+  const useSyncThreshold = useSettingValue<boolean>(
+    "settings-subsync-use_subsync_threshold",
+  );
+  const syncThreshold = useSettingValue<number>(
+    "settings-subsync-subsync_threshold",
+  );
+  const useSyncMovieThreshold = useSettingValue<boolean>(
+    "settings-subsync-use_subsync_movie_threshold",
+  );
+  const syncMovieThreshold = useSettingValue<number>(
+    "settings-subsync-subsync_movie_threshold",
+  );
   const importEnabled =
     useSettingValue<boolean>("settings-flow-run_on_import") ?? true;
   const embeddedEnabled =
@@ -172,6 +184,10 @@ export const useFlowConfig = (): FlowConfig => {
     ),
     fixes,
     commandEnabled,
+    syncThreshold: useSyncThreshold ? (syncThreshold ?? 0) : null,
+    syncMovieThreshold: useSyncMovieThreshold
+      ? (syncMovieThreshold ?? 0)
+      : null,
     importEnabled,
     wantedLanguages,
     embeddedEnabled,

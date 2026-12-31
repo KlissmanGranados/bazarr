@@ -31,7 +31,7 @@ describe("SubtitleOrigin", () => {
   it.each([
     [
       { kind: "downloaded", provider: "opensubtitlescom", score: 90 },
-      "opensubtitlescom, 90% match",
+      "OpenSubtitles.com, 90% match",
     ],
     [
       {

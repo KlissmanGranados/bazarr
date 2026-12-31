@@ -25,6 +25,10 @@
   & + & {
     border-top: 1px solid var(--mantine-color-default-border);
   }
+
+  &[data-selected] {
+    background-color: var(--mantine-primary-color-light);
+  }
 }
 
 .eventName {
@@ -32,10 +36,6 @@
   min-height: mantine.rem(44px);
   padding: mantine.rem(4px) var(--mantine-spacing-xs);
   border-radius: var(--mantine-radius-sm);
-
-  &[aria-pressed="true"] {
-    background-color: var(--mantine-primary-color-light);
-  }
 }
 
 .toggles {
@@ -49,8 +49,8 @@
     min-height: mantine.rem(44px);
   }
 
-  .switch :global(.mantine-Switch-label) {
-    display: flex;
+  // The body is the <label>: track and On/Off stay side by side inside it.
+  .switch :global(.mantine-Switch-body) {
     align-items: center;
     min-height: mantine.rem(44px);
   }

@@ -75,7 +75,7 @@ const plex: Destination.Item = {
 
 const setupServer = (
   initial: Destination.Item[] = [],
-  general: Record<string, unknown> = {},
+  { jellyfin, plex: plexSettings, ...general }: Record<string, unknown> = {},
 ) => {
   const state = { items: [...initial], calls: [] as Call[] };
 
@@ -91,6 +91,8 @@ const setupServer = (
     http.get("/api/system/settings", () =>
       HttpResponse.json({
         general: { theme: "auto", instance_name: "Bazarr", ...general },
+        jellyfin,
+        plex: plexSettings,
         notifications: { providers: [] },
       }),
     ),
@@ -260,19 +262,178 @@ describe("Notification destinations and events", () => {
     expect(window.location.pathname).toBe("/");
   });
 
+  const jellyfin: Destination.Item = {
+    ...plex,
+    id: 4,
+    kind: "jellyfin",
+    name: "Jellyfin",
+  };
+
+  const servePlex = (linked: boolean) =>
+    server.use(
+      http.get("/api/plex/oauth/validate", () =>
+        HttpResponse.json({
+          data: { valid: linked, auth_method: "oauth" },
+        }),
+      ),
+      http.get("/api/plex/oauth/servers", () =>
+        HttpResponse.json({
+          data: [{ name: "Home", bestConnection: { uri: "http://plex" } }],
+        }),
+      ),
+    );
+
+  const serveJellyfin = (success: boolean) =>
+    server.use(
+      http.post("/api/jellyfin/test-connection", () =>
+        HttpResponse.json({ success }),
+      ),
+    );
+
+  const renderServer = async (
+    item: Destination.Item,
+    settings: Record<string, unknown>,
+  ) => {
+    setupServer([item], settings);
+    renderPage();
+    await screen.findByRole("group", { name: `Destination ${item.name}` });
+  };
+
+  const notConnected = /^Not connected\. Press Configure to set it up\./;
+
   it.each([
-    [true, "Connected"],
-    [false, "Not connected"],
+    ["connected", true, true, "Connected"],
+    ["enabled without an account", true, false, notConnected],
+    ["disabled", false, true, notConnected],
+  ])("says whether Plex is connected (%s)", async (_, used, linked, text) => {
+    servePlex(linked);
+    await renderServer(plex, { use_plex: used });
+
+    expect(await card("Plex").findByText(text)).toBeInTheDocument();
+  });
+
+  it.each([
+    ["connected", true, true, "Connected"],
+    ["enabled but unreachable", true, false, notConnected],
+    ["disabled", false, true, notConnected],
   ])(
-    "says on the card whether the server is connected (%s)",
-    async (used, text) => {
-      setupServer([plex], { use_plex: used });
-      renderPage();
-      await screen.findByRole("group", { name: "Destination Plex" });
+    "says whether Jellyfin is connected (%s)",
+    async (_, used, reachable, text) => {
+      serveJellyfin(reachable);
+      await renderServer(jellyfin, {
+        use_jellyfin: used,
+        jellyfin: { url: "http://jf", apikey: "k" },
+      });
+
+      expect(await card("Jellyfin").findByText(text)).toBeInTheDocument();
+    },
+  );
+
+  it.each([
+    ["a saved key", true, "secret", "Connected"],
+    ["no key", true, "", notConnected],
+    ["the server disabled", false, "secret", notConnected],
+  ])(
+    "says whether a Plex set up with an API key is connected (%s)",
+    async (_, used, apikey, text) => {
+      servePlex(false);
+      await renderServer(plex, {
+        use_plex: used,
+        plex: { auth_method: "apikey", apikey },
+      });
 
       expect(await card("Plex").findByText(text)).toBeInTheDocument();
     },
   );
+
+  it("says Jellyfin is not connected without a URL and key", async () => {
+    await renderServer(jellyfin, {
+      use_jellyfin: true,
+      jellyfin: { url: "", apikey: "" },
+    });
+
+    expect(await card("Jellyfin").findByText(notConnected)).toBeInTheDocument();
+  });
+
+  it("says a destination with no events receives none", async () => {
+    setupServer([autoscan, webhook]);
+    renderPage();
+    await screen.findByRole("group", { name: "Destination Autoscan" });
+
+    expect(
+      card("Autoscan").getByText("Receives no events. Nothing is sent to it."),
+    ).toBeInTheDocument();
+    expect(card("Home hook").getByText("Receives 1 event")).toBeInTheDocument();
+  });
+
+  const hook = (id: number, name: string, url: string): Destination.Item => ({
+    ...webhook,
+    id,
+    name,
+    config: { url, method: "POST" },
+  });
+
+  it("tells two webhooks on one host apart by their names", async () => {
+    setupServer([
+      hook(1, "Lights", "https://example.com/hooks/lights"),
+      hook(2, "Scan", "https://example.com:8443/hooks/scan"),
+    ]);
+    renderPage();
+    await screen.findByRole("group", { name: "Destination Lights" });
+
+    expect(
+      card("Lights").getByText("POST https://example.com"),
+    ).toBeInTheDocument();
+    expect(
+      card("Scan").getByText("POST https://example.com:8443"),
+    ).toBeInTheDocument();
+  });
+
+  it("never shows the path, the query or the credentials of a webhook", async () => {
+    setupServer([
+      hook(
+        1,
+        "Chat",
+        "https://user:pass@example.com:443/api/webhooks/123456/abcdef?key=hidden#frag",
+      ),
+    ]);
+    renderPage();
+    const chat = await screen.findByRole("group", { name: "Destination Chat" });
+
+    expect(
+      card("Chat").getByText("POST https://example.com"),
+    ).toBeInTheDocument();
+    expect(chat.textContent).not.toMatch(
+      /user|pass|api|webhooks|123456|abcdef|key|hidden|frag|443/,
+    );
+  });
+
+  it("names the destination in its buttons", async () => {
+    servePlex(true);
+    setupServer([plex, webhook], { use_plex: true });
+    renderPage();
+    await screen.findByRole("group", { name: "Destination Plex" });
+
+    ["Configure Plex", "Remove Plex", "Test Plex", "Configure Home hook"]
+      .concat("Remove Home hook")
+      .forEach((name) =>
+        expect(screen.getByRole("button", { name })).toBeInTheDocument(),
+      );
+  });
+
+  it("marks the whole row of the previewed event", async () => {
+    setupServer([webhook]);
+    renderPage();
+    const name = await screen.findByRole("button", {
+      name: /^Subtitle deleted/,
+    });
+
+    await userEvent.click(name);
+
+    expect(name.closest("[data-selected]")).toContainElement(
+      toggle("Home hook", "Subtitle deleted"),
+    );
+  });
 
   it("opens the connection screen from a media server card", async () => {
     setupServer([plex]);
@@ -280,7 +441,7 @@ describe("Notification destinations and events", () => {
     await screen.findByRole("group", { name: "Destination Plex" });
 
     await userEvent.click(
-      card("Plex").getByRole("button", { name: "Configure" }),
+      card("Plex").getByRole("button", { name: "Configure Plex" }),
     );
 
     expect(window.location.pathname).toBe("/settings/notifications/plex");
@@ -303,7 +464,7 @@ describe("Notification destinations and events", () => {
     );
     renderPage();
     await screen.findByRole("group", { name: "Destination Plex" });
-    const test = card("Plex").getByRole("button", { name: "Test" });
+    const test = card("Plex").getByRole("button", { name: "Test Plex" });
 
     await userEvent.click(test);
     expect(
@@ -335,7 +496,9 @@ describe("Notification destinations and events", () => {
     renderPage();
     await screen.findByRole("group", { name: "Destination Plex" });
 
-    await userEvent.click(card("Plex").getByRole("button", { name: "Remove" }));
+    await userEvent.click(
+      card("Plex").getByRole("button", { name: "Remove Plex" }),
+    );
     const dialog = within(await screen.findByRole("dialog"));
     expect(dialog.getByText(/The server stays connected/)).toBeInTheDocument();
     await userEvent.click(dialog.getByRole("button", { name: "Remove" }));
@@ -384,7 +547,7 @@ describe("Notification destinations and events", () => {
     renderPage();
     await screen.findByRole("group", { name: "Destination Home hook" });
     await userEvent.click(
-      card("Home hook").getByRole("button", { name: "Configure" }),
+      card("Home hook").getByRole("button", { name: "Configure Home hook" }),
     );
     const dialog = within(await screen.findByRole("dialog"));
     const checkbox = dialog.getByRole("checkbox", { name: skipLabel });
@@ -445,7 +608,9 @@ describe("Notification destinations and events", () => {
       card("Apprise service").getByText("discord://…"),
     ).toBeInTheDocument();
     expect(
-      card("Apprise service").getByText("Receives 0 events"),
+      card("Apprise service").getByText(
+        "Receives no events. Nothing is sent to it.",
+      ),
     ).toBeInTheDocument();
   });
 
@@ -612,7 +777,7 @@ describe("Notification destinations and events", () => {
     await screen.findByRole("group", { name: "Destination Home hook" });
 
     await userEvent.click(
-      card("Home hook").getByRole("button", { name: "Configure" }),
+      card("Home hook").getByRole("button", { name: "Configure Home hook" }),
     );
     const dialog = within(await screen.findByRole("dialog"));
 
@@ -729,7 +894,7 @@ describe("Notification destinations and events", () => {
     await screen.findByRole("group", { name: "Destination Home hook" });
 
     await userEvent.click(
-      card("Home hook").getByRole("button", { name: "Remove" }),
+      card("Home hook").getByRole("button", { name: "Remove Home hook" }),
     );
     const dialog = within(await screen.findByRole("dialog"));
     expect(state.calls).toEqual([]);

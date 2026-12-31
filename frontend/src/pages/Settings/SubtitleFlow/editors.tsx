@@ -67,6 +67,7 @@ import {
   PartId,
   partNames,
   shapeOf,
+  syncedText,
   whenText,
 } from "./flow";
 import PlaybackTrigger from "./PlaybackTrigger";
@@ -326,20 +327,27 @@ const AudioEditor: FunctionComponent = () => (
   </>
 );
 
-const SyncEditor: FunctionComponent = () => (
-  <>
-    <Message>
-      Subtitles downloaded with a score below the threshold are synced, and
-      subtitles generated from audio are always synced, whatever the threshold.
-      Embedded and already existing subtitles are not synced.
-    </Message>
-    <Message>
-      Placed before Translate, it adjusts the source subtitle; placed after it,
-      the translated file.
-    </Message>
-    <TimingSync />
-  </>
-);
+const SyncEditor: FunctionComponent = () => {
+  const config = useFlowConfig();
+  const all =
+    config.syncThreshold === null && config.syncMovieThreshold === null;
+  const synced = all
+    ? "Every download is synced"
+    : `Synced: ${syncedText(config)}`;
+
+  return (
+    <>
+      <Message>
+        {`${synced}, and subtitles generated from audio are always synced, whatever the threshold. Embedded and already existing subtitles are not synced.`}
+      </Message>
+      <Message>
+        Placed before Translate, it adjusts the source subtitle; placed after
+        it, the translated file.
+      </Message>
+      <TimingSync />
+    </>
+  );
+};
 
 const FixesEditor: FunctionComponent = () => (
   <>

@@ -152,7 +152,9 @@ export const Slider: FunctionComponent<SliderProps> = (props) => {
 
   return (
     <Input.Wrapper label={label}>
+      {/* The value bubble is drawn above the track: this keeps it off the label. */}
       <MantineSlider
+        mt={40}
         {...sliderProps}
         thumbLabel={typeof label === "string" ? label : undefined}
         marks={suffixedMarks}

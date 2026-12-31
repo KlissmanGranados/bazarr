@@ -48,7 +48,7 @@ describe("System Services", () => {
 
     customRender(<SystemServicesView />);
 
-    expect((await row("addic7ed")).getByText("Available")).toBeInTheDocument();
+    expect((await row("Addic7ed")).getByText("Available")).toBeInTheDocument();
     expect(
       screen.getAllByRole("heading").map((heading) => heading.textContent),
     ).toEqual(["Providers", "Translator", "Audio engine"]);
@@ -72,7 +72,7 @@ describe("System Services", () => {
 
     customRender(<SystemServicesView />);
 
-    const cells = await row("addic7ed");
+    const cells = await row("Addic7ed");
     expect(cells.getByText("Throttled")).toBeInTheDocument();
     expect(cells.getByText("TooManyRequests")).toBeInTheDocument();
     expect(cells.getByText("in 3 hours")).toBeInTheDocument();
@@ -116,7 +116,7 @@ describe("System Services", () => {
 
       customRender(<SystemServicesView />);
 
-      await row("addic7ed");
+      await row("Addic7ed");
       const off = within(group(name));
       expect(off.getByText(`The ${step} step is off.`)).toBeInTheDocument();
       expect(
@@ -137,7 +137,7 @@ describe("System Services", () => {
       }),
     );
     customRender(<SystemServicesView />);
-    await row("addic7ed");
+    await row("Addic7ed");
     const before = requests.mock.calls.length;
 
     await userEvent.click(screen.getByRole("button", { name: "Refresh" }));
@@ -165,11 +165,24 @@ describe("System Services", () => {
       }),
     );
     customRender(<SystemServicesView />);
-    expect((await row("addic7ed")).getByText("Throttled")).toBeInTheDocument();
+    expect((await row("Addic7ed")).getByText("Throttled")).toBeInTheDocument();
 
     await userEvent.click(screen.getByRole("button", { name: "Reset" }));
 
     expect(await screen.findByText("Available")).toBeInTheDocument();
     expect(posted).toHaveBeenCalledWith("reset");
+  });
+});
+
+describe("System Services provider names", () => {
+  it.each([
+    ["opensubtitlescom", "OpenSubtitles.com"],
+    ["someprovider", "someprovider"],
+  ])("names %s as %s", async (id, name) => {
+    serve(service({ name: id, label: id }));
+
+    customRender(<SystemServicesView />);
+
+    expect(await screen.findByRole("cell", { name })).toBeInTheDocument();
   });
 });

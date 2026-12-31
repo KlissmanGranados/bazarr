@@ -361,3 +361,17 @@ describe("Settings form", () => {
     });
   });
 });
+
+describe("Slider value bubble", () => {
+  it("leaves room above the track so it does not cover the label", () => {
+    customRender(
+      <FormSupport>
+        <Slider label="Days to go back" settingKey="test-slider"></Slider>
+      </FormSupport>,
+    );
+
+    const root = screen.getByRole("slider").closest(".mantine-Slider-root");
+
+    expect(root?.getAttribute("style")).toContain("margin-top");
+  });
+});

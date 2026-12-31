@@ -99,3 +99,28 @@ describe("Wanted Movies", () => {
     expect(requests).toEqual([["movie", "101", "102"]]);
   });
 });
+
+describe("Wanted movies language badges", () => {
+  it("say the language is missing", async () => {
+    server.use(
+      http.get("/api/movies/wanted", () =>
+        HttpResponse.json({
+          data: [
+            {
+              radarrId: 1,
+              title: "Show",
+              missing_subtitles: [{ code2: "es", name: "Spanish" }],
+            },
+          ],
+          total: 1,
+        }),
+      ),
+    );
+
+    customRender(<WantedMoviesView />);
+
+    expect(
+      await screen.findByRole("button", { name: "es missing" }),
+    ).toBeInTheDocument();
+  });
+});

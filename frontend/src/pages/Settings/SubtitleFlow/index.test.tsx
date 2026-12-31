@@ -198,7 +198,7 @@ const sentences = {
   rounds:
     "Second round, only if the first finds no Spanish: the same again, accepting English to translate from.",
   audio: "Generate from audio with Whisper at http://asr:9000.",
-  sync: "Sync the timing of the source subtitle, before Translate (downloads below the score threshold, and always subtitles generated from audio).",
+  sync: "Sync the timing of the source subtitle, before Translate (every download, and always subtitles generated from audio).",
   translate:
     "Translate into Spanish from English with Google Translate, only if Spanish is still missing. If it fails, the flow of this subtitle ends there.",
   fixes: "Apply 2 modifications to the translated file.",
@@ -516,7 +516,7 @@ describe("SettingsSubtitleFlowView", () => {
           "Every step that is on runs, in this order.",
         ),
       ).toBeInTheDocument();
-      expect(summary().getByText(/Save as \.es/)).toBeInTheDocument();
+      expect(summary().getByText(/Save as Movie\.es/)).toBeInTheDocument();
       expect(
         summary().getByText(
           "On import is off. Runs on schedule and on demand.",
@@ -533,7 +533,7 @@ describe("SettingsSubtitleFlowView", () => {
       });
 
       expect(lines("Process")[1]).toBe(
-        "Sync the timing of the translated file, after Translate (downloads below the score threshold, and always subtitles generated from audio).",
+        "Sync the timing of the translated file, after Translate (every download, and always subtitles generated from audio).",
       );
       expect(
         card("sync").getByText("Adjusts the translated file, after Translate"),
@@ -567,7 +567,7 @@ describe("SettingsSubtitleFlowView", () => {
         "Generate from audio with Whisper at http://asr:9000, kept only if the audio is in Spanish.",
       ]);
       expect(lines("Process")).toEqual([
-        "Sync the timing of the obtained subtitle (downloads below the score threshold, and always subtitles generated from audio).",
+        "Sync the timing of the obtained subtitle (every download, and always subtitles generated from audio).",
         "Apply 2 modifications to the obtained subtitle.",
       ]);
     });
@@ -669,7 +669,7 @@ describe("SettingsSubtitleFlowView", () => {
       });
 
       expect(
-        summary().getByText("Save as .es (downloaded)."),
+        summary().getByText("Save as Movie.es.srt (downloaded)."),
       ).toBeInTheDocument();
     });
 
@@ -678,7 +678,7 @@ describe("SettingsSubtitleFlowView", () => {
 
       expect(
         summary().getByText(
-          "Save as .es (downloaded), .Translated.es (translated) or .Whisper.<audio language> (generated).",
+          "Save as Movie.es.srt (downloaded), Movie.Translated.es.srt (translated) or Movie.Whisper.en.srt (generated, named after the audio language).",
         ),
       ).toBeInTheDocument();
     });
@@ -701,8 +701,11 @@ describe("SettingsSubtitleFlowView", () => {
 
   describe("warnings", () => {
     const expectWarning = (step: string, message: string | RegExp) => {
+      expect(screen.getAllByText(message)).toHaveLength(1);
       expect(summary().getByText(message)).toBeInTheDocument();
-      expect(card(step).getByText(message)).toBeInTheDocument();
+      expect(
+        card(step).getByRole("img", { name: message }),
+      ).toBeInTheDocument();
     };
 
     it("warns when a step waits for a step that is off", () => {
@@ -1509,4 +1512,57 @@ describe("SettingsSubtitleFlowView", () => {
       expect(document.querySelector(step.target as string)).not.toBeNull();
     });
   });
+});
+
+describe("Subtitle flow warnings and sync text", () => {
+  const off =
+    "Translate is off: there is no second round, so only a subtitle in the wanted language is used. Generate from audio helps only when the audio is in that language.";
+
+  it.each(["translate", "audio"])(
+    "marks the steps and repeats no text with the %s editor open",
+    (step) => {
+      openAt(step);
+      renderPage({ flow: { translate_enabled: false } });
+
+      expect(screen.queryByText(off)).not.toBeInTheDocument();
+      expect(
+        card("translate").getByRole("img", { name: off }),
+      ).toBeInTheDocument();
+      expect(card("audio").getByRole("img", { name: off })).toBeInTheDocument();
+    },
+  );
+
+  it.each([
+    [false, false, "Every download is synced"],
+    [
+      true,
+      false,
+      "Synced: downloads scoring below 80% for series, and every movie download",
+    ],
+    [
+      false,
+      true,
+      "Synced: every series download, and movie downloads scoring below 60%",
+    ],
+    [
+      true,
+      true,
+      "Synced: downloads scoring below 80% for series and 60% for movies",
+    ],
+  ])(
+    "says in the Sync editor which downloads are synced (%s, %s)",
+    (series, movies, text) => {
+      openAt("sync");
+      renderPage({
+        subsync: {
+          use_subsync_threshold: series,
+          subsync_threshold: 80,
+          use_subsync_movie_threshold: movies,
+          subsync_movie_threshold: 60,
+        },
+      });
+
+      expect(editor().getByText(new RegExp(`^${text}`))).toBeInTheDocument();
+    },
+  );
 });

@@ -123,3 +123,20 @@ describe("History Movies", () => {
     });
   });
 });
+
+describe("History Movies date", () => {
+  it("stays on one line", async () => {
+    server.use(
+      http.get("/api/movies/history", () =>
+        HttpResponse.json({
+          data: [{ timestamp: "2 hours ago", matches: [], dont_matches: [] }],
+          total: 1,
+        }),
+      ),
+    );
+
+    customRender(<MoviesHistoryView />);
+
+    expect(await screen.findByText("2 hours ago")).toHaveClass("table-no-wrap");
+  });
+});

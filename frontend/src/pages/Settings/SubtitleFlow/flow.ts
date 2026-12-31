@@ -71,6 +71,9 @@ export interface FlowConfig {
   /** Selected subtitle modifications. */
   fixes: string[];
   commandEnabled: boolean;
+  /** Score below which a download is synced; null when every one is. */
+  syncThreshold: number | null;
+  syncMovieThreshold: number | null;
   importEnabled: boolean;
   wantedLanguages: WantedLanguage[];
   embeddedEnabled: boolean;
@@ -161,14 +164,16 @@ const enabledDependencies = (config: FlowShape, step: FlowStep): FlowStep[] =>
   dependenciesOf(config, step).filter((id) => config.enabled[id]);
 
 /** Same ordering rule as the backend: `subtitles/tools/flow_config.py`. */
-const sortSteps = (config: FlowShape) => {
+const sortSteps = (
+  steps: FlowStep[],
+  waitsFor: (step: FlowStep) => FlowStep[],
+) => {
   const place = (
     ordered: FlowStep[],
     pending: FlowStep[],
   ): { ordered: FlowStep[]; blocked: FlowStep[] } => {
     const ready = pending.find(
-      (step) =>
-        !enabledDependencies(config, step).some((id) => pending.includes(id)),
+      (step) => !waitsFor(step).some((id) => pending.includes(id)),
     );
     return ready === undefined
       ? { ordered, blocked: pending }
@@ -178,27 +183,32 @@ const sortSteps = (config: FlowShape) => {
         );
   };
 
-  return place(
-    [],
-    config.order.filter((step) => config.enabled[step]),
-  );
+  return place([], steps);
 };
 
 /** Enabled steps in the order they really run. */
 export const effectiveOrder = (config: FlowShape): FlowStep[] => {
-  const { ordered, blocked } = sortSteps(config);
+  const { ordered, blocked } = sortSteps(
+    config.order.filter((step) => config.enabled[step]),
+    (step) => enabledDependencies(config, step),
+  );
   return [...ordered, ...blocked];
 };
 
-/** Steps that wait for each other in a circle, in the configured order. */
+/**
+ * Steps that wait for each other in a circle, in the configured order. A circle
+ * is refused whether or not its steps are on.
+ */
 const circleOf = (config: FlowShape): FlowStep[] => {
-  const { blocked } = sortSteps(config);
+  const { blocked } = sortSteps(config.order, (step) =>
+    dependenciesOf(config, step),
+  );
   if (blocked.length === 0) {
     return [];
   }
 
   const follow = (path: FlowStep[]): FlowStep[] => {
-    const next = enabledDependencies(config, path[path.length - 1]).find((id) =>
+    const next = dependenciesOf(config, path[path.length - 1]).find((id) =>
       blocked.includes(id),
     ) as FlowStep;
     const seen = path.indexOf(next);
@@ -224,6 +234,19 @@ const listText = (items: string[]) =>
 
 const languageName = (config: FlowConfig, code: string) =>
   config.languageNames[code.toLowerCase()] ?? code;
+
+/** Which downloads Timing sync adjusts, as the two score thresholds say. */
+export const syncedText = (config: FlowConfig) => {
+  const { syncThreshold: series, syncMovieThreshold: movies } = config;
+  if (series === null) {
+    return movies === null
+      ? "every download"
+      : `every series download, and movie downloads scoring below ${movies}%`;
+  }
+  return movies === null
+    ? `downloads scoring below ${series}% for series, and every movie download`
+    : `downloads scoring below ${series}% for series and ${movies}% for movies`;
+};
 
 const chainText = (config: FlowConfig) =>
   config.translatorChain
@@ -350,7 +373,7 @@ const processSentence = (
       after: "the translated file, after Translate",
       alone: "the obtained subtitle",
     }[stage];
-    return `Sync the timing of ${what} (downloads below the score threshold, and always subtitles generated from audio).`;
+    return `Sync the timing of ${what} (${syncedText(config)}, and always subtitles generated from audio).`;
   }
 
   if (step === "translate") {
@@ -411,12 +434,14 @@ export const buildLanguageSummary = (
   };
 };
 
-export const afterText = (config: FlowConfig, language?: WantedLanguage) => {
-  const code = language?.code ?? "<language>";
+/** What is saved, shown with the file names of an invented "Movie" video. */
+export const afterText = (config: FlowConfig) => {
+  const code = config.wantedLanguages[0]?.code ?? "es";
   const names = [
-    config.enabled.search && `.${code} (downloaded)`,
-    config.enabled.translate && `.Translated.${code} (translated)`,
-    config.enabled.audio && ".Whisper.<audio language> (generated)",
+    config.enabled.search && `Movie.${code}.srt (downloaded)`,
+    config.enabled.translate && `Movie.Translated.${code}.srt (translated)`,
+    config.enabled.audio &&
+      "Movie.Whisper.en.srt (generated, named after the audio language)",
   ].filter((name): name is string => Boolean(name));
 
   if (names.length === 0) {

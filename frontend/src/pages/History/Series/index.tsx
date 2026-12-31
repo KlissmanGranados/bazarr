@@ -114,7 +114,7 @@ const SeriesHistoryView: FunctionComponent = () => {
           if (timestamp) {
             return (
               <TextPopover text={parsedTimestamp}>
-                <Text>{timestamp}</Text>
+                <Text className="table-no-wrap">{timestamp}</Text>
               </TextPopover>
             );
           } else {

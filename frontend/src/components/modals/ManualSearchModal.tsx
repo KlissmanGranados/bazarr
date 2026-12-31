@@ -25,6 +25,7 @@ import StateIcon from "@/components/StateIcon";
 import { AppColumnDef as ColumnDef } from "@/components/tables/features";
 import PageTable from "@/components/tables/PageTable";
 import { withModal } from "@/modules/modals";
+import { providerName } from "@/pages/Settings/Providers/list";
 import { GetItemId } from "@/utilities";
 
 type SupportType = Item.Movie | Item.Episode;
@@ -128,7 +129,7 @@ const ManualSearchView = <T extends SupportType>(props: Props<T>) => {
             original: { provider, url },
           },
         }) => {
-          const value = provider;
+          const value = providerName(provider);
 
           if (url) {
             return (
@@ -225,10 +226,19 @@ const ManualSearchView = <T extends SupportType>(props: Props<T>) => {
         title="Resource"
         color="secondary"
         icon={<FontAwesomeIcon icon={faInfoCircle}></FontAwesomeIcon>}
+        styles={{ body: { minWidth: 0 } }}
       >
-        <Text size="sm">{item?.path}</Text>
+        <Text size="sm" style={{ overflowWrap: "anywhere" }}>
+          {item?.path}
+        </Text>
         <Divider hidden={!bSceneNameAvailable} my="xs"></Divider>
-        <Code hidden={!bSceneNameAvailable}>{item?.sceneName}</Code>
+        <Code
+          block
+          hidden={!bSceneNameAvailable}
+          style={{ overflowWrap: "anywhere", whiteSpace: "pre-wrap" }}
+        >
+          {item?.sceneName}
+        </Code>
       </Alert>
       <Collapse expanded={haveResult && !results.isFetching}>
         <PageTable

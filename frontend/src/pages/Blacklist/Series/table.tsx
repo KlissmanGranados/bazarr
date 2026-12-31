@@ -8,6 +8,7 @@ import Language from "@/components/bazarr/Language";
 import { AppColumnDef as ColumnDef } from "@/components/tables/features";
 import PageTable from "@/components/tables/PageTable";
 import TextPopover from "@/components/TextPopover";
+import { providerName } from "@/pages/Settings/Providers/list";
 
 interface Props {
   blacklist: Blacklist.Episode[];
@@ -59,6 +60,7 @@ const Table: FunctionComponent<Props> = ({ blacklist }) => {
       {
         header: "Provider",
         accessorKey: "provider",
+        cell: ({ row: { original } }) => providerName(original.provider),
       },
       {
         header: "Date",

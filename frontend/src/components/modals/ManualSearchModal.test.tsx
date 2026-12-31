@@ -124,3 +124,46 @@ describe("ManualSearchModal", () => {
     expect(screen.getByText("Search Again")).toBeInTheDocument();
   });
 });
+
+describe("ManualSearchModal on narrow screens", () => {
+  const show = (results: SearchResultType[] | undefined) =>
+    customRender(
+      <MovieSearchModal
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        context={{} as any}
+        id="test"
+        innerProps={{
+          item,
+          download: vitest.fn(),
+          query: () =>
+            ({
+              data: results,
+              isFetching: false,
+              refetch: vitest.fn(),
+            }) as unknown as UseQueryResult<SearchResultType[] | undefined>,
+        }}
+      />,
+    );
+
+  it("wraps the path and the scene name", () => {
+    show(undefined);
+
+    expect(screen.getByText("/movie/path")).toHaveStyle({
+      overflowWrap: "anywhere",
+    });
+    expect(screen.getByText("movie.scene")).toHaveStyle({
+      overflowWrap: "anywhere",
+    });
+  });
+
+  it.each([
+    ["opensubtitlescom", "OpenSubtitles.com"],
+    ["someprovider", "someprovider"],
+  ])("names the provider %s as %s", async (provider, name) => {
+    show([{ ...searchResult, provider }]);
+
+    await userEvent.click(screen.getByRole("button", { name: "Search" }));
+
+    expect(screen.getByRole("link", { name })).toBeInTheDocument();
+  });
+});

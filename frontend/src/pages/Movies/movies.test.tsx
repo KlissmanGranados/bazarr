@@ -83,3 +83,37 @@ describe("Movies page", () => {
     expect(screen.getByText("Missing: es")).toBeInTheDocument();
   });
 });
+
+describe("Movies missing subtitles", () => {
+  it.each(["table", "poster"])("says so in the %s view", async (mode) => {
+    localStorage.setItem("movies-view-mode", JSON.stringify(mode));
+    server.use(
+      http.get("/api/movies", () =>
+        HttpResponse.json({
+          data: [
+            {
+              ...movie(1),
+              missing_subtitles: [{ code2: "es", name: "Spanish" }],
+            },
+          ],
+          total: 1,
+        }),
+      ),
+      http.get("/api/movies/tags", () => HttpResponse.json([])),
+      http.get("/api/system/languages", () => HttpResponse.json([])),
+      http.get("/api/system/languages/profiles", () => HttpResponse.json([])),
+      http.get("/api/system/settings", () =>
+        HttpResponse.json({ general: { theme: "auto" } }),
+      ),
+      http.get("/api/subtitles/flow-status", () =>
+        HttpResponse.json({ data: [] }),
+      ),
+    );
+
+    customRender(<MovieView />);
+
+    const code = await screen.findByText("es");
+    expect(code.parentElement).toHaveTextContent("es missing");
+    localStorage.clear();
+  });
+});

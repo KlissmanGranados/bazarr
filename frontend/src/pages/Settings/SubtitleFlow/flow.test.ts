@@ -1,4 +1,5 @@
 import {
+  afterText,
   buildLanguageSummary,
   effectiveOrder,
   FlowConfig,
@@ -31,6 +32,8 @@ const base: FlowConfig = {
   },
   fixes: ["common"],
   commandEnabled: false,
+  syncThreshold: null,
+  syncMovieThreshold: null,
   wantedLanguages: [{ code: "es", name: "Spanish" }],
   embeddedEnabled: true,
   languageEquals: [],
@@ -77,7 +80,7 @@ describe("buildLanguageSummary", () => {
         "Generate from audio with Whisper at http://asr:9000.",
       ],
       process: [
-        "Sync the timing of the source subtitle, before Translate (downloads below the score threshold, and always subtitles generated from audio).",
+        "Sync the timing of the source subtitle, before Translate (every download, and always subtitles generated from audio).",
         "Translate into Spanish from English with Gemini → Google Translate, only if Spanish is still missing. If it fails, the flow of this subtitle ends there.",
         "Apply 1 modification to the translated file.",
       ],
@@ -273,6 +276,60 @@ describe("validateFlow", () => {
 
     expect(warnings).toContain(
       "Online search will not look for other languages. Add pairs (pt → es…) to search more languages before generating from audio.",
+    );
+  });
+});
+
+describe("what sync syncs", () => {
+  it.each([
+    [null, null, "every download"],
+    [
+      80,
+      null,
+      "downloads scoring below 80% for series, and every movie download",
+    ],
+    [null, 60, "every series download, and movie downloads scoring below 60%"],
+    [80, 60, "downloads scoring below 80% for series and 60% for movies"],
+  ])("follows the thresholds (%s, %s)", (series, movies, text) => {
+    const config = {
+      ...base,
+      syncThreshold: series,
+      syncMovieThreshold: movies,
+    };
+
+    expect(buildLanguageSummary(config, spanish).process[0]).toContain(
+      `(${text}, and always subtitles generated from audio)`,
+    );
+  });
+});
+
+describe("cycles", () => {
+  const cycle = (enabled: Partial<FlowConfig["enabled"]>) =>
+    messages({
+      ...base,
+      enabled: { ...base.enabled, ...enabled },
+      waitFor: { ...base.waitFor, search: ["audio"], audio: ["search"] },
+    }).filter((message) => message.includes("wait for each other"));
+
+  it.each([
+    ["both steps on", {}],
+    ["one step off", { audio: false }],
+    ["both steps off", { search: false, audio: false }],
+  ])("warns with %s", (_, enabled) => {
+    expect(cycle(enabled)).toEqual([
+      "Search online and Generate from audio wait for each other. Saving will be refused.",
+    ]);
+  });
+
+  it("ignores what the first enabled step waits for", () => {
+    expect(cycle({ existing: false })).toEqual([]);
+  });
+});
+
+describe("file name examples", () => {
+  it("names example files in the wanted language", () => {
+    expect(afterText(base)).toBe(
+      "Save as Movie.es.srt (downloaded), Movie.Translated.es.srt (translated) or Movie.Whisper.en.srt (generated, named after the audio language).",
     );
   });
 });

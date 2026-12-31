@@ -17,6 +17,7 @@ import { AppColumnDef as ColumnDef } from "@/components/tables/features";
 import PageTable from "@/components/tables/PageTable";
 import TextPopover from "@/components/TextPopover";
 import { withModal } from "@/modules/modals";
+import { providerName } from "@/pages/Settings/Providers/list";
 
 interface MovieHistoryViewProps {
   movie: Item.Movie;
@@ -67,6 +68,8 @@ const MovieHistoryView: FunctionComponent<MovieHistoryViewProps> = ({
       {
         header: "Provider",
         accessorKey: "provider",
+        cell: ({ row: { original } }) =>
+          original.provider && providerName(original.provider),
       },
       {
         header: "Score",
@@ -228,6 +231,8 @@ const EpisodeHistoryView: FunctionComponent<EpisodeHistoryViewProps> = ({
       {
         header: "Provider",
         accessorKey: "provider",
+        cell: ({ row: { original } }) =>
+          original.provider && providerName(original.provider),
       },
       {
         header: "Score",

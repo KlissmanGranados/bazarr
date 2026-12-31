@@ -1,5 +1,6 @@
 import { FunctionComponent } from "react";
 import { Text, Tooltip } from "@mantine/core";
+import { providerName } from "@/pages/Settings/Providers/list";
 
 const LABELS: Record<Subtitle.OriginKind, string> = {
   downloaded: "Downloaded",
@@ -34,7 +35,7 @@ const describe = ({
   engine,
 }: Subtitle.Origin) => {
   const parts = [
-    provider,
+    provider && providerName(provider),
     score === null ? null : `${score}% match`,
     translator && (TRANSLATORS[translator] ?? translator),
     sourceLanguage && `from ${sourceLanguage}`,

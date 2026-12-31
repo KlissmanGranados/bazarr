@@ -33,6 +33,7 @@ import {
 import { useInstanceName } from "@/apis/hooks/site";
 import { Selector, Toolbox } from "@/components";
 import { QueryOverlay } from "@/components/async";
+import { providerName } from "@/pages/Settings/Providers/list";
 import { useSelectorOptions } from "@/utilities";
 import { actionOptions, timeFrameOptions } from "./options";
 import styles from "./HistoryStats.module.scss";
@@ -50,7 +51,9 @@ interface HistoryRow {
 const HistoryStats: FunctionComponent = () => {
   const { data: providers } = useSystemProviders(true);
 
-  const providerOptions = useSelectorOptions(providers ?? [], (v) => v.name);
+  const providerOptions = useSelectorOptions(providers ?? [], (v) =>
+    providerName(v.name),
+  );
 
   const { data: historyLanguages } = useLanguages(true);
 

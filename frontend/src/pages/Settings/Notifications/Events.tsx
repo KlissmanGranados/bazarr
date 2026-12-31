@@ -59,7 +59,11 @@ const Events: FunctionComponent = () => {
                 accepted.get(destination.kind)?.includes(event.id),
               );
               return (
-                <div key={event.id} className={styles.event}>
+                <div
+                  key={event.id}
+                  className={styles.event}
+                  data-selected={event.id === current.id || undefined}
+                >
                   <UnstyledButton
                     className={styles.eventName}
                     aria-pressed={event.id === current.id}

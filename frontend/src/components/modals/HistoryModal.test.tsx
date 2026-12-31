@@ -1,6 +1,11 @@
 import { describe, expect, it, vitest } from "vitest";
+import {
+  useEpisodeAddBlacklist,
+  useEpisodeHistory,
+  useMovieAddBlacklist,
+} from "@/apis/hooks";
 import { customRender, screen } from "@/tests";
-import { MovieHistoryModal } from "./HistoryModal";
+import { EpisodeHistoryModal, MovieHistoryModal } from "./HistoryModal";
 
 vitest.mock("@/apis/hooks", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/apis/hooks")>();
@@ -8,6 +13,8 @@ vitest.mock("@/apis/hooks", async (importOriginal) => {
     ...actual,
     useMovieHistory: vitest.fn(),
     useMovieAddBlacklist: vitest.fn(),
+    useEpisodeHistory: vitest.fn(),
+    useEpisodeAddBlacklist: vitest.fn(),
   };
 });
 
@@ -120,5 +127,50 @@ describe("HistoryModal", () => {
     );
 
     expect(await screen.findByText("100")).toBeInTheDocument();
+  });
+});
+
+describe("HistoryModal provider names", () => {
+  const names = [
+    ["opensubtitlescom", "OpenSubtitles.com"],
+    ["someprovider", "someprovider"],
+  ];
+
+  const answer = (provider: string) =>
+    ({
+      data: [{ ...historyEntry, provider }],
+      isFetching: false,
+      refetch: vitest.fn(),
+    }) as never;
+
+  it.each(names)("names %s as %s for a movie", async (provider, name) => {
+    mockUseMovieHistory.mockReturnValue(answer(provider));
+    vitest
+      .mocked(useMovieAddBlacklist)
+      .mockReturnValue({ mutate: vitest.fn() } as never);
+
+    customRender(
+      <MovieHistoryModal context={context} id="test" innerProps={{ movie }} />,
+    );
+
+    expect(await screen.findByText(name)).toBeInTheDocument();
+  });
+
+  it.each(names)("names %s as %s for an episode", async (provider, name) => {
+    vitest.mocked(useEpisodeHistory).mockReturnValue(answer(provider));
+    vitest
+      .mocked(useEpisodeAddBlacklist)
+      .mockReturnValue({ mutate: vitest.fn() } as never);
+    const episode = { sonarrEpisodeId: 1, title: "Pilot" } as Item.Episode;
+
+    customRender(
+      <EpisodeHistoryModal
+        context={context}
+        id="test"
+        innerProps={{ episode }}
+      />,
+    );
+
+    expect(await screen.findByText(name)).toBeInTheDocument();
   });
 });

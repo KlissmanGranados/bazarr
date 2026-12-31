@@ -8,6 +8,7 @@ import Language from "@/components/bazarr/Language";
 import { AppColumnDef as ColumnDef } from "@/components/tables/features";
 import PageTable from "@/components/tables/PageTable";
 import TextPopover from "@/components/TextPopover";
+import { providerName } from "@/pages/Settings/Providers/list";
 
 interface Props {
   blacklist: Blacklist.Movie[];
@@ -23,13 +24,13 @@ const Table: FunctionComponent<Props> = ({ blacklist }) => {
         accessorKey: "title",
         cell: ({
           row: {
-            original: { radarrId },
+            original: { radarrId, title },
           },
         }) => {
           const target = `/movies/${radarrId}`;
           return (
             <Anchor className="table-primary" component={Link} to={target}>
-              {radarrId}
+              {title}
             </Anchor>
           );
         },
@@ -52,6 +53,7 @@ const Table: FunctionComponent<Props> = ({ blacklist }) => {
       {
         header: "Provider",
         accessorKey: "provider",
+        cell: ({ row: { original } }) => providerName(original.provider),
       },
       {
         header: "Date",

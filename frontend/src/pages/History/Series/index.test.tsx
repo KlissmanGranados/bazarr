@@ -43,3 +43,20 @@ describe("History Series", () => {
     expect(screen.getByText("S05E07")).toBeInTheDocument();
   });
 });
+
+describe("History Series date", () => {
+  it("stays on one line", async () => {
+    server.use(
+      http.get("/api/episodes/history", () =>
+        HttpResponse.json({
+          data: [{ timestamp: "2 hours ago", matches: [], dont_matches: [] }],
+          total: 1,
+        }),
+      ),
+    );
+
+    customRender(<SeriesHistoryView />);
+
+    expect(await screen.findByText("2 hours ago")).toHaveClass("table-no-wrap");
+  });
+});

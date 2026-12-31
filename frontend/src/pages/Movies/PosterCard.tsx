@@ -56,14 +56,14 @@ const MoviePosterCard: FunctionComponent<Props> = ({
       selection={selection}
     >
       {missingSubtitles.length > 0 && (
-        <Group gap={4} mt={4} wrap="nowrap">
+        <Group gap={4} mt={4}>
           {visible.map((v) => (
             <Badge
               size="xs"
               color="warning"
               key={uniqueId(`${BuildKey(v.code2, v.hi, v.forced)}_`)}
             >
-              <Language.Text value={v}></Language.Text>
+              <Language.Text span value={v}></Language.Text> missing
             </Badge>
           ))}
           {hidden.length > 0 && (

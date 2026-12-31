@@ -101,7 +101,11 @@ export const Subtitle: FunctionComponent<Props> = ({
     >
       <Badge variant={variant}>
         <Language.Text span value={subtitle} long={false}></Language.Text>{" "}
-        {!missing && <SubtitleOrigin origin={subtitle.origin}></SubtitleOrigin>}
+        {missing ? (
+          "missing"
+        ) : (
+          <SubtitleOrigin origin={subtitle.origin}></SubtitleOrigin>
+        )}
       </Badge>
     </SubtitleToolsMenu>
   );
