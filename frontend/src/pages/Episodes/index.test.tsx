@@ -241,15 +241,24 @@ describe("Series page actions", () => {
     expect(screen.getByText("Missing: es")).toBeInTheDocument();
   });
 
-  it("searches an episode by hand from its row Manual menu", async () => {
+  it("counts missing subtitles in episodes", async () => {
     await renderPage();
 
-    await userEvent.click(screen.getAllByRole("button", { name: "Manual" })[1]);
+    expect(screen.getByText("1 episode missing subtitles")).toBeInTheDocument();
+  });
+
+  it("shows no airdate when the series has none", async () => {
+    await renderPage();
+
+    expect(screen.queryByText(/airdate|aired on/)).not.toBeInTheDocument();
+  });
+
+  it("searches an episode by hand with a row button, not a menu", async () => {
+    await renderPage();
+
+    expect(screen.getAllByRole("button", { name: "Manual" })).toHaveLength(1);
     await userEvent.click(
-      await screen.findByRole("menuitem", {
-        name: "Manual Search",
-        hidden: true,
-      }),
+      screen.getByRole("button", { name: "Manual Search" }),
     );
 
     expect(openContextModal).toHaveBeenCalledWith(
@@ -260,22 +269,15 @@ describe("Series page actions", () => {
     );
   });
 
-  it("keeps a row Manual menu open when the flow status refreshes", async () => {
+  it("keeps the toolbar Manual menu, which holds several actions", async () => {
     await renderPage();
-    await userEvent.click(screen.getAllByRole("button", { name: "Manual" })[1]);
 
-    server.use(
-      http.get("/api/subtitles/flow-status", () =>
-        HttpResponse.json({
-          data: [{ ...flowStatus, state: "running", step: "translate" }],
-        }),
-      ),
+    const menu = await openToolbarManual();
+
+    ["Upload", "Mass Edit"].forEach((name) =>
+      expect(
+        within(menu).getByRole("menuitem", { name, hidden: true }),
+      ).toBeInTheDocument(),
     );
-    await queryClient.invalidateQueries({ queryKey: [QueryKeys.Subtitles] });
-    await screen.findByText("Translate: running");
-
-    expect(
-      screen.getByRole("menuitem", { name: "Manual Search", hidden: true }),
-    ).toBeInTheDocument();
   });
 });

@@ -1,5 +1,5 @@
 # coding=utf-8
-"""How many missing subtitles of each series are in each state of the subtitle flow."""
+"""How many episodes of each series that miss subtitles are in each state of the subtitle flow."""
 
 from app.database import (TableEpisodes, TableMissingSubtitles, TableShows, database, get_exclusion_clause, select)
 from subtitles.tools.pipeline_status import get_flow_status
@@ -40,7 +40,7 @@ def _count_key(status):
 
 
 def get_series_flow_overview(series_ids) -> list[dict]:
-    """Return one entry per requested series with its missing subtitles counted by flow state."""
+    """Return one entry per requested series with its episodes missing subtitles counted by flow state."""
     series_ids = [int(series_id) for series_id in dict.fromkeys(series_ids)]
     overview = {series_id: {'series_id': series_id, 'missing': 0, 'running': {}, 'queued': 0, 'backoff': 0,
                             'no_result': 0, 'idle': 0}
@@ -50,16 +50,15 @@ def get_series_flow_overview(series_ids) -> list[dict]:
     statuses = get_flow_status('episode', [row.sonarrEpisodeId for row in rows])
     for row in rows:
         status = statuses[row.sonarrEpisodeId]
-        count = len(status['missing'])
-        if not count:
+        if not status['missing']:
             continue
         entry = overview[row.sonarrSeriesId]
-        entry['missing'] += count
+        entry['missing'] += 1
         if status['state'] == 'running':
             step = status['step'] or _LANE_STEP.get(status['lane'])
-            entry['running'][step] = entry['running'].get(step, 0) + count
+            entry['running'][step] = entry['running'].get(step, 0) + 1
         else:
-            entry[_count_key(status)] += count
+            entry[_count_key(status)] += 1
 
     for entry in overview.values():
         entry['running'] = [{'step': step, 'count': count} for step, count in entry['running'].items()]

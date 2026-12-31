@@ -1,4 +1,4 @@
-import { AxiosResponse } from "axios";
+import { AxiosRequestConfig, AxiosResponse } from "axios";
 import client from "./client";
 
 class BaseApi {
@@ -42,9 +42,11 @@ class BaseApi {
     path: string,
     formdata?: unknown,
     params?: unknown,
+    config?: AxiosRequestConfig,
   ): Promise<AxiosResponse<T>> {
     const form = this.createFormdata(formdata);
     return client.axios.post(this.prefix + path, form, {
+      ...config,
       params: params as Record<string, unknown> | undefined,
       headers: { "Content-Type": "application/x-www-form-urlencoded" },
     });

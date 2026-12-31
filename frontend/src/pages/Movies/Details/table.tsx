@@ -6,6 +6,8 @@ import { useMovieSubtitleModification } from "@/apis/hooks";
 import { Action } from "@/components";
 import Language from "@/components/bazarr/Language";
 import SubtitleOrigin from "@/components/bazarr/SubtitleOrigin";
+import { useOpenedBadge } from "@/components/bazarr/useOpenedBadge";
+import FlowStatusBadge from "@/components/FlowStatusBadge";
 import SubtitleToolsMenu from "@/components/SubtitleToolsMenu";
 import { AppColumnDef as ColumnDef } from "@/components/tables/features";
 import SimpleTable from "@/components/tables/SimpleTable";
@@ -16,6 +18,8 @@ const missingText = "Missing Subtitles";
 interface Props {
   movie: Item.Movie | null;
   disabled?: boolean;
+  flowStatus?: FlowStatus.Item;
+  flowStatusAt?: number;
 }
 
 const isSubtitleTrack = (path: string | undefined | null) =>
@@ -24,8 +28,14 @@ const isSubtitleTrack = (path: string | undefined | null) =>
 const isSubtitleMissing = (path: string | undefined | null) =>
   path === missingText;
 
-const Table: FunctionComponent<Props> = ({ movie, disabled }) => {
+const Table: FunctionComponent<Props> = ({
+  movie,
+  disabled,
+  flowStatus,
+  flowStatusAt,
+}) => {
   const { download, remove } = useMovieSubtitleModification();
+  const badgeProps = useOpenedBadge();
 
   const CodeCell = React.memo(({ item }: { item: Subtitle }) => {
     const { code2, path, hi, forced, id } = item;
@@ -156,13 +166,32 @@ const Table: FunctionComponent<Props> = ({ movie, disabled }) => {
         ),
       },
       {
+        header: "Flow status",
+        id: "flowStatus",
+        cell: ({ row }) => {
+          // The status is the movie's: it goes with what is missing, or on the
+          // first row once nothing is.
+          const shown = movie?.missingSubtitles.length
+            ? isSubtitleMissing(row.original.path)
+            : row.index === 0;
+
+          return shown ? (
+            <FlowStatusBadge
+              status={flowStatus}
+              now={flowStatusAt}
+              {...badgeProps(row.index)}
+            />
+          ) : null;
+        },
+      },
+      {
         id: "code2",
         cell: ({ row: { original } }) => {
           return <CodeCell item={original} />;
         },
       },
     ],
-    [CodeCell],
+    [CodeCell, movie, flowStatus, flowStatusAt, badgeProps],
   );
 
   const data: Subtitle[] = useMemo(() => {

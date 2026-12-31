@@ -1,11 +1,15 @@
 import { createBrowserRouter } from "react-router";
-import { describe, expect, it, vi } from "vitest";
+import { MantineProvider } from "@mantine/core";
+import { Spotlight } from "@mantine/spotlight";
+import userEvent from "@testing-library/user-event";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { useBadges } from "@/apis/hooks";
 import { useEnabledStatus } from "@/apis/hooks/site";
 import { Router } from "@/Router";
 import { CustomRouteObject } from "@/Router/type";
-import { rawRender } from "@/tests";
+import { act, rawRender, screen } from "@/tests";
 import { buildNavActions } from "./buildNavActions";
+import { spotlightApi, spotlightStore } from "./spotlight";
 
 vi.mock("react-router", async (importOriginal) => {
   const actual = await importOriginal<typeof import("react-router")>();
@@ -26,7 +30,7 @@ vi.mock("@/apis/hooks/site", async (importOriginal) => {
   return { ...actual, useEnabledStatus: vi.fn() };
 });
 
-const actionsFor = (sonarr: boolean, radarr: boolean) => {
+const actionsFor = (sonarr: boolean, radarr: boolean, navigate = vi.fn()) => {
   vi.mocked(useBadges).mockReturnValue({ data: undefined } as ReturnType<
     typeof useBadges
   >);
@@ -36,7 +40,7 @@ const actionsFor = (sonarr: boolean, radarr: boolean) => {
 
   const routes = vi.mocked(createBrowserRouter).mock.calls.at(-1)?.[0];
 
-  return buildNavActions(routes as CustomRouteObject[], vi.fn());
+  return buildNavActions(routes as CustomRouteObject[], navigate);
 };
 
 const activityActions = (sonarr: boolean, radarr: boolean) =>
@@ -59,5 +63,55 @@ describe("buildNavActions", () => {
 
   it("lists none of them without Sonarr and Radarr", () => {
     expect(activityActions(false, false)).toEqual([]);
+  });
+});
+
+const renderSearch = async (query: string) => {
+  const navigate = vi.fn();
+  const actions = actionsFor(true, true, navigate);
+  // Not customRender: it routes, and this file mocks the router.
+  rawRender(
+    <MantineProvider>
+      <Spotlight
+        actions={actions}
+        store={spotlightStore}
+        searchProps={{ placeholder: "Find" }}
+      />
+    </MantineProvider>,
+  );
+
+  act(() => spotlightApi.open());
+  await userEvent.type(await screen.findByPlaceholderText("Find"), query);
+
+  return navigate;
+};
+
+describe("flow steps in the search", () => {
+  afterEach(() => act(() => spotlightApi.close()));
+
+  it.each([
+    ["provid", "Search online", "search"],
+    ["translation", "Translate", "translate"],
+    ["audio", "Generate from audio", "audio"],
+    ["whisper", "Generate from audio", "audio"],
+    ["embedded", "Existing subtitles", "existing"],
+  ])("offers the step for %s and opens it", async (query, name, step) => {
+    const navigate = await renderSearch(query);
+
+    await userEvent.click(
+      screen.getByRole("button", { name: new RegExp(name), hidden: true }),
+    );
+
+    expect(navigate).toHaveBeenCalledWith(
+      `/settings/subtitle-flow?step=${step}`,
+    );
+  });
+
+  it("still offers the pages it offered before", async () => {
+    await renderSearch("provid");
+
+    expect(
+      screen.getByRole("button", { name: /Providers.*System/, hidden: true }),
+    ).toBeInTheDocument();
   });
 });

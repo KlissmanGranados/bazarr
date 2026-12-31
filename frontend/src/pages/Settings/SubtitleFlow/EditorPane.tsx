@@ -37,7 +37,12 @@ export const EditorPane: FunctionComponent<Props> = ({
             <Text size="xs" c="dimmed">
               Step {index + 1} of {parts.length}: {partNames[selected]}
             </Text>
-            <Title order={3} ref={heading} tabIndex={-1}>
+            <Title
+              order={3}
+              ref={heading}
+              tabIndex={-1}
+              className={styles.heading}
+            >
               {partQuestions[selected]}
             </Title>
           </Stack>

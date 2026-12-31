@@ -120,7 +120,7 @@ const AppHeader: FunctionComponent = () => {
                   leftSection={<FontAwesomeIcon icon={faGraduationCap} />}
                   onClick={() => startTour()}
                 >
-                  Guided setup
+                  App tour
                 </Menu.Item>
                 <Divider></Divider>
                 <Menu.Item

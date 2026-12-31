@@ -397,6 +397,12 @@ const WaitForOptions: FunctionComponent<{ step: FlowStep }> = ({ step }) => {
         {options.map((id) => (
           <Checkbox key={id} value={id} label={partNames[id]} />
         ))}
+        {!config.syncEnabled && (
+          <Message>
+            Automatic sync is off: there is only something to wait for when a
+            sync is running.
+          </Message>
+        )}
       </Stack>
     </Checkbox.Group>
   );

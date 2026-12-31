@@ -48,8 +48,8 @@ describe("Series page", () => {
 
     customRender(<SeriesView />);
 
-    expect(await screen.findByText("1 queued")).toBeInTheDocument();
-    expect(screen.getByText("2 queued")).toBeInTheDocument();
+    expect(await screen.findByText("1 episode queued")).toBeInTheDocument();
+    expect(screen.getByText("2 episodes queued")).toBeInTheDocument();
     expect(screen.getByText("Flow status")).toBeInTheDocument();
     expect(requests).toEqual([["1", "2"]]);
   });

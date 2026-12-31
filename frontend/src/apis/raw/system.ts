@@ -32,7 +32,9 @@ class SystemApi extends BaseApi {
   }
 
   async updateSettings(data: unknown) {
-    const response = await this.post("/settings", data);
+    const response = await this.post("/settings", data, undefined, {
+      reportsOwnError: true,
+    });
     return response.data;
   }
 

@@ -15,6 +15,7 @@ import {
   profileItem,
 } from "../Languages/testing";
 import SettingsSubtitleFlowView from ".";
+import styles from "./SubtitleFlow.module.scss";
 
 vi.mock("@/apis/hooks/system", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/apis/hooks/system")>();
@@ -213,7 +214,8 @@ describe("SettingsSubtitleFlowView", () => {
       expect(
         card("translate").getByText("From English with Google Translate"),
       ).toBeInTheDocument();
-      expect(card("audio").getByText("Off")).toBeInTheDocument();
+      // The summary of the step and the label of its switch.
+      expect(card("audio").getAllByText("Off")).toHaveLength(2);
     });
 
     it("moves a step down and stages the whole order", async () => {
@@ -450,6 +452,88 @@ describe("SettingsSubtitleFlowView", () => {
     });
   });
 
+  describe("waiting for sync", () => {
+    const note =
+      "Automatic sync is off: there is only something to wait for when a sync is running.";
+
+    it("notes next to the wait-for control that automatic sync is off", async () => {
+      renderPage({ subsync: { use_subsync: false } });
+      await open("Translate");
+
+      expect(editor().getByText(note)).toBeInTheDocument();
+    });
+
+    it("has no note when automatic sync is on", async () => {
+      renderPage();
+      await open("Translate");
+
+      expect(editor().queryByText(note)).not.toBeInTheDocument();
+    });
+  });
+
+  describe("step switches", () => {
+    it("say On or Off next to the switch and toggle from that label", async () => {
+      renderPage({ flow: { audio_enabled: false } });
+
+      const label = (id: string, text: string) =>
+        card(id).getByText(text, { selector: ".mantine-Switch-label" });
+
+      expect(label("search", "On")).toBeInTheDocument();
+      await userEvent.click(label("audio", "Off"));
+
+      expect(label("audio", "On")).toBeInTheDocument();
+      expect(
+        screen.getByRole("switch", { name: "Use Generate from audio" }),
+      ).toBeChecked();
+    });
+  });
+
+  describe("opening a step", () => {
+    it("focuses the editor heading, styled without a focus box", async () => {
+      renderPage();
+      await open("Translate");
+
+      const heading = editor().getByRole("heading", { level: 3 });
+      expect(heading).toHaveFocus();
+      expect(heading).toHaveClass(styles.heading);
+    });
+  });
+
+  describe("file names in the summary", () => {
+    it("names only the files of the steps that are on", () => {
+      renderPage({
+        flow: { translate_enabled: false, audio_enabled: false },
+      });
+
+      expect(
+        summary().getByText("Save as .es (downloaded). Timing sync is on."),
+      ).toBeInTheDocument();
+    });
+
+    it("names translated and generated files when those steps are on", () => {
+      renderPage();
+
+      expect(
+        summary().getByText(
+          "Save as .es (downloaded), .Translated.es (translated) or .Whisper.<audio language> (generated). Timing sync is on.",
+        ),
+      ).toBeInTheDocument();
+    });
+
+    it("says only the sync state when no step produces a file", () => {
+      renderPage({
+        flow: {
+          search_enabled: false,
+          translate_enabled: false,
+          audio_enabled: false,
+        },
+      });
+
+      expect(summary().getByText("Timing sync is on.")).toBeInTheDocument();
+      expect(summary().queryByText(/Save as/)).not.toBeInTheDocument();
+    });
+  });
+
   describe("warnings", () => {
     const expectWarning = (step: string, message: string | RegExp) => {
       expect(summary().getByText(message)).toBeInTheDocument();
@@ -488,13 +572,12 @@ describe("SettingsSubtitleFlowView", () => {
       expect(summary().queryByText(/placed after it/)).not.toBeInTheDocument();
     });
 
-    it("warns when a step waits for Timing sync and automatic sync is off", () => {
+    it("does not warn about waiting for Timing sync when automatic sync is off", () => {
       renderPage({ subsync: { use_subsync: false } });
 
-      expectWarning(
-        "translate",
-        "Translate waits for Timing sync, but automatic sync is off.",
-      );
+      expect(
+        screen.queryByText(/waits for Timing sync, but/),
+      ).not.toBeInTheDocument();
     });
 
     it("warns when Groq is selected without a key", () => {

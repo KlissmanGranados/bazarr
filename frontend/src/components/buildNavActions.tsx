@@ -2,7 +2,20 @@ import { useNavigate } from "react-router";
 import { SpotlightActionData } from "@mantine/spotlight";
 import { IconDefinition } from "@fortawesome/fontawesome-common-types";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
+import {
+  FlowStep,
+  flowSteps,
+  partNames,
+} from "@/pages/Settings/SubtitleFlow/flow";
 import { CustomRouteObject } from "@/Router/type";
+
+// The other names people look a flow step up by.
+const STEP_KEYWORDS: Record<FlowStep, string[]> = {
+  existing: ["embedded"],
+  search: ["providers"],
+  translate: ["translation", "translator"],
+  audio: ["audio", "whisper"],
+};
 
 export const buildNavActions = (
   routes: CustomRouteObject[],
@@ -52,6 +65,19 @@ export const buildNavActions = (
           leftSection: icon ? <FontAwesomeIcon icon={icon} /> : undefined,
           onClick: () => navigate(fullPath),
         });
+
+        if (fullPath === "/settings/subtitle-flow") {
+          flowSteps.forEach((step) =>
+            actions.push({
+              id: `${fullPath}?step=${step}`,
+              label: partNames[step],
+              description: route.name,
+              keywords: STEP_KEYWORDS[step],
+              leftSection: icon ? <FontAwesomeIcon icon={icon} /> : undefined,
+              onClick: () => navigate(`${fullPath}?step=${step}`),
+            }),
+          );
+        }
       }
 
       if (route.children) {

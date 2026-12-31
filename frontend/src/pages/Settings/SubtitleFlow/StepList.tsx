@@ -73,6 +73,7 @@ const StepControls: FunctionComponent<{ step: FlowStep }> = ({ step }) => {
         <Switch
           className={styles.toggle}
           aria-label={`Use ${name}`}
+          label={config.enabled[step] ? "On" : "Off"}
           checked={config.enabled[step]}
           onChange={(e) => setEnabled(step, e.currentTarget.checked)}
         />

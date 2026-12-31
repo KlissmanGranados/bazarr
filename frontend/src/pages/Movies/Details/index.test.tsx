@@ -75,7 +75,15 @@ beforeEach(() => {
             alternativeTitles: [],
             audio_language: [],
             missing_subtitles: [],
-            subtitles: [],
+            subtitles: [
+              {
+                code2: "en",
+                name: "English",
+                hi: false,
+                forced: false,
+                path: "/movies/movie.en.srt",
+              },
+            ],
             monitored: true,
             fanart: "",
             poster: "",
@@ -119,6 +127,45 @@ describe("Movie page actions", () => {
     await renderPage();
 
     expect(await screen.findByText("Search online: found")).toBeInTheDocument();
+  });
+
+  it("shows the flow status in a labelled Flow status column", async () => {
+    server.use(
+      http.get("/api/movies", () =>
+        HttpResponse.json({
+          data: [
+            {
+              radarrId: 3,
+              title: "The Movie",
+              path: "/movies/movie.mkv",
+              profileId: 1,
+              tags: [],
+              alternativeTitles: [],
+              audio_language: [],
+              missing_subtitles: [
+                { code2: "es", name: "Spanish", hi: false, forced: false },
+                { code2: "fr", name: "French", hi: false, forced: false },
+              ],
+              subtitles: [],
+              monitored: true,
+              fanart: "",
+              poster: "",
+            },
+          ],
+          total: 1,
+        }),
+      ),
+    );
+    await renderPage();
+
+    expect(
+      screen.getByRole("columnheader", { name: "Flow status" }),
+    ).toBeInTheDocument();
+    const badges = await screen.findAllByText("Search online: found");
+    expect(badges).toHaveLength(2);
+    badges.forEach((badge) =>
+      expect(badge.closest("td")).toHaveAttribute("data-label", "Flow status"),
+    );
   });
 
   it("runs the flow from Search", async () => {

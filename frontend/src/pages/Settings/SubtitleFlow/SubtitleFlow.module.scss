@@ -11,6 +11,12 @@
   overflow-wrap: anywhere;
 }
 
+// Focused so the step is announced and scrolled to; a box would read as a field.
+.heading:focus,
+.heading:focus-visible {
+  outline: none;
+}
+
 // Phones: full-width buttons and 44px touch targets, controls wrap.
 @include mantine.phone {
   .controls {
@@ -25,6 +31,13 @@
   .toggle {
     display: flex;
     align-items: center;
+    min-height: mantine.rem(44px);
+  }
+
+  // The body is the <label>, so all of it is what a thumb hits.
+  .toggle :global(.mantine-Switch-body) {
+    align-items: center;
+    min-width: mantine.rem(44px);
     min-height: mantine.rem(44px);
   }
 

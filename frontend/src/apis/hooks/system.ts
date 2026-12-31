@@ -163,13 +163,9 @@ export const useSettingsMutation = (options?: { silent?: boolean }) => {
       }
     },
 
-    onError: () => {
-      showNotification(
-        notification.error(
-          "Save failed",
-          "An error occurred while saving settings",
-        ),
-      );
+    // The only message of a failed save: the request reports none of its own.
+    onError: (error) => {
+      showNotification(notification.error("Save failed", error.message));
     },
   });
 };

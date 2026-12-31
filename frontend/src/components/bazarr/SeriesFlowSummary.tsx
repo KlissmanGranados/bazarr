@@ -6,7 +6,10 @@ interface Props {
   status: FlowStatus.Series | undefined;
 }
 
-// How many of a series' missing subtitles are in each state of the flow.
+const episodes = (count: number) =>
+  `${count} ${count === 1 ? "episode" : "episodes"}`;
+
+// How many of a series' episodes missing subtitles are in each flow state.
 const SeriesFlowSummary: FunctionComponent<Props> = ({ status }) => {
   if (!status || status.missing === 0) {
     return null;
@@ -15,7 +18,7 @@ const SeriesFlowSummary: FunctionComponent<Props> = ({ status }) => {
   const counts = [
     ...status.running.map(({ step, count }) => ({
       color: stepOf(step).color,
-      text: `${stepOf(step).label}: ${count} running`,
+      text: `${stepOf(step).label}: ${episodes(count)} running`,
     })),
     { color: "blue", count: status.queued, text: "queued" },
     {
@@ -23,7 +26,7 @@ const SeriesFlowSummary: FunctionComponent<Props> = ({ status }) => {
       count: status.backoff,
       text: "waiting for the next attempt",
     },
-    { color: "red", count: status.noResult, text: "no result" },
+    { color: "red", count: status.noResult, text: "with no result" },
     { color: "gray", count: status.idle, text: "waiting for search" },
   ];
 
@@ -34,7 +37,8 @@ const SeriesFlowSummary: FunctionComponent<Props> = ({ status }) => {
           return null;
         }
 
-        const text = "count" in item ? `${item.count} ${item.text}` : item.text;
+        const text =
+          "count" in item ? `${episodes(item.count)} ${item.text}` : item.text;
 
         return (
           <Badge key={text} variant="light" color={item.color}>

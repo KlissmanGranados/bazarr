@@ -1,15 +1,8 @@
-import React, {
-  forwardRef,
-  useCallback,
-  useEffect,
-  useMemo,
-  useState,
-} from "react";
-import { Group, Menu, Text, Tooltip } from "@mantine/core";
+import React, { forwardRef, useCallback, useEffect, useMemo } from "react";
+import { Group, Text, Tooltip } from "@mantine/core";
 import { faBookmark as farBookmark } from "@fortawesome/free-regular-svg-icons";
 import {
   faBookmark,
-  faHand,
   faHistory,
   faMusic,
   faSearch,
@@ -68,10 +61,6 @@ const Table = forwardRef<TableInstance<Item.Episode> | null, Props>(
     );
 
     const modals = useModals();
-
-    // Held here because the cells are rebuilt whenever the table re-renders
-    // (every status poll), which would close a menu keeping its own state.
-    const [manualMenuId, setManualMenuId] = useState<number | null>(null);
 
     const download = useCallback(
       (item: Item.Episode, result: SearchResultType) => {
@@ -232,38 +221,18 @@ const Table = forwardRef<TableInstance<Item.Episode> | null, Props>(
                     onClick={() => searchEpisode(row.original.sonarrEpisodeId)}
                   ></Action>
                 )}
-                <Menu
-                  withinPortal
-                  opened={manualMenuId === row.original.sonarrEpisodeId}
-                  onChange={(opened) =>
-                    setManualMenuId(
-                      opened ? row.original.sonarrEpisodeId : null,
-                    )
-                  }
-                >
-                  <Menu.Target>
-                    <Action
-                      label="Manual"
-                      disabled={disabled}
-                      icon={faHand}
-                    ></Action>
-                  </Menu.Target>
-                  <Menu.Dropdown>
-                    <Menu.Item
-                      mih={{ base: 44, sm: "auto" }}
-                      leftSection={<FontAwesomeIcon icon={faUser} />}
-                      onClick={() => {
-                        modals.openContextModal(EpisodeSearchModal, {
-                          item: row.original,
-                          download,
-                          query: useEpisodesProvider,
-                        });
-                      }}
-                    >
-                      Manual Search
-                    </Menu.Item>
-                  </Menu.Dropdown>
-                </Menu>
+                <Action
+                  label="Manual Search"
+                  disabled={disabled}
+                  icon={faUser}
+                  onClick={() => {
+                    modals.openContextModal(EpisodeSearchModal, {
+                      item: row.original,
+                      download,
+                      query: useEpisodesProvider,
+                    });
+                  }}
+                ></Action>
                 <Action
                   label="Audio Language"
                   disabled={disabled}
@@ -310,7 +279,6 @@ const Table = forwardRef<TableInstance<Item.Episode> | null, Props>(
         download,
         flowStatusAt,
         flowStatusById,
-        manualMenuId,
         modals,
         SubtitlesCell,
       ],

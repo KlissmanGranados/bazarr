@@ -40,6 +40,17 @@ describe("App", () => {
     });
   });
 
+  it("names the header entry that starts the app tour App tour", async () => {
+    customRender(<App />);
+
+    await userEvent.click(screen.getByRole("button", { name: "System" }));
+
+    expect(
+      await screen.findByRole("menuitem", { name: "App tour", hidden: true }),
+    ).toBeInTheDocument();
+    expect(screen.queryByText("Guided setup")).not.toBeInTheDocument();
+  });
+
   it("opens the navbar from the burger and closes it after navigating", async () => {
     const router = createBrowserRouter([{ path: "*", element: <App /> }]);
 

@@ -13,7 +13,7 @@ const empty: FlowStatus.Series = {
 };
 
 describe("SeriesFlowSummary", () => {
-  it("counts the missing subtitles in each state", () => {
+  it("counts the episodes in each state", () => {
     customRender(
       <SeriesFlowSummary
         status={{
@@ -32,13 +32,23 @@ describe("SeriesFlowSummary", () => {
     );
 
     [
-      "Search online: 1 running",
-      "Generate from audio: 2 running",
-      "3 queued",
-      "4 waiting for the next attempt",
-      "5 no result",
-      "6 waiting for search",
+      "Search online: 1 episode running",
+      "Generate from audio: 2 episodes running",
+      "3 episodes queued",
+      "4 episodes waiting for the next attempt",
+      "5 episodes with no result",
+      "6 episodes waiting for search",
     ].forEach((text) => expect(screen.getByText(text)).toBeInTheDocument());
+  });
+
+  it("says episode for a single one", () => {
+    customRender(
+      <SeriesFlowSummary status={{ ...empty, missing: 1, idle: 1 }} />,
+    );
+
+    expect(
+      screen.getByText("1 episode waiting for search"),
+    ).toBeInTheDocument();
   });
 
   it("says nothing when nothing is missing", () => {

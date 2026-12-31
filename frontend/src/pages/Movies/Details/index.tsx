@@ -30,7 +30,6 @@ import {
 import { useInstanceName } from "@/apis/hooks/site";
 import { Toolbox, UploadDropzone } from "@/components";
 import { QueryOverlay } from "@/components/async";
-import FlowStatusBadge from "@/components/FlowStatusBadge";
 import { ItemEditModal } from "@/components/forms/ItemEditForm";
 import { MovieUploadModal } from "@/components/forms/MovieUploadForm";
 import { MovieHistoryModal, SubtitleToolsModal } from "@/components/modals";
@@ -253,12 +252,13 @@ const MovieDetailView: FunctionComponent = () => {
           </Group>
         </Toolbox>
         <Stack>
-          <FlowStatusBadge
-            status={flowStatusById.get(id)}
-            now={flowStatusAt || undefined}
-          />
           <ItemOverview item={movie ?? null} details={[]}></ItemOverview>
-          <Table movie={movie ?? null} disabled={hasTask}></Table>
+          <Table
+            movie={movie ?? null}
+            disabled={hasTask}
+            flowStatus={flowStatusById.get(id)}
+            flowStatusAt={flowStatusAt || undefined}
+          ></Table>
         </Stack>
       </QueryOverlay>
     </Container>

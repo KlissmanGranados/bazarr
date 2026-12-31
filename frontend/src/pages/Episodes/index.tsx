@@ -70,16 +70,22 @@ const SeriesEpisodesView: FunctionComponent = () => {
       },
       {
         icon: faTriangleExclamation,
-        text: `${series?.episodeMissingCount} missing subtitles`,
+        text: `${series?.episodeMissingCount} ${
+          series?.episodeMissingCount === 1 ? "episode" : "episodes"
+        } missing subtitles`,
       },
       {
         icon: series?.ended ? faStop : faPlay,
         text: series?.ended ? "Ended" : "Continuing",
       },
-      {
-        icon: faCalendar,
-        text: `Last ${series?.ended ? "aired on" : "known airdate"}: ${series?.lastAired}`,
-      },
+      ...(series?.lastAired
+        ? [
+            {
+              icon: faCalendar,
+              text: `Last ${series.ended ? "aired on" : "known airdate"}: ${series.lastAired}`,
+            },
+          ]
+        : []),
       {
         icon: faAdjust,
         text: series?.seriesType ?? "",

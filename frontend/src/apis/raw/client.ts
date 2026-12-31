@@ -6,6 +6,13 @@ import { Environment } from "@/utilities";
 import { LOG } from "@/utilities/console";
 import { setAuthenticated } from "@/utilities/event";
 
+declare module "axios" {
+  interface AxiosRequestConfig {
+    /** The caller shows its own message when the request fails. */
+    reportsOwnError?: boolean;
+  }
+}
+
 const GetErrorMessage = (
   data: unknown,
   defaultMsg = "Unknown error",
@@ -82,7 +89,10 @@ class BazarrClient {
         };
 
         error.message = backendError.message;
-        this.handleError(backendError);
+        // A 401 is not only a message: it signs the user out.
+        if (!error.config?.reportsOwnError || backendError.code === 401) {
+          this.handleError(backendError);
+        }
 
         return Promise.reject(error);
       },

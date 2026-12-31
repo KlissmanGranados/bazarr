@@ -96,16 +96,18 @@
     }
 
     // The label sits in its own gutter, so whatever the cell renders (text,
-    // badges, buttons) lines up in one value column and wraps inside it.
+    // badges, buttons) lines up in one value column and wraps inside it. It is
+    // a float inside the cell's own formatting context, so a label that wraps
+    // makes its row taller instead of running into the next one.
     &[data-label] {
-      position: relative;
+      display: flow-root;
       padding-left: calc(mantine.rem(104px) + var(--mantine-spacing-xs));
 
       &::before {
         content: attr(data-label);
-        position: absolute;
-        left: var(--mantine-spacing-xs);
+        float: left;
         width: mantine.rem(96px);
+        margin-left: mantine.rem(-104px);
         color: var(--mantine-color-dimmed);
         font-weight: 500;
       }

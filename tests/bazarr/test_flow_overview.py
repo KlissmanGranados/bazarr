@@ -57,16 +57,23 @@ def _counts(series_id, **counts):
             'idle': 0, **counts}
 
 
-def test_counts_missing_subtitles_per_state_for_several_series_at_once(db, statuses):
+def test_counts_episodes_per_state_for_several_series_at_once(db, statuses):
     overview = flow_overview.get_series_flow_overview([1, 2, 3])
 
     assert overview == [
-        _counts(1, missing=7, running=[{'step': 'search', 'count': 2}, {'step': 'audio', 'count': 1}], queued=1,
+        _counts(1, missing=6, running=[{'step': 'search', 'count': 1}, {'step': 'audio', 'count': 1}], queued=1,
                 backoff=1, no_result=1, idle=1),
         _counts(2, missing=1, queued=1),
         _counts(3),
     ]
     assert statuses == [('episode', [10, 11, 12, 13, 14, 15, 20])]
+
+
+def test_an_episode_missing_several_languages_counts_once(db, monkeypatch):
+    monkeypatch.setattr(flow_overview, 'get_flow_status',
+                        lambda media_type, ids: {media_id: _status('idle', 3) for media_id in ids})
+
+    assert flow_overview.get_series_flow_overview([1]) == [_counts(1, missing=6, idle=6)]
 
 
 def test_excluded_episodes_are_not_counted(db, statuses, monkeypatch):

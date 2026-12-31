@@ -288,7 +288,21 @@ export const afterText = (config: FlowConfig, language?: WantedLanguage) => {
   const sync = config.syncEnabled
     ? "Timing sync is on."
     : "Timing sync is off.";
-  return `Save as .${code} (downloaded), .Translated.${code} (translated) or .Whisper.<audio language> (generated). ${sync}`;
+  const names = [
+    config.enabled.search && `.${code} (downloaded)`,
+    config.enabled.translate && `.Translated.${code} (translated)`,
+    config.enabled.audio && ".Whisper.<audio language> (generated)",
+  ].filter((name): name is string => Boolean(name));
+
+  if (names.length === 0) {
+    return sync;
+  }
+
+  const last = names[names.length - 1];
+  const list =
+    names.length > 1 ? `${names.slice(0, -1).join(", ")} or ${last}` : last;
+
+  return `Save as ${list}. ${sync}`;
 };
 
 export const whenText = (config: FlowConfig) =>
@@ -398,11 +412,12 @@ const dependencyWarnings = (config: FlowConfig): FlowWarning[] => {
         const add = (message: string) =>
           warnings.push({ parts: [step], message });
 
+        // A wait for sync only applies while a sync runs: nothing to warn about.
         if (id === "sync") {
-          if (!config.syncEnabled) {
-            add(`${name} waits for Timing sync, but automatic sync is off.`);
-          }
-        } else if (!config.enabled[id]) {
+          return;
+        }
+
+        if (!config.enabled[id]) {
           add(`${name} waits for ${partNames[id]}, which is turned off.`);
         } else if (
           config.order.indexOf(id) > config.order.indexOf(step) &&
