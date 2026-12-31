@@ -15,19 +15,18 @@ from app.database import (get_exclusion_clause, get_audio_profile_languages, Tab
      TableMoviesSubtitles)
 from app.jobs_queue import jobs_queue, JobCanceled
 from app.get_providers import get_providers
-from app.notifier import send_notifications, send_notifications_movie
-from radarr.history import history_log_movie
-from sonarr.history import history_log
 from subliminal_patch.score import MAX_SCORES
-from subtitles.indexer.movies import store_subtitles_movie
-from subtitles.indexer.series import store_subtitles
 from utilities.path_mappings import path_mappings
-from .download import generate_subtitles
 from .language_utils import format_episode_part, resolve_audio_language
-from app.event_handler import event_stream
+from .tools import flow_config
+from .tools.pipeline import enqueue_subtitle_upgrade
 
 
 def upgrade_subtitles(wait_for_completion=False):
+    if 'search' not in flow_config.effective_order():
+        logging.info('BAZARR Subtitles are not upgraded because the search step of the subtitle flow is disabled.')
+        return
+
     use_sonarr = settings.general.use_sonarr
     use_radarr = settings.general.use_radarr
 
@@ -108,62 +107,12 @@ def upgrade_episodes_subtitles(job_id=None, wait_for_completion=False):
     # Make sure to keep only upgradable episode subtitles
     episodes_data = [x for x in episodes_data if 'upgradable' in x and x['upgradable']]
 
-    count_episode_to_upgrade = len(episodes_data)
-    jobs_queue.update_job_progress(job_id=job_id, progress_max=count_episode_to_upgrade)
-
-    if count_episode_to_upgrade == 0:
-        jobs_queue.update_job_progress(job_id=job_id, progress_value='max')
-
-    for i, episode in enumerate(episodes_data, start=1):
-        if job.cancel_event.is_set():
-            raise JobCanceled
-
-        providers_list = get_providers()
-
-        season_part = format_episode_part(episode["season"])
-        episode_part = format_episode_part(episode["episode"])
-        jobs_queue.update_job_progress(job_id=job_id, progress_value=i,
-                                       progress_message=f'{episode["seriesTitle"]} - S{season_part}E'
-                                                        f'{episode_part} - {episode["title"]}')
-
-        if not providers_list:
-            logging.info("BAZARR All providers are throttled")
-            return
-
-        language, is_forced, is_hi = parse_language_string(episode['language'])
-        if not language:
-            continue
-        if is_hi and not _is_hi_required(language, episode['profileId']):
-            is_hi = 'False'
-
-        audio_language = resolve_audio_language(get_audio_profile_languages(episode['audio_language']), fallback=None)
-
-        minimum_score = _upgrade_minimum_score(
-            episode['score'], settings.general.minimum_score, episode['score_out_of'] or MAX_SCORES['episode']
-        )
-
-        result = list(generate_subtitles(path_mappings.path_replace(episode['video_path']),
-                                         [(language, is_hi, is_forced)],
-                                         audio_language,
-                                         episode['sceneName'],
-                                         episode['seriesTitle'],
-                                         'series',
-                                         episode['profileId'],
-                                         forced_minimum_score=minimum_score,
-                                         is_upgrade=True,
-                                         previous_subtitles_to_delete=path_mappings.path_replace(
-                                             episode['subtitles_path']),
-                                         job_id=job_id))
-
-        if result:
-            if isinstance(result, list) and len(result):
-                result = result[0]
-            store_subtitles(episode['sonarrEpisodeId'])
-            history_log(3, episode['sonarrSeriesId'], episode['sonarrEpisodeId'], result,
-                        upgraded_from_id=episode['original_id'] or episode['id'])  # we use or to handle None values on initial upgrade
-            if hasattr(result, 'message'):
-                send_notifications(episode['sonarrSeriesId'], episode['sonarrEpisodeId'], result.message)
-            event_stream(type="episode-history")
+    _enqueue_upgrades(
+        job_id, job, 'episode', episodes_data, id_key='sonarrEpisodeId', title_key='seriesTitle',
+        minimum_score=settings.general.minimum_score, max_score=MAX_SCORES['episode'],
+        local_path=path_mappings.path_replace,
+        progress_message=lambda episode: f'{episode["seriesTitle"]} - S{format_episode_part(episode["season"])}E'
+                                         f'{format_episode_part(episode["episode"])} - {episode["title"]}')
     jobs_queue.update_job_name(job_id=job_id, new_job_name='Tried to upgrade episodes subtitles')
 
 
@@ -226,57 +175,64 @@ def upgrade_movies_subtitles(job_id=None, wait_for_completion=False):
     # Make sure to keep only upgradable movie subtitles
     movies_data = [x for x in movies_data if 'upgradable' in x and x['upgradable']]
 
-    count_movie_to_upgrade = len(movies_data)
-    jobs_queue.update_job_progress(job_id=job_id, progress_max=count_movie_to_upgrade)
+    _enqueue_upgrades(
+        job_id, job, 'movie', movies_data, id_key='radarrId', title_key='title',
+        minimum_score=settings.general.minimum_score_movie, max_score=MAX_SCORES['movie'],
+        local_path=path_mappings.path_replace_movie, progress_message=lambda movie: movie['title'])
+    jobs_queue.update_job_name(job_id=job_id, new_job_name='Tried to upgrade movies subtitles')
 
-    if count_movie_to_upgrade == 0:
+
+def _enqueue_upgrades(job_id, job, media_type, items, id_key, title_key, minimum_score, max_score, local_path,
+                      progress_message):
+    """Queue one flow job per media with its upgradable subtitles.
+
+    A media that already has a flow job is skipped: the next run picks it up.
+    """
+    media = {}
+    for item in items:
+        media.setdefault(item[id_key], []).append(item)
+
+    jobs_queue.update_job_progress(job_id=job_id, progress_max=len(media))
+    if not media:
         jobs_queue.update_job_progress(job_id=job_id, progress_value='max')
 
-    for i, movie in enumerate(movies_data, start=1):
+    for i, (media_id, subtitles) in enumerate(media.items(), start=1):
         if job.cancel_event.is_set():
             raise JobCanceled
 
         providers_list = get_providers()
 
-        jobs_queue.update_job_progress(job_id=job_id, progress_value=i, progress_message=movie['title'])
+        jobs_queue.update_job_progress(job_id=job_id, progress_value=i,
+                                       progress_message=progress_message(subtitles[0]))
 
         if not providers_list:
             logging.info("BAZARR All providers are throttled")
             return
 
-        language, is_forced, is_hi = parse_language_string(movie['language'])
-        if not language:
-            continue
-        if is_hi and not _is_hi_required(language, movie['profileId']):
-            is_hi = 'False'
+        upgrades = []
+        for subtitle in subtitles:
+            language, is_forced, is_hi = parse_language_string(subtitle['language'])
+            if not language:
+                continue
+            if is_hi == 'True' and not _is_hi_required(language, subtitle['profileId']):
+                is_hi = 'False'
 
-        audio_language = resolve_audio_language(get_audio_profile_languages(movie['audio_language']), fallback=None)
+            upgrades.append({
+                'target': language + (':forced' if is_forced == 'True' else '') + (':hi' if is_hi == 'True' else ''),
+                'minimum_score': _upgrade_minimum_score(subtitle['score'], minimum_score,
+                                                        subtitle['score_out_of'] or max_score),
+                'previous_subtitles_path': local_path(subtitle['subtitles_path']),
+                'upgraded_from_id': subtitle['original_id'] or subtitle['id'],  # None on the initial upgrade
+                'profile_id': subtitle['profileId'],
+                'scene_name': subtitle['sceneName'],
+                'title': subtitle[title_key],
+                'audio_language': resolve_audio_language(get_audio_profile_languages(subtitle['audio_language']),
+                                                         fallback=None),
+            })
 
-        minimum_score = _upgrade_minimum_score(
-            movie['score'], settings.general.minimum_score_movie, movie['score_out_of'] or MAX_SCORES['movie']
-        )
-
-        result = list(generate_subtitles(path_mappings.path_replace_movie(movie['video_path']),
-                                         [(language, is_hi, is_forced)],
-                                         audio_language,
-                                         movie['sceneName'],
-                                         movie['title'],
-                                         'movie',
-                                         movie['profileId'],
-                                         forced_minimum_score=minimum_score,
-                                         is_upgrade=True,
-                                         previous_subtitles_to_delete=path_mappings.path_replace_movie(
-                                             movie['subtitles_path']),
-                                         job_id=job_id))
-        if result:
-            if isinstance(result, list) and len(result):
-                result = result[0]
-            store_subtitles_movie(movie['radarrId'])
-            history_log_movie(3, movie['radarrId'], result, upgraded_from_id=movie['original_id'] or movie['id'])  # we use or to handle None values on initial upgrade
-            if hasattr(result, 'message'):
-                send_notifications_movie(movie['radarrId'], result.message)
-            event_stream(type="movie-history")
-    jobs_queue.update_job_name(job_id=job_id, new_job_name='Tried to upgrade movies subtitles')
+        if upgrades and not enqueue_subtitle_upgrade(media_type, media_id, upgrades):
+            logging.debug(f'BAZARR {media_type} {media_id} already has a subtitle flow job; '
+                          f'it will be upgraded on a next run')
 
 
 def get_queries_condition_parameters():

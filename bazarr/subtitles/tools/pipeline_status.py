@@ -36,8 +36,11 @@ _store_lock = threading.Lock()
 
 
 def record_stage_outcome(media_type: str, media_id: int, stage: str, result: dict) -> None:
-    """Remember the latest pipeline stage outcome for a media item (only the most recent one is kept)."""
-    if not isinstance(result, dict) or not result.get('status'):
+    """Remember the latest pipeline stage outcome for a media item (only the most recent one is kept).
+
+    An upgrade that found nothing better says nothing about the media, so the previous outcome stays.
+    """
+    if not isinstance(result, dict) or result.get('status') in (None, '', 'no_upgrade'):
         return
     entry = {'stage': stage, 'status': str(result['status']), 'at': datetime.now().isoformat()}
     with _store_lock:

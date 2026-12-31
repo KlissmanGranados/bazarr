@@ -344,8 +344,13 @@ def _load_search_fields(media_type: str, media_id: int) -> Optional[dict]:
     }
 
 
-def _index_media_subtitles(media_type: str, media_id: int, result) -> None:
-    """Index a subtitle downloaded by the pipeline and record it in history, like wanted searches do."""
+def _index_media_subtitles(media_type: str, media_id: int, result, upgrade: Optional[dict] = None) -> None:
+    """Index a subtitle downloaded by the pipeline and record it in history, like wanted searches do.
+
+    An upgrade is recorded as such (action 3, linked to the original download) and notified.
+    """
+    action = 3 if upgrade else 1
+    history = {'upgraded_from_id': upgrade['upgraded_from_id']} if upgrade else {}
     if media_type == 'episode':
         from app.database import TableEpisodes, database, select
         from sonarr.history import history_log
@@ -355,14 +360,26 @@ def _index_media_subtitles(media_type: str, media_id: int, result) -> None:
         row = database.execute(
             select(TableEpisodes.sonarrSeriesId).where(TableEpisodes.sonarrEpisodeId == int(media_id))
         ).first()
-        if row:
-            history_log(1, row.sonarrSeriesId, int(media_id), result)
+        if not row:
+            return
+        ids = (row.sonarrSeriesId, int(media_id))
+        history_log(action, *ids, result, **history)
     else:
         from radarr.history import history_log_movie
         from subtitles.indexer.movies import store_subtitles_movie
 
         store_subtitles_movie(int(media_id))
-        history_log_movie(1, int(media_id), result)
+        ids = (int(media_id),)
+        history_log_movie(action, *ids, result, **history)
+
+    if upgrade:
+        from app.event_handler import event_stream
+        from app.notifier import send_notifications, send_notifications_movie
+
+        if hasattr(result, 'message'):
+            notify = send_notifications if media_type == 'episode' else send_notifications_movie
+            notify(*ids, result.message)
+        event_stream(type='episode-history' if media_type == 'episode' else 'movie-history')
 
 
 def _downloaded_subtitle_path(result, media_type: str, video_path: str) -> Optional[str]:
@@ -395,8 +412,13 @@ def _search_online_without_whisper(
     forced: bool = False,
     hi: bool = False,
     asked: Optional[set] = None,
+    upgrade: Optional[dict] = None,
 ) -> Optional[str]:
-    """Search online subtitle providers (excluding whisperai) for lang_code2 and return downloaded path if any."""
+    """Search online subtitle providers (excluding whisperai) for lang_code2 and return downloaded path if any.
+
+    ``upgrade`` is an entry of an upgrade job: it brings the media fields the upgrade task read, the score to beat and
+    the subtitle to replace.
+    """
     from app.get_providers import get_providers
 
     # Enabled and not throttled, without the audio engine
@@ -409,13 +431,18 @@ def _search_online_without_whisper(
         logger.debug('Online search unavailable in pipeline: %s', exc)
         return None
 
-    fields = _load_search_fields(media_type, int(media_id))
+    fields = upgrade or _load_search_fields(media_type, int(media_id))
     if not fields or fields.get('profile_id') is None:
         logger.debug('Pipeline online search skipped for %s %s: no languages profile', media_type, media_id)
         return None
 
     sub_media_type = 'series' if media_type == 'episode' else 'movie'
     title = fields.get('title') or getattr(metadata, 'title', None) or os.path.basename(video_path)
+
+    upgrade_options = {}
+    if upgrade:
+        upgrade_options = {'forced_minimum_score': upgrade['minimum_score'], 'is_upgrade': True,
+                           'previous_subtitles_to_delete': upgrade['previous_subtitles_path']}
 
     try:
         for result in generate_subtitles(
@@ -427,14 +454,15 @@ def _search_online_without_whisper(
             sub_media_type,
             fields['profile_id'],
             job_id=job_id,
-            # The translate step is the only place where another language gets translated
-            translate_fallback=False,
             attempted_languages=asked,
+            **upgrade_options,
         ):
             saved_path = _downloaded_subtitle_path(result, media_type, video_path)
-            if saved_path:
+            # An upgrade already replaced the file, so it is recorded even without a usable path
+            if saved_path or upgrade:
                 try:
-                    _index_media_subtitles(media_type, int(media_id), result)
+                    _index_media_subtitles(media_type, int(media_id), result,
+                                           **({'upgrade': upgrade} if upgrade else {}))
                 except Exception:
                     logger.warning('Unable to index pipeline subtitle %s', saved_path, exc_info=True)
                 return saved_path
@@ -707,6 +735,8 @@ class _FlowRun:
     error: Optional[Exception] = None
     # Targets some step really tried to obtain (asked a provider, extracted, translated or ran the audio engine)
     tried: set = field(default_factory=set)
+    # Subtitles to replace with better ones; when given, the run is an upgrade and only searches
+    upgrades: list = field(default_factory=list)
 
     @property
     def label(self) -> str:
@@ -720,14 +750,18 @@ def _translation_options(source_language: Optional[str], original_format: Option
     return {key: value for key, value in options.items() if value is not None}
 
 
-def _flow_steps(source_language: Optional[str]) -> list[str]:
-    """Steps of one run. Naming a source language makes it a translation request: only the translate step runs."""
+def _flow_steps(source_language: Optional[str], upgrading: bool = False) -> list[str]:
+    """Steps of one run.
+
+    Naming a source language makes it a translation request: only the translate step runs. An upgrade only searches.
+    """
     steps = flow_config.effective_order()
-    return [step for step in steps if step == 'translate'] if source_language else steps
+    only = 'translate' if source_language else 'search' if upgrading else None
+    return [step for step in steps if step == only] if only else steps
 
 
-def _remaining_steps(done: Iterable[str], source_language: Optional[str]) -> list[str]:
-    return [step for step in _flow_steps(source_language) if step not in done]
+def _remaining_steps(done: Iterable[str], source_language: Optional[str], upgrading: bool = False) -> list[str]:
+    return [step for step in _flow_steps(source_language, upgrading) if step not in done]
 
 
 def _enter_step(run: _FlowRun, step: str) -> None:
@@ -809,8 +843,14 @@ def _run_existing_step(run: _FlowRun, targets: list[str]) -> list[str]:
 def _run_search_step(run: _FlowRun, targets: list[str]) -> list[str]:
     """Search online providers, without Whisper, for the target language."""
     remaining = []
-    for target in targets:
+    # An upgrade may replace several subtitles of the same target
+    searches = ([(upgrade['target'], upgrade) for upgrade in run.upgrades] if run.upgrades
+                 else [(target, None) for target in targets])
+    for target, upgrade in searches:
         jobs_queue.raise_if_cancel_requested(run.job_id)
+        # There is nothing to upgrade when the subtitle was deleted while the job waited
+        if upgrade and not os.path.isfile(upgrade['previous_subtitles_path']):
+            continue
         code, forced, hi = _split_target(target)
         asked = set()
         downloaded_target = _search_online_without_whisper(
@@ -823,6 +863,7 @@ def _run_search_step(run: _FlowRun, targets: list[str]) -> list[str]:
             forced=forced,
             hi=hi,
             asked=asked,
+            **({'upgrade': upgrade} if upgrade else {}),
         )
         if asked:
             run.tried.add(target)
@@ -939,7 +980,7 @@ def _record_failed_attempts(run: _FlowRun, targets: list[str]) -> None:
 
 def _continue_flow(run: _FlowRun, targets: list[str], lane: str) -> dict:
     """Run the steps left for the missing targets from a job of ``lane``, handing off when a step needs another."""
-    for step in _remaining_steps(run.done, run.source_language):
+    for step in _remaining_steps(run.done, run.source_language, bool(run.upgrades)):
         if not targets:
             break
         plain = _plain_targets(targets)
@@ -981,6 +1022,10 @@ def _continue_flow(run: _FlowRun, targets: list[str], lane: str) -> dict:
         # A step that failed halfway may still have produced some of the targets
         targets = _drop_targets_on_disk(run, targets) if remaining is None else remaining
         run.done.append(step)
+
+    if run.upgrades:
+        # Not finding a better subtitle is the normal case: no attempt and no no-result outcome
+        return {'status': 'resolved' if run.resolved else 'no_upgrade', 'resolved': run.resolved, 'next_stage': None}
 
     # Adaptive searching spaces out a scheduled search that was really tried and ended without a subtitle
     if run.trigger == 'wanted':
@@ -1046,6 +1091,35 @@ def enqueue_subtitle_pipeline(
     )
 
 
+def enqueue_subtitle_upgrade(media_type: str, media_id: int, upgrades: list[dict]) -> bool:
+    """Enqueue a flow job that only searches, for better versions of subtitles this media already has.
+
+    Each entry of ``upgrades`` has the ``target``, the ``minimum_score`` to beat, the ``previous_subtitles_path`` to
+    replace, the ``upgraded_from_id`` of the history and the media fields of the search. False when the media already
+    has a flow job.
+    """
+    metadata, video_path = None, ''
+    try:
+        metadata, video_path, _ = _load_media_context(media_type, int(media_id))
+    except Exception:
+        logger.debug('Unable to preload metadata for upgrade job name (%s:%s)', media_type, media_id)
+    label = _media_display_label(media_type, int(media_id), metadata=metadata, video_path=video_path)
+    targets = list(dict.fromkeys(upgrade['target'] for upgrade in upgrades))
+    return bool(jobs_queue.feed_jobs_pending_queue(
+        job_name=f'[Search] Upgrade {label} ({",".join(targets)})',
+        module='subtitles.tools.pipeline',
+        func='run_pipeline_search_stage',
+        args=[],
+        kwargs={'media_type': media_type, 'media_id': int(media_id), 'target_languages': targets,
+                'trigger': 'upgrade', 'upgrades': upgrades},
+        is_progress=True,
+        is_cancellable=True,
+        queue_lane='search',
+        media_key=(media_type, int(media_id)),
+        flow_step='search',
+    ))
+
+
 def trigger_subtitle_pipeline_on_import(media_type: str, media_id: int, is_signalr: bool = False) -> bool:
     """Run the flow for newly imported media, unless "run on import" is off (the scheduled search picks it up)."""
     if not settings.flow.run_on_import:
@@ -1089,22 +1163,31 @@ def run_pipeline_search_stage(
     source_language: Optional[str] = None,
     original_format: Optional[bool] = None,
     flow_tried: Optional[Iterable[str]] = None,
+    upgrades: Optional[list] = None,
 ) -> dict:
-    """Search-lane job (lane='search'): run the flow from the first step not yet done."""
+    """Search-lane job (lane='search'): run the flow from the first step not yet done.
+
+    With ``upgrades`` it only searches, for targets that already are on disk.
+    """
     jobs_queue.raise_if_cancel_requested(job_id)
     metadata, video_path, _ = _load_media_context(media_type, int(media_id))
     if not video_path or not os.path.isfile(video_path):
-        return {'status': 'missing_video', 'resolved': [], 'next_stage': None}
+        return {'status': 'no_upgrade' if upgrades else 'missing_video', 'resolved': [], 'next_stage': None}
     run = _FlowRun(media_type, int(media_id), metadata, video_path,
                    _load_existing_subtitles(media_type, int(media_id)), trigger=trigger, job_id=job_id,
                    done=list(flow_done or []), source_language=source_language, original_format=original_format,
-                   tried=set(flow_tried or ()))
+                   tried=set(flow_tried or ()), upgrades=list(upgrades or []))
 
-    targets = _resolve_targets(media_type, media_id, target_languages)
-    if not targets:
-        return {'status': 'no_targets', 'resolved': [], 'next_stage': None}
+    if run.upgrades:
+        # Kept as the upgrade task wrote them: their subtitles are on disk on purpose
+        targets = list(target_languages)
+    else:
+        targets = _resolve_targets(media_type, media_id, target_languages)
+        if not targets:
+            return {'status': 'no_targets', 'resolved': [], 'next_stage': None}
+        targets = _drop_targets_on_disk(run, targets)
 
-    result = _continue_flow(run, _drop_targets_on_disk(run, targets), 'search')
+    result = _continue_flow(run, targets, 'search')
     result['step'] = run.last_step
     return _job_result(run, result)
 

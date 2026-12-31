@@ -364,12 +364,11 @@ def test_the_search_step_asks_providers_for_a_forced_subtitle(monkeypatch, tmp_p
     pipeline._search_online_without_whisper('movie', 1, str(tmp_path / 'a.mkv'), 'es', None, forced=True)
 
     assert seen[0][0] == [('es', 'False', 'True')]
-    assert seen[0][1]['translate_fallback'] is False
 
 
-# --- translate-from-another-language and the audio engine ------------------------------------------------------
+# --- the audio engine in automatic searches ------------------------------------------------------
 
-def _search_languages(translate_fallback, pool_providers=('opensubtitlescom',)):
+def _search_languages(pool_providers=('opensubtitlescom',)):
     """Run the real generate_subtitles; return the languages asked to providers and the providers it excluded."""
     from subtitles import download
 
@@ -377,6 +376,7 @@ def _search_languages(translate_fallback, pool_providers=('opensubtitlescom',)):
     fake_settings = mock.MagicMock()
     fake_settings.general.utf8_encode = False
     fake_settings.embeddedsubtitles.prefer_embedded = False
+    # Kept for the startup migration only: the search never translates another language
     fake_settings.translator.translate_fallback_enabled = True
     fake_settings.translator.translate_fallback_source_language = 'en'
     searched = []
@@ -393,37 +393,29 @@ def _search_languages(translate_fallback, pool_providers=('opensubtitlescom',)):
          mock.patch('subtitles.download._set_forced_providers'), \
          mock.patch('subtitles.download._get_scores', return_value=(0, 100, {})), \
          mock.patch('subtitles.download.get_video', return_value=video), \
-         mock.patch('subtitles.download._find_embedded_fallback_source', return_value=None), \
          mock.patch('subtitles.download.download_best_subtitles', side_effect=fake_download), \
          mock.patch('subtitles.download.subliminal'):
         pool.return_value.providers = list(pool_providers)
-        kwargs = {} if translate_fallback else {'translate_fallback': False}
         list(download.generate_subtitles('/media/Movie.mkv', [('fr', 'False', 'False')], None, None, 'Movie',
-                                         'movie', 1, **kwargs))
+                                         'movie', 1))
     return searched, pool.call_args.args[2]
 
 
-def test_translate_from_another_language_runs_for_callers_outside_the_flow():
-    searched, _ = _search_languages(translate_fallback=True)
-
-    assert searched == ['fra', 'eng']
-
-
-def test_translate_from_another_language_does_not_run_for_a_flow_search():
-    searched, _ = _search_languages(translate_fallback=False)
+def test_a_search_never_asks_for_another_language_to_translate_from():
+    searched, _ = _search_languages()
 
     assert searched == ['fra']
 
 
 def test_automatic_searches_never_include_the_audio_engine():
-    _, excluded = _search_languages(translate_fallback=True)
+    _, excluded = _search_languages()
 
     assert excluded == ['whisperai']
 
 
 def test_automatic_searches_skip_a_pool_that_still_holds_the_audio_engine():
     # an exclusion that leaves no provider falls back to every provider in the pool
-    searched, _ = _search_languages(translate_fallback=True, pool_providers=('whisperai',))
+    searched, _ = _search_languages(pool_providers=('whisperai',))
 
     assert searched == []
 

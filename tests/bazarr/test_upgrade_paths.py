@@ -22,13 +22,6 @@ def upgrade_module(bind_wanted_database, monkeypatch, jobs_queue_factory):
     monkeypatch.setattr(upgrade.jobs_queue, "update_job_name", lambda *args, **kwargs: None)
     monkeypatch.setattr(upgrade.jobs_queue, "add_job_from_function", lambda *args, **kwargs: None)
     monkeypatch.setattr(upgrade.jobs_queue, "get_job", jobs_queue_factory().get_job)
-    monkeypatch.setattr(upgrade, "event_stream", lambda *args, **kwargs: None)
-    monkeypatch.setattr(upgrade, "store_subtitles", lambda *args, **kwargs: None)
-    monkeypatch.setattr(upgrade, "store_subtitles_movie", lambda *args, **kwargs: None)
-    monkeypatch.setattr(upgrade, "history_log", lambda *args, **kwargs: None)
-    monkeypatch.setattr(upgrade, "history_log_movie", lambda *args, **kwargs: None)
-    monkeypatch.setattr(upgrade, "send_notifications", lambda *args, **kwargs: None)
-    monkeypatch.setattr(upgrade, "send_notifications_movie", lambda *args, **kwargs: None)
     return upgrade
 
 
@@ -72,7 +65,7 @@ def test_language_profile_helpers_handle_malformed_items(monkeypatch):
     ]
 
 
-def test_upgrade_movies_subtitles_handles_none_audio_list_and_result_without_message(
+def test_upgrade_movies_subtitles_handles_none_audio_list_and_score(
     upgrade_module,
     movie_row_factory,
     movie_history_row_factory,
@@ -89,37 +82,20 @@ def test_upgrade_movies_subtitles_handles_none_audio_list_and_result_without_mes
         radarrId=7,
     )
     movie_subtitle_row_factory(radarrId=7, path="/movies/sub.srt")
-    stored = []
-    history_calls = []
-    notifications = []
-    generate_calls = []
+    enqueued = []
 
     monkeypatch.setattr(upgrade_module, "get_upgradable_movies_subtitles", lambda history_id_list=None: {10: None})
     monkeypatch.setattr(upgrade_module, "get_profiles_list", lambda *args, **kwargs: _profile_with_language())
     monkeypatch.setattr(upgrade_module, "get_audio_profile_languages", lambda audio_language: None)
-    monkeypatch.setattr(
-        upgrade_module,
-        "generate_subtitles",
-        lambda *args, **kwargs: generate_calls.append((args, kwargs)) or [SimpleNamespace()],
-    )
-    monkeypatch.setattr(upgrade_module, "store_subtitles_movie", lambda movie_id: stored.append(movie_id))
-    monkeypatch.setattr(
-        upgrade_module,
-        "history_log_movie",
-        lambda *args, **kwargs: history_calls.append((args, kwargs)),
-    )
-    monkeypatch.setattr(
-        upgrade_module,
-        "send_notifications_movie",
-        lambda *args, **kwargs: notifications.append(args),
-    )
+    monkeypatch.setattr(upgrade_module, "enqueue_subtitle_upgrade",
+                        lambda *args: enqueued.append(args) or True)
 
     upgrade_module.upgrade_movies_subtitles(job_id="job")
 
-    assert stored == [7]
-    assert len(history_calls) == 1
-    assert notifications == []
-    assert generate_calls[0][1]["forced_minimum_score"] is None
+    [(media_type, media_id, [entry])] = enqueued
+    assert (media_type, media_id) == ("movie", 7)
+    assert entry["minimum_score"] is None
+    assert entry["audio_language"] is None
 
 
 def test_upgrade_episodes_subtitles_handles_none_score(
@@ -149,31 +125,14 @@ def test_upgrade_episodes_subtitles_handles_none_score(
         sonarrEpisodeId=17,
     )
     episode_subtitle_row_factory(sonarrEpisodeId=17, path="/series/sub.srt")
-    stored = []
-    history_calls = []
-    notifications = []
-    generate_calls = []
+    enqueued = []
     progress_messages = []
 
     monkeypatch.setattr(upgrade_module, "get_upgradable_episode_subtitles", lambda history_id_list=None: {10: None})
     monkeypatch.setattr(upgrade_module, "get_profiles_list", lambda *args, **kwargs: _profile_with_language())
     monkeypatch.setattr(upgrade_module, "get_audio_profile_languages", lambda audio_language: [{"name": "English"}])
-    monkeypatch.setattr(
-        upgrade_module,
-        "generate_subtitles",
-        lambda *args, **kwargs: generate_calls.append((args, kwargs)) or [SimpleNamespace()],
-    )
-    monkeypatch.setattr(upgrade_module, "store_subtitles", lambda episode_id: stored.append(episode_id))
-    monkeypatch.setattr(
-        upgrade_module,
-        "history_log",
-        lambda *args, **kwargs: history_calls.append((args, kwargs)),
-    )
-    monkeypatch.setattr(
-        upgrade_module,
-        "send_notifications",
-        lambda *args, **kwargs: notifications.append(args),
-    )
+    monkeypatch.setattr(upgrade_module, "enqueue_subtitle_upgrade",
+                        lambda *args: enqueued.append(args) or True)
     monkeypatch.setattr(
         upgrade_module.jobs_queue,
         "update_job_progress",
@@ -182,10 +141,9 @@ def test_upgrade_episodes_subtitles_handles_none_score(
 
     upgrade_module.upgrade_episodes_subtitles(job_id="job")
 
-    assert stored == [17]
-    assert len(history_calls) == 1
-    assert notifications == []
-    assert generate_calls[0][1]["forced_minimum_score"] is None
+    [(media_type, media_id, [entry])] = enqueued
+    assert (media_type, media_id) == ("episode", 17)
+    assert entry["minimum_score"] is None
     assert "Series - SspecialE?? - Pilot" in progress_messages
 
 
@@ -205,18 +163,14 @@ def test_upgrade_movies_subtitles_skips_empty_parsed_language(
         radarrId=7,
     )
     movie_subtitle_row_factory(radarrId=7, path="/movies/sub.srt")
-    generate_calls = []
+    enqueued = []
 
     monkeypatch.setattr(upgrade_module, "get_upgradable_movies_subtitles", lambda history_id_list=None: {10: None})
     monkeypatch.setattr(upgrade_module, "get_profiles_list", lambda *args, **kwargs: _profile_with_language())
     monkeypatch.setattr(upgrade_module, "get_audio_profile_languages", lambda audio_language: [{"name": "English"}])
     monkeypatch.setattr(upgrade_module, "parse_language_string", lambda value: ["", "False", "False"])
-    monkeypatch.setattr(
-        upgrade_module,
-        "generate_subtitles",
-        lambda *args, **kwargs: generate_calls.append((args, kwargs)) or [SimpleNamespace()],
-    )
+    monkeypatch.setattr(upgrade_module, "enqueue_subtitle_upgrade", lambda *args: enqueued.append(args) or True)
 
     upgrade_module.upgrade_movies_subtitles(job_id="job")
 
-    assert generate_calls == []
+    assert enqueued == []

@@ -260,7 +260,7 @@ def test_search_online_calls_generate_subtitles_with_its_real_signature(monkeypa
     bound = calls[0]
     assert bound['profile_id'] == 3
     assert bound['media_type'] == 'series'
-    assert bound['translate_fallback'] is False
+    assert 'translate_fallback' not in bound
     assert bound['job_id'] == 4
     assert indexed == [('episode', 101, str(downloaded))]
 

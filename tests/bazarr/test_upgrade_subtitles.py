@@ -117,7 +117,7 @@ def upgrade_settings():
 
 @pytest.fixture
 def job_environment():
-    """Patch every side effect of the upgrade jobs and expose the generate_subtitles mock."""
+    """Patch every side effect of the upgrade jobs and expose the flow enqueue mock."""
     job = mock.MagicMock()
     job.cancel_event.is_set.return_value = False
     jobs_queue = mock.MagicMock()
@@ -128,14 +128,7 @@ def job_environment():
         "providers": mock.patch.object(upgrade, "get_providers", return_value=["opensubtitles"]),
         "audio": mock.patch.object(upgrade, "get_audio_profile_languages", return_value=[]),
         "hi": mock.patch.object(upgrade, "_is_hi_required", return_value=False),
-        "generate": mock.patch.object(upgrade, "generate_subtitles", return_value=[]),
-        "store": mock.patch.object(upgrade, "store_subtitles"),
-        "store_movie": mock.patch.object(upgrade, "store_subtitles_movie"),
-        "history": mock.patch.object(upgrade, "history_log"),
-        "history_movie": mock.patch.object(upgrade, "history_log_movie"),
-        "notify": mock.patch.object(upgrade, "send_notifications"),
-        "notify_movie": mock.patch.object(upgrade, "send_notifications_movie"),
-        "event": mock.patch.object(upgrade, "event_stream"),
+        "enqueue": mock.patch.object(upgrade, "enqueue_subtitle_upgrade", return_value=True),
         "mappings": mock.patch.object(upgrade, "path_mappings", mock.MagicMock(**{
             "path_replace.side_effect": lambda p: p,
             "path_replace_movie.side_effect": lambda p: p,
@@ -143,7 +136,7 @@ def job_environment():
     }
     started = {name: p.start() for name, p in patches.items()}
     try:
-        yield SimpleNamespace(generate=started["generate"], jobs_queue=jobs_queue)
+        yield SimpleNamespace(enqueue=started["enqueue"], jobs_queue=jobs_queue)
     finally:
         for p in patches.values():
             p.stop()
@@ -171,7 +164,7 @@ def _movie_row(**overrides):
 
 
 def _run_job(rows, runner, upgradable_ids):
-    """Run an upgrade job against the given rows, returning the forced_minimum_score it used."""
+    """Run an upgrade job against the given rows, so it enqueues the flow."""
     with mock.patch.object(upgrade, "database") as database, \
             mock.patch.object(upgrade, "_language_still_desired", return_value=True), \
             mock.patch.object(upgrade, "get_upgradable_episode_subtitles", return_value=upgradable_ids), \
@@ -181,8 +174,9 @@ def _run_job(rows, runner, upgradable_ids):
 
 
 def _used_minimum_score(environment):
-    environment.generate.assert_called_once()
-    return environment.generate.call_args.kwargs["forced_minimum_score"]
+    environment.enqueue.assert_called_once()
+    [entry] = environment.enqueue.call_args.args[2]
+    return entry["minimum_score"]
 
 
 def test_episode_minimum_score_uses_out_of_when_higher(upgrade_settings, job_environment):
@@ -218,7 +212,7 @@ def test_movie_minimum_score_falls_back_to_max_scores_without_out_of(upgrade_set
 def test_episode_job_skips_subtitles_no_longer_upgradable(upgrade_settings, job_environment):
     _run_job([_episode_row()], upgrade.upgrade_episodes_subtitles, {})
 
-    job_environment.generate.assert_not_called()
+    job_environment.enqueue.assert_not_called()
 
 
 def test_episode_job_skips_subtitles_missing_from_disk(upgrade_settings, job_environment):
@@ -226,4 +220,4 @@ def test_episode_job_skips_subtitles_missing_from_disk(upgrade_settings, job_env
 
     _run_job([row], upgrade.upgrade_episodes_subtitles, {10: None})
 
-    job_environment.generate.assert_not_called()
+    job_environment.enqueue.assert_not_called()
