@@ -1,0 +1,16 @@
+.git
+.github
+.atl
+odd
+dev-setup
+tests
+data
+venv
+.venv
+frontend/node_modules
+frontend/build
+**/__pycache__
+**/*.pyc
+screenshot
+*.log
+.DS_Store
