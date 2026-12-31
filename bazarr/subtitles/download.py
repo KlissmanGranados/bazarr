@@ -214,9 +214,14 @@ def generate_subtitles(path, languages, audio_language, sceneName, title, media_
             logging.debug(f'BAZARR No Subtitles were found for this file: {path}')
             return None
 
-    subliminal.region.backend.sync()
+    save_provider_cache()
 
     logging.debug(f'BAZARR Ended searching Subtitles for file: {path}')
+
+
+def save_provider_cache() -> None:
+    """Write the providers' cache to disk. A caller that stops at the first subtitle never reaches the save above."""
+    subliminal.region.backend.sync()
 
 
 def _name_as_modified(subtitle, mods) -> None:

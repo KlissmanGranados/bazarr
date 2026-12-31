@@ -7,7 +7,7 @@ from flask_restx import Resource, Namespace
 from dynaconf.validator import ValidationError
 
 from api.utils import None_Keys
-from app.database import TableLanguagesProfiles, TableSettingsLanguages, TableSettingsNotifier, \
+from app.database import TableLanguagesProfiles, TableSettingsLanguages, \
     update_profile_id_list, database, insert, update, delete, select, PROFILE_TYPE_BASIC, PROFILE_TYPE_ENHANCED
 from app.event_handler import event_stream
 from app.host_check import lockout_message
@@ -105,20 +105,7 @@ def validate_languages_profiles(profiles):
 class SystemSettings(Resource):
     @authenticate
     def get(self):
-        data = get_settings()
-        data['notifications'] = dict()
-        data['notifications']['providers'] = [{
-            'name': x.name,
-            'enabled': x.enabled == 1,
-            'url': x.url
-        } for x in database.execute(
-            select(TableSettingsNotifier.name,
-                   TableSettingsNotifier.enabled,
-                   TableSettingsNotifier.url)
-            .order_by(TableSettingsNotifier.name))
-            .all()]
-
-        return jsonify(data)
+        return jsonify(get_settings())
 
     @authenticate
     def post(self):
@@ -208,16 +195,6 @@ class SystemSettings(Resource):
                 list_missing_subtitles()
             if settings.general.use_radarr:
                 list_missing_subtitles_movies()
-
-        # Update Notification
-        notifications = request.form.getlist('notifications-providers')
-        for item in notifications:
-            item = json.loads(item)
-            database.execute(
-                update(TableSettingsNotifier).values(
-                    enabled=int(item['enabled'] is True),
-                    url=item['url'])
-                .where(TableSettingsNotifier.name == item['name']))
 
         try:
             save_settings(zip(request.form.keys(), request.form.listvalues()))

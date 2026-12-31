@@ -495,7 +495,7 @@ def _search_online_without_whisper(
         return None
 
     try:
-        from subtitles.download import generate_subtitles
+        from subtitles.download import generate_subtitles, save_provider_cache
     except Exception as exc:
         logger.debug('Online search unavailable in pipeline: %s', exc)
         return None
@@ -562,6 +562,12 @@ def _search_online_without_whisper(
         logger.warning('Online search (%s) failed for %s: %s', lang_code2, video_path, exc)
         _report_step_error(exc)
         return None
+    finally:
+        # The flow stops at the first subtitle, or finds none, before generate_subtitles saves the provider cache
+        try:
+            save_provider_cache()
+        except Exception:
+            logger.debug('Unable to save the provider cache', exc_info=True)
 
     return None
 
