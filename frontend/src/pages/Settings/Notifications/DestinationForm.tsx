@@ -2,6 +2,7 @@ import { FunctionComponent, useState } from "react";
 import {
   Alert,
   Button,
+  Checkbox,
   Code,
   Group,
   NativeSelect,
@@ -16,6 +17,7 @@ import { useForm } from "@mantine/form";
 import {
   useCreateDestination,
   useDestinationEvents,
+  useDestinations,
   useTestDestination,
   useUpdateDestination,
 } from "@/apis/hooks/destinations";
@@ -79,6 +81,7 @@ const Fields: FunctionComponent<FieldsProps> = ({
       body: config?.body ?? "",
       username: config?.username ?? "",
       password: config?.password ?? "",
+      skipManual: config?.skip_manual ?? false,
     },
     validate: {
       name: (value) => (value.trim() ? null : "A name is required"),
@@ -183,6 +186,13 @@ const Fields: FunctionComponent<FieldsProps> = ({
             />
           </>
         )}
+        {(kind === "apprise" || kind === "webhook") && (
+          <Checkbox
+            className={styles.checkbox}
+            label="Do not send events caused by a manual search pick or an upload"
+            {...form.getInputProps("skipManual", { type: "checkbox" })}
+          />
+        )}
         {!destination && (
           <Text size="sm" c="dimmed">
             {definition.selectsAllEvents
@@ -227,10 +237,19 @@ const Fields: FunctionComponent<FieldsProps> = ({
 
 interface Props {
   destination?: Destination.Item;
+  /** Opens the connection screen of a media server that was just added. */
+  onServerAdded?: (path: string) => void;
 }
 
-const DestinationForm: FunctionComponent<Props> = ({ destination }) => {
+const DestinationForm: FunctionComponent<Props> = ({
+  destination,
+  onServerAdded,
+}) => {
   const [kind, setKind] = useState(destination?.kind);
+  const modals = useModals();
+  const { data: catalog } = useDestinationEvents();
+  const { data: destinations } = useDestinations();
+  const create = useCreateDestination();
 
   if (kind) {
     return (
@@ -242,21 +261,55 @@ const DestinationForm: FunctionComponent<Props> = ({ destination }) => {
     );
   }
 
+  // A media server has nothing to fill in here, so choosing it adds it.
+  const addServer = (server: Destination.Kind, path: string) =>
+    create.mutate(
+      {
+        kind: server,
+        name: kinds[server].label,
+        config: {},
+        events:
+          catalog?.kinds.find((entry) => entry.kind === server)?.events ?? [],
+      },
+      {
+        onSuccess: () => {
+          modals.closeSelf();
+          onServerAdded?.(path);
+        },
+      },
+    );
+
+  const offered = (Object.keys(kinds) as Destination.Kind[]).filter(
+    (key) =>
+      !kinds[key].server || !destinations?.some((item) => item.kind === key),
+  );
+
   return (
     <Stack>
       <Text fw={600}>1. Choose the kind</Text>
-      {(Object.keys(kinds) as Destination.Kind[]).map((key) => (
-        <UnstyledButton
-          key={key}
-          className={styles.choice}
-          onClick={() => setKind(key)}
-        >
-          <Text fw={600}>{kinds[key].label}</Text>
-          <Text size="sm" c="dimmed">
-            {kinds[key].description}
-          </Text>
-        </UnstyledButton>
-      ))}
+      {offered.map((key) => {
+        const { label, description, server } = kinds[key];
+        return (
+          <UnstyledButton
+            key={key}
+            className={styles.choice}
+            disabled={server && (!catalog || create.isPending)}
+            onClick={() =>
+              server ? addServer(key, server.path) : setKind(key)
+            }
+          >
+            <Text fw={600}>{label}</Text>
+            <Text size="sm" c="dimmed">
+              {description}
+            </Text>
+          </UnstyledButton>
+        );
+      })}
+      {create.error && (
+        <Alert color="red" title="Not added">
+          {create.error.message}
+        </Alert>
+      )}
     </Stack>
   );
 };

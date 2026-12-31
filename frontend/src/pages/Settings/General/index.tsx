@@ -22,7 +22,6 @@ import {
   Text,
 } from "@/pages/Settings/components";
 import { toggleState } from "@/utilities";
-import ExternalWebhookSelector from "./ExternalWebhookSelector";
 import { proxyOptions, securityOptions } from "./options";
 
 const characters = "abcdef0123456789";
@@ -246,9 +245,6 @@ const SettingsGeneralView: FunctionComponent = () => {
           system responsiveness. Setting too low can cause jobs to be queued for
           too long.
         </Message>
-      </Section>
-      <Section header="Incoming Webhooks">
-        <ExternalWebhookSelector />
       </Section>
       <Section header="Proxy">
         <Selector

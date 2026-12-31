@@ -55,6 +55,11 @@
     min-height: mantine.rem(44px);
   }
 
+  .checkbox :global(.mantine-Checkbox-body) {
+    align-items: center;
+    min-height: mantine.rem(44px);
+  }
+
   .form :global(.mantine-Input-input) {
     min-height: mantine.rem(44px);
   }

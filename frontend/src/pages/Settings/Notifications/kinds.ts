@@ -6,6 +6,7 @@ export interface DestinationValues {
   body: string;
   username: string;
   password: string;
+  skipManual: boolean;
 }
 
 interface KindDefinition {
@@ -15,6 +16,8 @@ interface KindDefinition {
   httpOnly: boolean;
   /** A new destination of this kind starts with every event it accepts. */
   selectsAllEvents: boolean;
+  /** A media server: at most one, configured on its own connection screen. */
+  server?: { usedSetting: "use_plex" | "use_jellyfin"; path: string };
   toConfig: (
     values: DestinationValues,
     previous?: Destination.Config,
@@ -40,6 +43,24 @@ const originOf = (url: string) => {
   }
 };
 
+const mediaServer = (
+  label: string,
+  usedSetting: "use_plex" | "use_jellyfin",
+  path: string,
+): KindDefinition => ({
+  label,
+  description: `Refresh the item in ${label} when its subtitles change.`,
+  urlPlaceholder: "",
+  httpOnly: false,
+  selectsAllEvents: true,
+  server: { usedSetting, path },
+  toConfig: () => ({}),
+  summary: () => "",
+});
+
+const skipManualConfig = ({ skipManual }: DestinationValues) =>
+  skipManual ? { skip_manual: true } : {};
+
 export const kinds: Record<Destination.Kind, KindDefinition> = {
   apprise: {
     label: "Apprise service",
@@ -47,8 +68,11 @@ export const kinds: Record<Destination.Kind, KindDefinition> = {
     urlPlaceholder: "discord://webhook_id/webhook_token",
     httpOnly: false,
     selectsAllEvents: false,
-    toConfig: ({ url }) => ({ url: url.trim() }),
-    summary: ({ url }) => `${url.split(":")[0]}://…`,
+    toConfig: (values) => ({
+      url: values.url.trim(),
+      ...skipManualConfig(values),
+    }),
+    summary: ({ url = "" }) => `${url.split(":")[0]}://…`,
   },
   webhook: {
     label: "Custom webhook",
@@ -56,7 +80,13 @@ export const kinds: Record<Destination.Kind, KindDefinition> = {
     urlPlaceholder: "https://example.com/hook?dir={{directory}}",
     httpOnly: true,
     selectsAllEvents: false,
-    toConfig: ({ url, method, authorization, body }, previous) => {
+    toConfig: (values, previous) => {
+      const { url, method, authorization, body } = values;
+      // Settings the form does not show are kept as they are.
+      const kept: Partial<Destination.Config> = { ...previous };
+      delete kept.headers;
+      delete kept.body;
+      delete kept.skip_manual;
       const headers = Object.fromEntries(
         Object.entries(previous?.headers ?? {}).filter(
           ([name]) => !isAuthorization(name),
@@ -66,13 +96,15 @@ export const kinds: Record<Destination.Kind, KindDefinition> = {
         headers.Authorization = authorization.trim();
       }
       return {
+        ...kept,
         url: url.trim(),
         method,
         ...(Object.keys(headers).length > 0 && { headers }),
         ...(body.trim() && { body }),
+        ...skipManualConfig(values),
       };
     },
-    summary: ({ url, method }) => `${method ?? "POST"} ${originOf(url)}`,
+    summary: ({ url = "", method }) => `${method ?? "POST"} ${originOf(url)}`,
   },
   autoscan: {
     label: "Autoscan",
@@ -85,6 +117,12 @@ export const kinds: Record<Destination.Kind, KindDefinition> = {
       ...(username && { username }),
       ...(password && { password }),
     }),
-    summary: ({ url }) => originOf(url),
+    summary: ({ url = "" }) => originOf(url),
   },
+  plex: mediaServer("Plex", "use_plex", "/settings/notifications/plex"),
+  jellyfin: mediaServer(
+    "Jellyfin",
+    "use_jellyfin",
+    "/settings/notifications/jellyfin",
+  ),
 };

@@ -1,4 +1,5 @@
 import { FunctionComponent } from "react";
+import { useNavigate } from "react-router";
 import {
   Alert,
   Button,
@@ -10,9 +11,11 @@ import {
   Text,
   Title,
 } from "@mantine/core";
+import { useSystemSettings } from "@/apis/hooks";
 import {
   useDeleteDestination,
   useDestinations,
+  useTestDestination,
   useUpdateDestination,
 } from "@/apis/hooks/destinations";
 import { useModals } from "@/modules/modals";
@@ -20,18 +23,44 @@ import { DestinationModal } from "./DestinationForm";
 import { kinds } from "./kinds";
 import styles from "./Notifications.module.scss";
 
-const Destinations: FunctionComponent = () => {
-  const { data: destinations, isError } = useDestinations();
+const ServerState: FunctionComponent<{
+  setting: "use_plex" | "use_jellyfin";
+}> = ({ setting }) => {
+  const { data: settings } = useSystemSettings();
+
+  if (!settings) {
+    return null;
+  }
+
+  return (
+    <Text size="sm">
+      {settings.general[setting] ? "Connected" : "Not connected"}
+    </Text>
+  );
+};
+
+const DestinationCard: FunctionComponent<{
+  destination: Destination.Item;
+}> = ({ destination }) => {
   const update = useUpdateDestination();
   const remove = useDeleteDestination();
+  const test = useTestDestination();
   const modals = useModals();
+  const navigate = useNavigate();
 
-  const confirmRemove = ({ id, name }: Destination.Item) =>
+  const { id, name, kind, config, enabled } = destination;
+  const definition = kinds[kind];
+  const server = definition?.server;
+  const count = destination.events.length;
+
+  const confirmRemove = () =>
     modals.openConfirmModal({
       title: `Remove ${name}?`,
       children: (
         <Text size="sm">
-          It stops receiving events and its connection data is deleted.
+          {server
+            ? "It stops receiving events. The server stays connected."
+            : "It stops receiving events and its connection data is deleted."}
         </Text>
       ),
       labels: { confirm: "Remove", cancel: "Cancel" },
@@ -39,6 +68,95 @@ const Destinations: FunctionComponent = () => {
       cancelProps: { className: styles.button },
       onConfirm: () => remove.mutate(id),
     });
+
+  const configure = () =>
+    server
+      ? navigate(server.path)
+      : modals.openContextModal(
+          DestinationModal,
+          { destination },
+          { title: `Configure ${name}` },
+        );
+
+  return (
+    <Card
+      withBorder
+      role="group"
+      aria-label={`Destination ${name}`}
+      className={enabled ? undefined : styles.empty}
+    >
+      <Stack gap="xs" h="100%">
+        <Group justify="space-between" wrap="nowrap">
+          <Text fw={600} className={styles.wrap}>
+            {name}
+          </Text>
+          <Switch
+            className={styles.switch}
+            aria-label={`Use ${name}`}
+            label={enabled ? "On" : "Off"}
+            checked={enabled}
+            onChange={(event) =>
+              update.mutate({
+                id,
+                changes: { enabled: event.currentTarget.checked },
+              })
+            }
+          />
+        </Group>
+        <Text size="sm" c="dimmed">
+          {definition?.label ?? kind}
+        </Text>
+        {server ? (
+          <ServerState setting={server.usedSetting} />
+        ) : (
+          <Text size="sm" className={styles.wrap}>
+            {definition?.summary(config)}
+          </Text>
+        )}
+        <Text size="sm">
+          Receives {count} {count === 1 ? "event" : "events"}
+        </Text>
+        {test.isSuccess && <Alert color="green">Connection works.</Alert>}
+        {test.isError && (
+          <Alert color="red" title="Test failed" className={styles.wrap}>
+            {test.error.message}
+          </Alert>
+        )}
+        <Group mt="auto">
+          <Button
+            variant="default"
+            className={styles.button}
+            onClick={configure}
+          >
+            Configure
+          </Button>
+          {server && (
+            <Button
+              variant="default"
+              className={styles.button}
+              loading={test.isPending}
+              onClick={() => test.mutate({ kind, config: {} })}
+            >
+              Test
+            </Button>
+          )}
+          <Button
+            variant="default"
+            className={styles.button}
+            onClick={confirmRemove}
+          >
+            Remove
+          </Button>
+        </Group>
+      </Stack>
+    </Card>
+  );
+};
+
+const Destinations: FunctionComponent = () => {
+  const { data: destinations, isError } = useDestinations();
+  const modals = useModals();
+  const navigate = useNavigate();
 
   return (
     <Stack my="lg" gap="sm">
@@ -49,7 +167,7 @@ const Destinations: FunctionComponent = () => {
           onClick={() =>
             modals.openContextModal(
               DestinationModal,
-              {},
+              { onServerAdded: (path: string) => navigate(path) },
               { title: "New destination" },
             )
           }
@@ -69,69 +187,9 @@ const Destinations: FunctionComponent = () => {
         </Card>
       )}
       <SimpleGrid cols={{ base: 1, sm: 2, lg: 3 }}>
-        {destinations?.map((destination) => {
-          const count = destination.events.length;
-          return (
-            <Card
-              key={destination.id}
-              withBorder
-              role="group"
-              aria-label={`Destination ${destination.name}`}
-              className={destination.enabled ? undefined : styles.empty}
-            >
-              <Stack gap="xs" h="100%">
-                <Group justify="space-between" wrap="nowrap">
-                  <Text fw={600} className={styles.wrap}>
-                    {destination.name}
-                  </Text>
-                  <Switch
-                    className={styles.switch}
-                    aria-label={`Use ${destination.name}`}
-                    label={destination.enabled ? "On" : "Off"}
-                    checked={destination.enabled}
-                    onChange={(event) =>
-                      update.mutate({
-                        id: destination.id,
-                        changes: { enabled: event.currentTarget.checked },
-                      })
-                    }
-                  />
-                </Group>
-                <Text size="sm" c="dimmed">
-                  {kinds[destination.kind]?.label ?? destination.kind}
-                </Text>
-                <Text size="sm" className={styles.wrap}>
-                  {kinds[destination.kind]?.summary(destination.config)}
-                </Text>
-                <Text size="sm">
-                  Receives {count} {count === 1 ? "event" : "events"}
-                </Text>
-                <Group mt="auto">
-                  <Button
-                    variant="default"
-                    className={styles.button}
-                    onClick={() =>
-                      modals.openContextModal(
-                        DestinationModal,
-                        { destination },
-                        { title: `Configure ${destination.name}` },
-                      )
-                    }
-                  >
-                    Configure
-                  </Button>
-                  <Button
-                    variant="default"
-                    className={styles.button}
-                    onClick={() => confirmRemove(destination)}
-                  >
-                    Remove
-                  </Button>
-                </Group>
-              </Stack>
-            </Card>
-          );
-        })}
+        {destinations?.map((destination) => (
+          <DestinationCard key={destination.id} destination={destination} />
+        ))}
       </SimpleGrid>
     </Stack>
   );

@@ -595,15 +595,17 @@ declare namespace FlowStatus {
 }
 
 declare namespace Destination {
-  type Kind = "apprise" | "webhook" | "autoscan";
+  type Kind = "apprise" | "webhook" | "autoscan" | "plex" | "jellyfin";
 
+  /** Media servers have an empty one: their connection lives in the settings. */
   interface Config {
-    url: string;
+    url?: string;
     method?: string;
     headers?: Record<string, string>;
     body?: string;
     username?: string;
     password?: string;
+    skip_manual?: boolean;
   }
 
   interface Item {

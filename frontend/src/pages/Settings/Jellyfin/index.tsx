@@ -32,6 +32,7 @@ import {
   useSettingValue,
 } from "@/pages/Settings/utilities/hooks";
 import { useSettings } from "@/pages/Settings/utilities/useSettings";
+import BackLink from "../Notifications/BackLink";
 import LibrarySelector from "./LibrarySelector";
 
 const refreshMethodOptions = [
@@ -265,6 +266,7 @@ const SettingsJellyfinContent: FunctionComponent = () => {
 const SettingsJellyfinView: FunctionComponent = () => {
   return (
     <Layout name="Jellyfin">
+      <BackLink />
       <SettingsJellyfinContent />
     </Layout>
   );

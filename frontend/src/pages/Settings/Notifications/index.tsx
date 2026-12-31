@@ -1,15 +1,18 @@
 import { FunctionComponent } from "react";
-import { Anchor, Blockquote, Text } from "@mantine/core";
+import { Anchor, Blockquote, Container, Text } from "@mantine/core";
+import { useDocumentTitle } from "@mantine/hooks";
 import { faQuoteLeftAlt } from "@fortawesome/free-solid-svg-icons";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
-import { Check, Layout, Message, Section } from "@/pages/Settings/components";
-import { NotificationView } from "./components";
+import { useInstanceName } from "@/apis/hooks/site";
 import Destinations from "./Destinations";
 import Events from "./Events";
 
+// Everything here saves at once, so there is no settings form nor Save bar.
 const SettingsNotificationsView: FunctionComponent = () => {
+  useDocumentTitle(`Notifications - ${useInstanceName()} (Settings)`);
+
   return (
-    <Layout name="Notifications">
+    <Container size="xl" mx={0}>
       <Destinations></Destinations>
       <Events></Events>
       <Blockquote
@@ -40,30 +43,7 @@ const SettingsNotificationsView: FunctionComponent = () => {
           to configure your notification providers.
         </Text>
       </Blockquote>
-      <Section header="Notifications">
-        <Text size="sm" c="dimmed">
-          These services still work and will move to destinations.
-        </Text>
-        <NotificationView></NotificationView>
-      </Section>
-      <Section header="Options">
-        <Check
-          label="Silent for Manual Actions"
-          settingKey="settings-general-dont_notify_manual_actions"
-        ></Check>
-        <Message>
-          Suppress notifications when manually download/upload subtitles.
-        </Message>
-        <Check
-          label="Notify when there are no missing subtitles"
-          settingKey="settings-general-notify_if_nothing_is_missing_for_signalr_event"
-        ></Check>
-        <Message>
-          Notify when there are no missing subtitles for a specific episode or
-          movie synced by a LIVE event.
-        </Message>
-      </Section>
-    </Layout>
+    </Container>
   );
 };
 

@@ -1,13 +1,11 @@
 import { useClipboard } from "@mantine/hooks";
-import { notifications } from "@mantine/notifications";
-import { fireEvent, waitFor } from "@testing-library/react";
+import { fireEvent } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { Mock, vi, vitest } from "vitest";
 import {
   useSettingsMutation,
   useSystemSettings,
   useSystemStatus,
-  useSystemWebhookTestMutation,
 } from "@/apis/hooks/system";
 import { customRender, screen } from "@/tests";
 import SettingsGeneralView from "./index";
@@ -19,7 +17,6 @@ vi.mock("@/apis/hooks/system", async (importOriginal) => {
     useSystemSettings: vitest.fn(),
     useSettingsMutation: vitest.fn(),
     useSystemStatus: vitest.fn(),
-    useSystemWebhookTestMutation: vitest.fn(),
   };
 });
 
@@ -31,28 +28,10 @@ vi.mock("@mantine/hooks", async (importOriginal) => {
   };
 });
 
-vi.mock("@mantine/notifications", async (importOriginal) => {
-  const actual =
-    await importOriginal<typeof import("@mantine/notifications")>();
-  return {
-    ...actual,
-    notifications: {
-      ...actual.notifications,
-      show: vitest.fn(),
-    },
-  };
-});
-
 const mockedUseSystemSettings = useSystemSettings as Mock;
 const mockedUseSettingsMutation = useSettingsMutation as Mock;
 const mockedUseSystemStatus = useSystemStatus as Mock;
-const mockedUseSystemWebhookTestMutation = useSystemWebhookTestMutation as Mock;
 const mockedUseClipboard = useClipboard as Mock;
-const mockedNotificationsShow = notifications.show as Mock;
-
-const mockWebhookTest = vitest.fn().mockResolvedValue({
-  data: { success: true, message: "ok" },
-});
 
 const baseSettings = {
   general: {
@@ -115,10 +94,6 @@ const setupMocks = () => {
     isLoading: false,
     isRefetching: false,
   });
-  mockedUseSystemWebhookTestMutation.mockReturnValue({
-    mutateAsync: mockWebhookTest,
-    isPending: false,
-  });
   mockedUseClipboard.mockReturnValue({
     copy: vitest.fn(),
     copied: false,
@@ -164,8 +139,13 @@ describe("SettingsGeneralView", () => {
       screen.getByRole("heading", { name: "Jobs Manager" }),
     ).toBeInTheDocument();
     expect(
-      screen.getByRole("heading", { name: "Incoming Webhooks" }),
-    ).toBeInTheDocument();
+      screen.queryByRole("heading", { name: "Incoming Webhooks" }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("switch", {
+        name: "Enable external webhook after subtitle download",
+      }),
+    ).not.toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "Proxy" })).toBeInTheDocument();
     expect(
       screen.getByRole("heading", { name: "Analytics" }),
@@ -248,58 +228,6 @@ describe("SettingsGeneralView", () => {
     expect(
       screen.queryByRole("option", { hidden: true, name: "5 jobs" }),
     ).not.toBeInTheDocument();
-  });
-
-  it("should call the webhook test mutation when clicking test connection", async () => {
-    renderPage();
-
-    const testButton = screen.getByRole("button", { name: "Test Connection" });
-
-    await userEvent.click(testButton);
-
-    expect(mockWebhookTest).toHaveBeenCalledTimes(1);
-  });
-
-  it("should show an error notification when the webhook test fails", async () => {
-    mockWebhookTest.mockResolvedValueOnce({
-      data: { success: false, message: "bad webhook" },
-    });
-
-    renderPage();
-
-    const testButton = screen.getByRole("button", { name: "Test Connection" });
-
-    await userEvent.click(testButton);
-
-    await waitFor(() =>
-      expect(mockedNotificationsShow).toHaveBeenCalledWith(
-        expect.objectContaining({
-          title: "Error",
-          message: "bad webhook",
-          color: "danger",
-        }),
-      ),
-    );
-  });
-
-  it("should show an error notification when the webhook test throws", async () => {
-    mockWebhookTest.mockRejectedValueOnce(new Error("network error"));
-
-    renderPage();
-
-    const testButton = screen.getByRole("button", { name: "Test Connection" });
-
-    await userEvent.click(testButton);
-
-    await waitFor(() =>
-      expect(mockedNotificationsShow).toHaveBeenCalledWith(
-        expect.objectContaining({
-          title: "Error",
-          message: "Failed to test external webhook connection",
-          color: "danger",
-        }),
-      ),
-    );
   });
 
   it("should copy the API key when in a secure context", async () => {

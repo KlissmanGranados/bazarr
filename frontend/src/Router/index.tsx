@@ -28,7 +28,6 @@ import MovieDetailView from "@/pages/Movies/Details";
 import SeriesView from "@/pages/Series";
 import SettingsApplicationView from "@/pages/Settings/Application";
 import SettingsGeneralView from "@/pages/Settings/General";
-import SettingsIntegrationsView from "@/pages/Settings/Integrations";
 import SettingsJellyfinView from "@/pages/Settings/Jellyfin";
 import SettingsLanguagesGeneralView from "@/pages/Settings/Languages/General";
 import SettingsLanguagesLayout from "@/pages/Settings/Languages/Layout";
@@ -63,6 +62,10 @@ const SystemStatusView = lazy(() => import("@/pages/System/Status"));
 
 const toFlowStep = (step: string) => (
   <Navigate to={`/settings/subtitle-flow?step=${step}`} replace></Navigate>
+);
+
+const toNotifications = (server: string) => (
+  <Navigate to={`/settings/notifications/${server}`} replace></Navigate>
 );
 
 const flowRedirects = (
@@ -284,26 +287,21 @@ const useRoutes = (): CustomRouteObject[] => {
                   },
                 ],
               },
+              // Old addresses of the media server pages, now destinations.
               {
                 path: "integrations",
-                name: "Integrations",
-                element: <SettingsIntegrationsView></SettingsIntegrationsView>,
+                hidden: true,
                 children: [
-                  {
-                    index: true,
-                    element: <Navigate to="plex" replace></Navigate>,
-                  },
+                  { index: true, element: toNotifications("plex") },
                   {
                     path: "plex",
-                    name: "Plex",
                     hidden: true,
-                    element: <SettingsPlexView></SettingsPlexView>,
+                    element: toNotifications("plex"),
                   },
                   {
                     path: "jellyfin",
-                    name: "Jellyfin",
                     hidden: true,
-                    element: <SettingsJellyfinView></SettingsJellyfinView>,
+                    element: toNotifications("jellyfin"),
                   },
                   {
                     path: "sonarr",
@@ -382,9 +380,26 @@ const useRoutes = (): CustomRouteObject[] => {
               {
                 path: "notifications",
                 name: "Notifications",
-                element: (
-                  <SettingsNotificationsView></SettingsNotificationsView>
-                ),
+                children: [
+                  {
+                    index: true,
+                    element: (
+                      <SettingsNotificationsView></SettingsNotificationsView>
+                    ),
+                  },
+                  {
+                    path: "plex",
+                    name: "Plex",
+                    hidden: true,
+                    element: <SettingsPlexView></SettingsPlexView>,
+                  },
+                  {
+                    path: "jellyfin",
+                    name: "Jellyfin",
+                    hidden: true,
+                    element: <SettingsJellyfinView></SettingsJellyfinView>,
+                  },
+                ],
               },
               {
                 path: "application",
@@ -440,19 +455,12 @@ const useRoutes = (): CustomRouteObject[] => {
               {
                 path: "plex",
                 hidden: true,
-                element: (
-                  <Navigate to="/settings/integrations/plex" replace></Navigate>
-                ),
+                element: toNotifications("plex"),
               },
               {
                 path: "jellyfin",
                 hidden: true,
-                element: (
-                  <Navigate
-                    to="/settings/integrations/jellyfin"
-                    replace
-                  ></Navigate>
-                ),
+                element: toNotifications("jellyfin"),
               },
               {
                 path: "general",

@@ -123,6 +123,14 @@ describe("SettingsJellyfinView", () => {
     Element.prototype.scrollIntoView = vitest.fn();
   });
 
+  it("links back to notifications", () => {
+    renderPage();
+
+    expect(
+      screen.getByRole("link", { name: "Back to notifications" }),
+    ).toHaveAttribute("href", "/settings/notifications");
+  });
+
   it("should render jellyfin sections when enabled and connected", () => {
     renderPage();
 

@@ -49,7 +49,7 @@ const Preview: FunctionComponent<Props> = ({
             {scanned ? (
               autoscans.map(({ id, config }) => (
                 <Code block key={id} className={styles.wrap}>
-                  {`POST ${config.url.replace(/\/+$/, "")}/triggers/manual?dir=${payload.directory}`}
+                  {`POST ${config.url?.replace(/\/+$/, "")}/triggers/manual?dir=${payload.directory}`}
                 </Code>
               ))
             ) : (

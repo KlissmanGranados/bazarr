@@ -17,7 +17,9 @@ class DestinationsApi extends BaseApi {
   }
 
   async create(destination: Destination.Input) {
-    await client.axios.post(this.prefix, destination);
+    await client.axios.post(this.prefix, destination, {
+      reportsOwnError: true,
+    });
   }
 
   async update(id: number, changes: Destination.Changes) {
@@ -29,7 +31,9 @@ class DestinationsApi extends BaseApi {
   }
 
   async test(destination: Pick<Destination.Input, "kind" | "config">) {
-    await client.axios.post(`${this.prefix}/test`, destination);
+    await client.axios.post(`${this.prefix}/test`, destination, {
+      reportsOwnError: true,
+    });
   }
 }
 

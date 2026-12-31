@@ -12,17 +12,16 @@ import {
   Section,
 } from "@/pages/Settings/components";
 import { plexEnabledKey } from "@/pages/Settings/keys";
+import BackLink from "../Notifications/BackLink";
 import AuthSection from "./AuthSection";
 import AutopulseSelector from "./AutopulseSelector";
 import LibrarySelector from "./LibrarySelector";
 import ServerSection from "./ServerSection";
-import WebhookSelector from "./WebhookSelector";
 
 const SettingsPlexView = () => {
   // Progressive disclosure (the same pattern ServerSection uses): library
   // settings only apply once Plex is connected, and they need a reachable
-  // server on top of that. Webhooks live on the plex.tv account, so they
-  // only need authentication.
+  // server on top of that.
   const { data: authData } = usePlexAuthValidationQuery();
   const isAuthenticated = Boolean(
     authData?.valid && authData?.authMethod === "oauth",
@@ -34,6 +33,7 @@ const SettingsPlexView = () => {
 
   return (
     <Layout name="Plex">
+      <BackLink />
       <Section header="Use Plex Media Server">
         <Check label="Enabled" settingKey={plexEnabledKey} />
       </Section>
@@ -105,40 +105,34 @@ const SettingsPlexView = () => {
           </>
         )}
 
-        {isAuthenticated && (
+        {isAuthenticated && hasServer && (
           <Section header="Automation">
-            <WebhookSelector
-              label="Webhooks"
-              description="Create a Bazarr webhook in Plex to automatically search for subtitles when content starts playing. Manage and remove existing webhooks for convenience."
+            <AutopulseSelector
+              label="Autopulse Configuration"
+              description={
+                <>
+                  Generate a ready-to-use Autopulse configuration tailored to
+                  your Plex server. Includes optimized settings, OAuth
+                  authentication, and automatic path rewrite detection. Deploy
+                  as <Code>config.toml</Code> to your Autopulse data directory
+                  for a new setup, or copy specific sections to extend your
+                  existing configuration.
+                  <br />
+                  <br />
+                  To send it the events, add a webhook destination in{" "}
+                  <Text
+                    component={Link}
+                    to="/settings/notifications"
+                    fw={500}
+                    c="info"
+                    td="none"
+                  >
+                    Notifications
+                  </Text>
+                  .
+                </>
+              }
             />
-            {hasServer && (
-              <AutopulseSelector
-                label="Autopulse Configuration"
-                description={
-                  <>
-                    Generate a ready-to-use Autopulse configuration tailored to
-                    your Plex server. Includes optimized settings, OAuth
-                    authentication, and automatic path rewrite detection. Deploy
-                    as <Code>config.toml</Code> to your Autopulse data directory
-                    for a new setup, or copy specific sections to extend your
-                    existing configuration.
-                    <br />
-                    <br />
-                    To enable the webhook trigger, see the{" "}
-                    <Text
-                      component={Link}
-                      to="/settings/application/general"
-                      fw={500}
-                      c="info"
-                      td="none"
-                    >
-                      Incoming Webhooks section
-                    </Text>
-                    .
-                  </>
-                }
-              />
-            )}
           </Section>
         )}
       </CollapseBox>

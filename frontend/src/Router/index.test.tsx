@@ -68,8 +68,8 @@ describe("Settings routes", () => {
   it.each([
     ["sonarr", "/settings/library/sonarr"],
     ["radarr", "/settings/library/radarr"],
-    ["plex", "/settings/integrations/plex"],
-    ["jellyfin", "/settings/integrations/jellyfin"],
+    ["plex", "/settings/notifications/plex"],
+    ["jellyfin", "/settings/notifications/jellyfin"],
   ])("redirects the legacy %s URL", (path, target) => {
     const route = getSettingsRoutes().find((item) => item.path === path);
 
@@ -82,7 +82,7 @@ describe("Settings routes", () => {
 
     for (const [path, target] of [
       ["library", "sonarr"],
-      ["integrations", "plex"],
+      ["integrations", "/settings/notifications/plex"],
       ["languages", "general"],
       ["application", "general"],
     ]) {
@@ -95,6 +95,8 @@ describe("Settings routes", () => {
   it.each([
     ["sonarr", "/settings/library/sonarr"],
     ["radarr", "/settings/library/radarr"],
+    ["plex", "/settings/notifications/plex"],
+    ["jellyfin", "/settings/notifications/jellyfin"],
   ])("redirects the legacy integrations/%s URL", (path, target) => {
     const integrations = getSettingsRoutes().find(
       (item) => item.path === "integrations",
@@ -106,6 +108,53 @@ describe("Settings routes", () => {
     expect(route?.hidden).toBe(true);
     expect(route?.name).toBeUndefined();
     expect(route && getRedirectTarget(route)).toBe(target);
+  });
+
+  it("has no Integrations menu entry", () => {
+    const integrations = getSettingsRoutes().find(
+      (item) => item.path === "integrations",
+    );
+
+    expect(integrations?.hidden).toBe(true);
+    expect(integrations?.name).toBeUndefined();
+  });
+
+  it("serves the media server screens under Notifications", () => {
+    const notifications = getSettingsRoutes().find(
+      (item) => item.path === "notifications",
+    );
+    const children = notifications?.children as CustomRouteObject[];
+
+    expect(notifications?.name).toBe("Notifications");
+    expect(children.find((route) => route.index)?.element).toBeDefined();
+    for (const path of ["plex", "jellyfin"]) {
+      const route = children.find((item) => item.path === path);
+      expect(route?.hidden).toBe(true);
+      expect(route?.element).toBeDefined();
+    }
+  });
+
+  it("offers the media server screens in search, and no Integrations", () => {
+    const actions = buildNavActions(
+      [
+        {
+          path: "settings",
+          name: "Settings",
+          children: getSettingsRoutes(),
+        },
+      ],
+      vi.fn(),
+    );
+    const ids = actions.map((action) => action.id);
+
+    expect(ids).toEqual(
+      expect.arrayContaining([
+        "/settings/notifications",
+        "/settings/notifications/plex",
+        "/settings/notifications/jellyfin",
+      ]),
+    );
+    expect(ids.filter((id) => id.includes("integrations"))).toEqual([]);
   });
 
   const flow = (step: string) => `/settings/subtitle-flow?step=${step}`;

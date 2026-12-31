@@ -31,6 +31,8 @@ const catalog = {
     { kind: "apprise", events: allEvents },
     { kind: "webhook", events: allEvents },
     { kind: "autoscan", events: subtitleEvents },
+    { kind: "plex", events: subtitleEvents },
+    { kind: "jellyfin", events: subtitleEvents },
   ],
 };
 
@@ -62,7 +64,19 @@ interface Call {
   body: unknown;
 }
 
-const setupServer = (initial: Destination.Item[] = []) => {
+const plex: Destination.Item = {
+  id: 3,
+  kind: "plex",
+  name: "Plex",
+  enabled: true,
+  config: {},
+  events: ["subtitle.downloaded"],
+};
+
+const setupServer = (
+  initial: Destination.Item[] = [],
+  general: Record<string, unknown> = {},
+) => {
   const state = { items: [...initial], calls: [] as Call[] };
 
   const record = async (request: Request) => {
@@ -76,7 +90,7 @@ const setupServer = (initial: Destination.Item[] = []) => {
   server.use(
     http.get("/api/system/settings", () =>
       HttpResponse.json({
-        general: { theme: "auto", instance_name: "Bazarr" },
+        general: { theme: "auto", instance_name: "Bazarr", ...general },
         notifications: { providers: [] },
       }),
     ),
@@ -142,6 +156,7 @@ describe("Notification destinations and events", () => {
   beforeEach(() => {
     queryClient.clear();
     cleanNotifications();
+    window.history.pushState({}, "", "/");
   });
 
   it("starts empty, with every event listed and no toggles", async () => {
@@ -160,24 +175,241 @@ describe("Notification destinations and events", () => {
     ).not.toBeInTheDocument();
   });
 
-  it("keeps the services list and the two options", async () => {
+  it("has no legacy services list, options or Save bar", async () => {
     setupServer();
     renderPage();
+    await screen.findByText("No destinations yet");
 
     expect(
-      await screen.findByText(
-        /These services still work and will move to destinations/,
-      ),
-    ).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Add" })).toBeInTheDocument();
+      screen.queryByText(/These services still work/),
+    ).not.toBeInTheDocument();
     expect(
-      screen.getByRole("switch", { name: "Silent for Manual Actions" }),
-    ).toBeInTheDocument();
+      screen.queryByRole("switch", { name: "Silent for Manual Actions" }),
+    ).not.toBeInTheDocument();
     expect(
-      screen.getByRole("switch", {
+      screen.queryByRole("switch", {
         name: "Notify when there are no missing subtitles",
       }),
+    ).not.toBeInTheDocument();
+    for (const name of [/^Save/, /^Discard/, "Add"]) {
+      expect(screen.queryByRole("button", { name })).not.toBeInTheDocument();
+    }
+  });
+
+  it.each([
+    ["Plex", "plex"],
+    ["Jellyfin", "jellyfin"],
+  ])("adds %s and opens its connection screen", async (label, kind) => {
+    const state = setupServer();
+    renderPage();
+    await screen.findByRole("button", { name: /^Subtitle deleted/ });
+
+    await openAdd(label);
+
+    await waitFor(() =>
+      expect(window.location.pathname).toBe(`/settings/notifications/${kind}`),
+    );
+    expect(state.calls).toEqual([
+      {
+        method: "POST",
+        id: null,
+        body: { kind, name: label, config: {}, events: subtitleEvents },
+      },
+    ]);
+  });
+
+  it("does not offer a media server that already exists", async () => {
+    setupServer([plex]);
+    renderPage();
+    await screen.findByRole("group", { name: "Destination Plex" });
+
+    await userEvent.click(
+      screen.getByRole("button", { name: "Add destination" }),
+    );
+    const dialog = within(await screen.findByRole("dialog"));
+
+    expect(
+      dialog.queryByRole("button", { name: /^Plex/ }),
+    ).not.toBeInTheDocument();
+    for (const kind of [/^Jellyfin/, /^Apprise/, /^Custom webhook/]) {
+      expect(dialog.getByRole("button", { name: kind })).toBeInTheDocument();
+    }
+  });
+
+  it("shows the message of a refused second media server", async () => {
+    setupServer();
+    server.use(
+      http.post("/api/system/destinations", () =>
+        HttpResponse.json(
+          { message: "There is already a Plex destination" },
+          { status: 409 },
+        ),
+      ),
+    );
+    renderPage();
+    await screen.findByRole("button", { name: /^Subtitle deleted/ });
+
+    const dialog = await openAdd("Plex");
+
+    expect(await dialog.findByRole("alert")).toHaveTextContent(
+      "There is already a Plex destination",
+    );
+    expect(
+      screen.getAllByText("There is already a Plex destination"),
+    ).toHaveLength(1);
+    expect(window.location.pathname).toBe("/");
+  });
+
+  it.each([
+    [true, "Connected"],
+    [false, "Not connected"],
+  ])(
+    "says on the card whether the server is connected (%s)",
+    async (used, text) => {
+      setupServer([plex], { use_plex: used });
+      renderPage();
+      await screen.findByRole("group", { name: "Destination Plex" });
+
+      expect(await card("Plex").findByText(text)).toBeInTheDocument();
+    },
+  );
+
+  it("opens the connection screen from a media server card", async () => {
+    setupServer([plex]);
+    renderPage();
+    await screen.findByRole("group", { name: "Destination Plex" });
+
+    await userEvent.click(
+      card("Plex").getByRole("button", { name: "Configure" }),
+    );
+
+    expect(window.location.pathname).toBe("/settings/notifications/plex");
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  });
+
+  it("tests the saved connection of a media server", async () => {
+    setupServer([plex]);
+    const tested: unknown[] = [];
+    server.use(
+      http.post("/api/system/destinations/test", async ({ request }) => {
+        tested.push(await request.json());
+        return tested.length === 1
+          ? new HttpResponse(null, { status: 204 })
+          : HttpResponse.json(
+              { message: "Cannot connect to plex:32400" },
+              { status: 502 },
+            );
+      }),
+    );
+    renderPage();
+    await screen.findByRole("group", { name: "Destination Plex" });
+    const test = card("Plex").getByRole("button", { name: "Test" });
+
+    await userEvent.click(test);
+    expect(
+      await card("Plex").findByText("Connection works."),
     ).toBeInTheDocument();
+
+    await userEvent.click(test);
+    expect(await card("Plex").findByRole("alert")).toHaveTextContent(
+      "Cannot connect to plex:32400",
+    );
+    expect(tested).toEqual([
+      { kind: "plex", config: {} },
+      { kind: "plex", config: {} },
+    ]);
+  });
+
+  it("offers a media server only the events it can receive", async () => {
+    setupServer([plex]);
+    renderPage();
+
+    expect(await findToggle("Plex", "Subtitle downloaded")).toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "Send No subtitle found to Plex" }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("says the server stays connected when its destination is removed", async () => {
+    const state = setupServer([plex]);
+    renderPage();
+    await screen.findByRole("group", { name: "Destination Plex" });
+
+    await userEvent.click(card("Plex").getByRole("button", { name: "Remove" }));
+    const dialog = within(await screen.findByRole("dialog"));
+    expect(dialog.getByText(/The server stays connected/)).toBeInTheDocument();
+    await userEvent.click(dialog.getByRole("button", { name: "Remove" }));
+
+    expect(await screen.findByText("No destinations yet")).toBeInTheDocument();
+    expect(state.calls).toEqual([{ method: "DELETE", id: "3", body: null }]);
+  });
+
+  const skipLabel =
+    "Do not send events caused by a manual search pick or an upload";
+
+  it.each([
+    ["Apprise service", "x://y", { url: "x://y" }],
+    [
+      "Custom webhook",
+      "https://example.com/h",
+      { url: "https://example.com/h", method: "POST" },
+    ],
+  ])("stores skip_manual on a %s destination", async (kind, url, config) => {
+    const state = setupServer();
+    renderPage();
+    const dialog = await openAdd(kind);
+
+    await userEvent.type(dialog.getByRole("textbox", { name: "URL" }), url);
+    await userEvent.click(dialog.getByRole("checkbox", { name: skipLabel }));
+    await userEvent.click(dialog.getByRole("button", { name: "Save" }));
+    await dialogClosed();
+
+    expect((state.calls[0].body as Destination.Input).config).toEqual({
+      ...config,
+      skip_manual: true,
+    });
+  });
+
+  it("turns skip_manual off and keeps settings the form does not show", async () => {
+    const migrated: Destination.Item = {
+      ...webhook,
+      config: {
+        url: "https://example.com/hook",
+        method: "GET",
+        skip_manual: true,
+        ...{ format: "external" },
+      },
+    };
+    const state = setupServer([migrated]);
+    renderPage();
+    await screen.findByRole("group", { name: "Destination Home hook" });
+    await userEvent.click(
+      card("Home hook").getByRole("button", { name: "Configure" }),
+    );
+    const dialog = within(await screen.findByRole("dialog"));
+    const checkbox = dialog.getByRole("checkbox", { name: skipLabel });
+    expect(checkbox).toBeChecked();
+
+    await userEvent.click(checkbox);
+    await userEvent.click(dialog.getByRole("button", { name: "Save" }));
+    await dialogClosed();
+
+    expect(state.calls[0].body).toEqual({
+      name: "Home hook",
+      config: {
+        url: "https://example.com/hook",
+        method: "GET",
+        format: "external",
+      },
+    });
+  });
+
+  it("has no skip_manual option for Autoscan", async () => {
+    setupServer();
+    renderPage();
+    const dialog = await openAdd("Autoscan");
+
+    expect(dialog.queryByRole("checkbox")).not.toBeInTheDocument();
   });
 
   it("adds an Apprise destination", async () => {
@@ -349,7 +581,10 @@ describe("Notification destinations and events", () => {
         tested.push(await request.json());
         return tested.length === 1
           ? new HttpResponse(null, { status: 204 })
-          : HttpResponse.json({ message: "HTTP 404" }, { status: 502 });
+          : HttpResponse.json(
+              { message: "example.com:443 answered HTTP 404" },
+              { status: 502 },
+            );
       }),
     );
     renderPage();
@@ -360,7 +595,13 @@ describe("Notification destinations and events", () => {
     expect(await dialog.findByText("Test sent.")).toBeInTheDocument();
 
     await userEvent.click(dialog.getByRole("button", { name: "Test" }));
-    expect(await dialog.findByText("HTTP 404")).toBeInTheDocument();
+    expect(await dialog.findByRole("alert")).toHaveTextContent(
+      "example.com:443 answered HTTP 404",
+    );
+    // The reason is said once, in the form, not also in a toast
+    expect(
+      screen.getAllByText("example.com:443 answered HTTP 404"),
+    ).toHaveLength(1);
     expect(tested[0]).toEqual({ kind: "apprise", config: { url: "x://y" } });
     expect(state.calls).toEqual([]);
   });

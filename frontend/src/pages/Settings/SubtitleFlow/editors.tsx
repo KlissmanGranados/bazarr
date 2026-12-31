@@ -66,6 +66,7 @@ import {
   partNames,
   whenText,
 } from "./flow";
+import PlaybackTrigger from "./PlaybackTrigger";
 import { TranslateStep } from "./TranslateStep";
 import { useFlowConfig } from "./useFlowConfig";
 import { useFlowSettings } from "./useFlowSettings";
@@ -368,6 +369,7 @@ const WhenEditor: FunctionComponent = () => {
           same flow on demand.
         </List.Item>
       </List>
+      <PlaybackTrigger />
       <UpgradeOptions />
     </>
   );

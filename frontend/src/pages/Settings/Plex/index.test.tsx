@@ -21,6 +21,7 @@ import { useInstanceName } from "@/apis/hooks/site";
 import { useSettingsMutation, useSystemSettings } from "@/apis/hooks/system";
 import { customRender, screen } from "@/tests";
 import SettingsPlexView from "./index";
+import WebhookSelector from "./WebhookSelector";
 
 vi.mock("@/apis/hooks/system", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/apis/hooks/system")>();
@@ -221,9 +222,10 @@ const setupMocks = (
 const renderPage = async (
   overrides?: Record<string, unknown>,
   hookOverrides?: HookOverrides,
+  ui = <SettingsPlexView />,
 ) => {
   setupMocks(overrides, hookOverrides);
-  const utils = customRender(<SettingsPlexView />);
+  const utils = customRender(ui);
   // Flush microtasks from void promises and Mantine Popover transitions
   await act(async () => {
     await Promise.resolve();
@@ -232,6 +234,12 @@ const renderPage = async (
   });
   return utils;
 };
+
+// The playback webhook is set up in Subtitle flow; it is tested on its own.
+const renderWebhooks = (
+  overrides?: Record<string, unknown>,
+  hookOverrides?: HookOverrides,
+) => renderPage(overrides, hookOverrides, <WebhookSelector label="Webhooks" />);
 
 describe("SettingsPlexView", async () => {
   beforeEach(() => {
@@ -292,6 +300,27 @@ describe("SettingsPlexView", async () => {
     expect(
       screen.queryByRole("heading", { name: "Automation" }),
     ).not.toBeInTheDocument();
+  });
+
+  it("leaves the playback webhook to Subtitle flow", async () => {
+    await renderPage(undefined, {
+      auth: {
+        data: { valid: true, authMethod: "oauth" },
+        isLoading: false,
+        error: null,
+      },
+      servers: { data: [availableServer], error: null },
+    });
+
+    expect(screen.queryByText("Webhooks")).not.toBeInTheDocument();
+    expect(mockedUsePlexWebhookListQuery).not.toHaveBeenCalled();
+    expect(screen.getByRole("link", { name: "Notifications" })).toHaveAttribute(
+      "href",
+      "/settings/notifications",
+    );
+    expect(
+      screen.getByRole("link", { name: "Back to notifications" }),
+    ).toHaveAttribute("href", "/settings/notifications");
   });
 
   it("should show Plex OAuth connect state when not authenticated", async () => {
@@ -528,7 +557,7 @@ describe("SettingsPlexView", async () => {
   });
 
   it("should show webhook creation when none exist", async () => {
-    await renderPage(undefined, {
+    await renderWebhooks(undefined, {
       auth: {
         data: { valid: true, authMethod: "oauth" },
         isLoading: false,
@@ -553,7 +582,7 @@ describe("SettingsPlexView", async () => {
   it("should create a webhook", async () => {
     mockCreateWebhook.mockResolvedValueOnce(undefined);
 
-    await renderPage(undefined, {
+    await renderWebhooks(undefined, {
       auth: {
         data: { valid: true, authMethod: "oauth" },
         isLoading: false,
@@ -579,7 +608,7 @@ describe("SettingsPlexView", async () => {
   it("should delete a webhook", async () => {
     mockDeleteWebhook.mockResolvedValueOnce(undefined);
 
-    await renderPage(undefined, {
+    await renderWebhooks(undefined, {
       auth: {
         data: { valid: true, authMethod: "oauth" },
         isLoading: false,
@@ -788,7 +817,7 @@ describe("SettingsPlexView", async () => {
   });
 
   it("should show a webhook error", async () => {
-    await renderPage(undefined, {
+    await renderWebhooks(undefined, {
       auth: {
         data: { valid: true, authMethod: "oauth" },
         isLoading: false,
@@ -805,7 +834,7 @@ describe("SettingsPlexView", async () => {
   });
 
   it("should disable webhook creation without Plex Pass", async () => {
-    await renderPage(undefined, {
+    await renderWebhooks(undefined, {
       auth: {
         data: { valid: true, authMethod: "oauth" },
         isLoading: false,
@@ -1148,7 +1177,7 @@ describe("SettingsPlexView", async () => {
   });
 
   it("should show a webhook loading state", async () => {
-    await renderPage(undefined, {
+    await renderWebhooks(undefined, {
       auth: {
         data: { valid: true, authMethod: "oauth" },
         isLoading: false,
@@ -1165,7 +1194,7 @@ describe("SettingsPlexView", async () => {
   });
 
   it("should sort the Bazarr webhook first in the list", async () => {
-    await renderPage(undefined, {
+    await renderWebhooks(undefined, {
       auth: {
         data: { valid: true, authMethod: "oauth" },
         isLoading: false,
@@ -1194,7 +1223,7 @@ describe("SettingsPlexView", async () => {
   it("should show an error notification when creating a webhook fails", async () => {
     mockCreateWebhook.mockRejectedValueOnce(new Error("create failed"));
 
-    await renderPage(undefined, {
+    await renderWebhooks(undefined, {
       auth: {
         data: { valid: true, authMethod: "oauth" },
         isLoading: false,
@@ -1228,7 +1257,7 @@ describe("SettingsPlexView", async () => {
   it("should show an error notification when deleting a webhook fails", async () => {
     mockDeleteWebhook.mockRejectedValueOnce(new Error("delete failed"));
 
-    await renderPage(undefined, {
+    await renderWebhooks(undefined, {
       auth: {
         data: { valid: true, authMethod: "oauth" },
         isLoading: false,
