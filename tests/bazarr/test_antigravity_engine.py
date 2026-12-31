@@ -289,6 +289,7 @@ def test_pipeline_cancel_does_not_fall_back(engine):
 @pytest.mark.parametrize('binary, expected', [('/usr/local/bin/agy', True), (None, False)])
 def test_lane_needs_the_cli_when_there_is_no_endpoint(engine, monkeypatch, binary, expected):
     monkeypatch.setitem(settings.general, 'use_whisper_fallback', True)
+    monkeypatch.setitem(settings.flow, 'audio_enabled', True)
     monkeypatch.setitem(settings.whisperai, 'endpoint', '')
     monkeypatch.setattr(pipeline.antigravity_cli, 'find_binary', lambda: binary)
 

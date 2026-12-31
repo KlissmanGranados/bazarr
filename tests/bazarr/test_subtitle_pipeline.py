@@ -3,9 +3,17 @@
 import os
 from types import SimpleNamespace
 
+import pytest
+
 from app.config import settings
 from subtitles.tools import pipeline
 from subtitles.tools.translate.auto_translate import EmbeddedSubtitleTrack, trigger_auto_translate_on_import
+
+
+@pytest.fixture(autouse=True)
+def _every_flow_step(monkeypatch):
+    for step in ('existing', 'search', 'translate', 'audio'):
+        monkeypatch.setitem(settings.flow, f'{step}_enabled', True)
 
 
 def _setup_video(tmp_path, name='Anime - S01E01.mkv'):

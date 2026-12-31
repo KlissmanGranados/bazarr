@@ -945,6 +945,7 @@ def save_settings(settings_items):
     flow_changed = False
 
     settings_items = convert_whisper_provider_items(settings_items)
+    posted_keys = {key for key, _ in settings_items}
 
     # Subzero Mods
     update_subzero = False
@@ -994,6 +995,11 @@ def save_settings(settings_items):
 
         if key.startswith('settings-flow-'):
             flow_changed = True
+
+        # The UI still edits the old Whisper switch, so it drives the audio step unless that step is posted too
+        if (key == 'settings-general-use_whisper_fallback' and value != settings.general.use_whisper_fallback
+                and 'settings-flow-audio_enabled' not in posted_keys):
+            settings.flow.audio_enabled = value
 
         if key == 'settings-general-default_und_audio_lang':
             undefined_audio_track_default_changed = True

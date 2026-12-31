@@ -127,7 +127,7 @@ def test_groq_job_reports_the_same_progress_stages(engine, monkeypatch):
     ('groq', '', 'http://whisper:9000', True),
 ])
 def test_lane_gate(monkeypatch, engine_name, key, endpoint, expected):
-    monkeypatch.setitem(settings.general, 'use_whisper_fallback', True)
+    monkeypatch.setitem(settings.flow, 'audio_enabled', True)
     monkeypatch.setitem(settings.whisperai, 'engine', engine_name)
     monkeypatch.setitem(settings.whisperai, 'groq_api_key', key)
     monkeypatch.setitem(settings.whisperai, 'endpoint', endpoint)
@@ -135,8 +135,9 @@ def test_lane_gate(monkeypatch, engine_name, key, endpoint, expected):
     assert pipeline._whisper_lane_available() is expected
 
 
-def test_lane_gate_needs_the_switch(monkeypatch):
-    monkeypatch.setitem(settings.general, 'use_whisper_fallback', False)
+def test_lane_gate_needs_the_audio_step(monkeypatch):
+    monkeypatch.setitem(settings.general, 'use_whisper_fallback', True)
+    monkeypatch.setitem(settings.flow, 'audio_enabled', False)
     monkeypatch.setitem(settings.whisperai, 'engine', 'groq')
     monkeypatch.setitem(settings.whisperai, 'groq_api_key', KEY)
 

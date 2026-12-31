@@ -19,7 +19,7 @@ def _missing_video_context(*_args, **_kwargs):
 
 @pytest.mark.parametrize('stage, call', [
     ('search', lambda: pipeline.run_pipeline_search_stage('episode', 7)),
-    ('whisper', lambda: pipeline.run_pipeline_whisper_stage('episode', 7, ['es'])),
+    ('audio', lambda: pipeline.run_pipeline_whisper_stage('episode', 7, ['es'])),
     ('translate', lambda: pipeline.run_pipeline_translate_stage('episode', 7, '/nope.en.srt', 'en', ['es'])),
 ])
 def test_stage_result_is_recorded_for_the_media(stage, call):

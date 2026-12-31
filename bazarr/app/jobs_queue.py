@@ -76,10 +76,15 @@ class Job:
     :type duration: int
     :ivar cancel_event: Event to cancel this job, initialized to None.
     :type cancel_event: Event
+    :ivar flow_step: Subtitle flow step the job is working on, None outside the flow.
+    :type flow_step: str
+    :ivar wait_for_sync: Whether a translation job is held while its source is being synchronized.
+    :type wait_for_sync: bool
     """
     def __init__(self, job_id: int, job_name: str, module: str, func: str, args: list = None, kwargs: dict = None,
                  is_progress: bool = False, is_signalr: bool = False, progress_max: int = 0, job_returned_value=None,
-                 is_cancellable: bool = False, queue_lane: str = None, media_key=None):
+                 is_cancellable: bool = False, queue_lane: str = None, media_key=None, flow_step: str = None,
+                 wait_for_sync: bool = True):
         self.job_id = job_id
         self.job_name = job_name
         self.module = module
@@ -99,6 +104,8 @@ class Job:
         self.duration = 0
         self.queue_lane = queue_lane
         self.media_key = media_key
+        self.flow_step = flow_step
+        self.wait_for_sync = wait_for_sync
 
     def __eq__(self, other):
         """
@@ -171,7 +178,8 @@ class JobsQueue:
 
     def feed_jobs_pending_queue(self, job_name, module, func, args: list = None, kwargs: dict = None,
                                 is_progress=False, is_signalr=False, progress_max: int = 0, is_cancellable=False,
-                                queue_lane: str = None, media_key=None, allow_handoff_from_job_id: int = None):
+                                queue_lane: str = None, media_key=None, allow_handoff_from_job_id: int = None,
+                                flow_step: str = None, wait_for_sync: bool = True):
         """
         Adds a new job to the pending jobs queue with specified details and triggers an event
         to notify about the queue update. Each job is uniquely identified by a job ID,
@@ -200,6 +208,8 @@ class JobsQueue:
         :type queue_lane: str | None
         :param media_key: Optional (media_type, media_id) key enforcing single-stage execution per media item.
         :param allow_handoff_from_job_id: Optional running job ID allowed to enqueue the next stage for its media_key.
+        :param flow_step: Optional subtitle flow step the job starts with.
+        :param wait_for_sync: Hold a translation job while its source is being synchronized, defaults to True.
         :return: The unique job ID assigned to the newly queued job.
         :rtype: int | bool
         """
@@ -232,7 +242,9 @@ class JobsQueue:
                     progress_max=progress_max,
                     is_cancellable=is_cancellable,
                     queue_lane=queue_lane,
-                    media_key=media_key)
+                    media_key=media_key,
+                    flow_step=flow_step,
+                    wait_for_sync=wait_for_sync)
             )
 
         logging.debug(f"Task {job_name} ({new_job_id}) added to queue")
@@ -745,7 +757,8 @@ class JobsQueue:
                 if running_job.media_key is not None:
                     running_media_keys.add(running_job.media_key)
 
-            # A translation keeps the timings of its source, so it waits until that file is synchronized.
+            # A translation keeps the timings of its source, so it waits until that file is synchronized, unless the
+            # subtitle flow is configured not to.
             paths_to_sync = {job.kwargs.get('srt_path') for job in running_jobs + list(self.jobs_pending_queue)
                              if job.is_sync}
 
@@ -760,7 +773,7 @@ class JobsQueue:
                     continue
                 if job.media_key is not None and job.media_key in running_media_keys:
                     continue
-                if job.translation_source and job.translation_source in paths_to_sync:
+                if job.wait_for_sync and job.translation_source and job.translation_source in paths_to_sync:
                     continue
                 if job.queue_lane in LANE_CONCURRENCY_LIMITS:
                     if running_by_lane.get(job.queue_lane, 0) >= LANE_CONCURRENCY_LIMITS[job.queue_lane]:

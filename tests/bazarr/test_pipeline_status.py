@@ -199,7 +199,7 @@ def test_api_endpoint_returns_flow_status(api_client, api_key, env):
 
     assert response.status_code == 200
     data = {item['id']: item for item in response.json['data']}
-    assert set(data[1]) == {'id', 'state', 'lane', 'position', 'next_attempt_at', 'missing', 'last', 'reasons'}
+    assert set(data[1]) == {'id', 'state', 'lane', 'step', 'position', 'next_attempt_at', 'missing', 'last', 'reasons'}
     assert (data[1]['state'], data[1]['lane'], data[1]['position']) == ('queued', 'search', 1)
     assert data[2]['state'] == 'resolved'
 

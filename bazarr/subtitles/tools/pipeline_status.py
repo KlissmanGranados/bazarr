@@ -1,7 +1,7 @@
 # coding=utf-8
 """In-memory view of where each media item is in the subtitle flow.
 
-Last stage outcomes are kept in memory only (lost on restart, like the jobs queue). Everything else is derived on
+A stage is identified by its flow step id. Last stage outcomes are kept in memory only (lost on restart, like the jobs queue). Everything else is derived on
 demand from the missing-subtitles state, the adaptive search policy and the live jobs queue.
 """
 
@@ -12,8 +12,6 @@ from app.jobs_queue import jobs_queue
 from subtitles.adaptive_searching import get_adaptive_search_policy, get_active_search_languages, get_attempt_windows
 from subtitles.wanted_state import get_failed_attempt_pairs, get_missing_languages_map
 
-STAGES = ('search', 'translate', 'whisper')
-
 # Queue and wanted-state tables name episodes 'series'; the pipeline and its jobs name them 'episode'.
 _WANTED_STATE_MEDIA_TYPE = {'episode': 'series', 'movie': 'movie'}
 
@@ -21,6 +19,8 @@ _STATUS_REASONS = {
     'resolved': 'Subtitle found online or on disk',
     'queued_translate': 'Source subtitle found; waiting for translation',
     'queued_whisper': 'No subtitle online or on disk; waiting to generate it from audio',
+    'queued_search': 'Waiting to search for the subtitle',
+    'no_result': 'No step of the subtitle flow could produce the subtitle',
     'no_source': 'No subtitle online or on disk, and generating from audio is not available',
     'no_targets': 'No missing languages to look for',
     'missing_video': 'Video file not found',
@@ -63,7 +63,7 @@ def _reason_for(last):
 
 
 def _queue_snapshot(media_type):
-    """Return {media_id: (state, lane, position)} for the given media type from the live jobs queue."""
+    """Return {media_id: (state, lane, position, step)} for the given media type from the live jobs queue."""
     snapshot = {}
     with jobs_queue._queue_lock:
         running = list(jobs_queue.jobs_running_queue)
@@ -72,7 +72,7 @@ def _queue_snapshot(media_type):
     for job in running:
         key = job.media_key
         if key and key[0] == media_type:
-            snapshot[int(key[1])] = ('running', job.queue_lane, None)
+            snapshot[int(key[1])] = ('running', job.queue_lane, None, getattr(job, 'flow_step', None))
 
     lane_counts = {}
     for job in pending:
@@ -80,7 +80,7 @@ def _queue_snapshot(media_type):
         lane_counts[lane] = lane_counts.get(lane, 0) + 1
         key = job.media_key
         if key and key[0] == media_type and int(key[1]) not in snapshot:
-            snapshot[int(key[1])] = ('queued', lane, lane_counts[lane])
+            snapshot[int(key[1])] = ('queued', lane, lane_counts[lane], getattr(job, 'flow_step', None))
     return snapshot
 
 
@@ -119,7 +119,7 @@ def get_flow_status(media_type: str, media_ids) -> dict:
     for media_id in media_ids:
         missing = list(missing_map.get(media_id, []))
         last = _last_outcome(media_type, media_id)
-        queue_state, lane, position = queue.get(media_id, (None, None, None))
+        queue_state, lane, position, step = queue.get(media_id, (None, None, None, None))
         next_attempt_at = None
 
         if queue_state is not None:
@@ -134,6 +134,7 @@ def get_flow_status(media_type: str, media_ids) -> dict:
             'id': media_id,
             'state': state,
             'lane': lane,
+            'step': step,
             'position': position,
             'next_attempt_at': next_attempt_at,
             'missing': missing,

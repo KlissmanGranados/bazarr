@@ -7,6 +7,7 @@ import time
 
 import pytest
 
+from app.config import settings
 from app.jobs_queue import JobCanceled
 from subtitles.embedded import EmbeddedSubtitlesExtractionError
 from subtitles.tools import pipeline
@@ -71,6 +72,8 @@ def stage(tmp_path, monkeypatch):
     video = tmp_path / 'V.mkv'
     video.write_bytes(b'x')
     queued = []
+    monkeypatch.setitem(settings.flow, 'translate_enabled', True)
+    monkeypatch.setitem(settings.flow, 'audio_enabled', True)
     monkeypatch.setattr(pipeline, '_load_media_context', lambda *_a: (None, str(video), 'V'))
     monkeypatch.setattr(pipeline, '_load_existing_subtitles', lambda *_a: [])
     monkeypatch.setattr(pipeline, '_configured_sources_for_target', lambda _t: ['fr'])

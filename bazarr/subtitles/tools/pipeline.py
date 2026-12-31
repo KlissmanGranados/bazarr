@@ -8,6 +8,7 @@ import shutil
 import tempfile
 import threading
 import time
+from dataclasses import dataclass, field
 from types import SimpleNamespace
 from typing import Iterable, Optional
 
@@ -18,7 +19,7 @@ from subzero.language import Language
 from app.config import settings
 from app.jobs_queue import JobCanceled, jobs_queue
 from subtitles.embedded import EmbeddedSubtitlesExtractionError
-from subtitles.tools import antigravity_cli, antigravity_transcriber, groq_transcriber
+from subtitles.tools import antigravity_cli, antigravity_transcriber, flow_config, groq_transcriber
 from languages.get_languages import alpha2_from_alpha3, alpha3_from_alpha2
 from subtitles.tools.translate.auto_translate import (
     AUTO_SOURCE_LANG,
@@ -502,8 +503,8 @@ def _audio_engine_label() -> str:
 
 
 def _whisper_lane_available() -> bool:
-    """The Whisper lane needs the switch on plus a usable cloud engine or a local endpoint."""
-    if not settings.general.use_whisper_fallback:
+    """The Whisper lane needs the audio step enabled plus a usable cloud engine or a local endpoint."""
+    if 'audio' not in flow_config.effective_order():
         return False
     endpoint, cloud_engine = _whisper_engine_settings()
     return bool(endpoint or cloud_engine)
@@ -621,6 +622,230 @@ def _transcribe_with_whisper_service(
         provider.terminate()
 
 
+# The flow runs one step at a time over the languages still missing. Consecutive steps of the same lane share a job;
+# a step of another lane is handed off to a new job, which gets the steps already done in ``flow_done``.
+
+
+@dataclass
+class _FlowRun:
+    """State of the flow while one job runs it."""
+    media_type: str
+    media_id: int
+    metadata: object
+    video_path: str
+    existing_subtitles: list
+    trigger: str = 'import'
+    job_id: Optional[int] = None
+    done: list = field(default_factory=list)
+    resolved: list = field(default_factory=list)
+    last_step: Optional[str] = None
+
+    @property
+    def label(self) -> str:
+        return _media_display_label(self.media_type, int(self.media_id), metadata=self.metadata,
+                                    video_path=self.video_path)
+
+
+def _remaining_steps(done: Iterable[str]) -> list[str]:
+    return [step for step in flow_config.effective_order() if step not in done]
+
+
+def _enter_step(run: _FlowRun, step: str) -> None:
+    jobs_queue.raise_if_cancel_requested(run.job_id)
+    run.last_step = step
+    job = jobs_queue.get_job(run.job_id)
+    if job is not None:
+        job.flow_step = step
+
+
+def _resolve_targets(media_type: str, media_id: int, target_languages: Optional[Iterable[str]]) -> list[str]:
+    """Requested languages, else the ones Bazarr reports as missing, else the auto-translate pair destinations."""
+    targets = _normalize_target_list(target_languages)
+    if not targets:
+        targets = _missing_target_languages(media_type, int(media_id))
+    if not targets:
+        # Fall back to configured auto_translate_pairs destinations when DB missing_subtitles is empty
+        pairs = parse_auto_translate_pairs(getattr(settings.translator, 'auto_translate_pairs', []) or [])
+        targets = _normalize_target_list([dst for _, dst in pairs])
+    return targets
+
+
+def _drop_targets_on_disk(run: _FlowRun, targets: list[str]) -> list[str]:
+    """Targets not yet on disk (.target, .Whisper.target, .Translated.target)."""
+    return [target for target in targets
+            if not has_target_subtitle(run.video_path, target, run.existing_subtitles)]
+
+
+def _run_existing_step(run: _FlowRun, targets: list[str]) -> list[str]:
+    """Extract and persist an embedded track in the target language."""
+    remaining = []
+    for target in targets:
+        jobs_queue.raise_if_cancel_requested(run.job_id)
+        embedded_target = find_embedded_source_track(run.video_path, target)
+        if embedded_target is not None:
+            persisted = extract_and_persist_embedded_subtitle(run.video_path, embedded_target, lang_code2=target,
+                                                              job_id=run.job_id)
+            if persisted:
+                run.resolved.append(persisted)
+                _notify_postprocess(persisted, run.media_type, run.metadata, int(run.media_id))
+                continue
+        remaining.append(target)
+    return remaining
+
+
+def _run_search_step(run: _FlowRun, targets: list[str]) -> list[str]:
+    """Search online providers, without Whisper, for the target language."""
+    remaining = []
+    for target in targets:
+        jobs_queue.raise_if_cancel_requested(run.job_id)
+        downloaded_target = _search_online_without_whisper(
+            media_type=run.media_type,
+            media_id=int(run.media_id),
+            video_path=run.video_path,
+            lang_code2=target,
+            metadata=run.metadata,
+            job_id=run.job_id,
+        )
+        if downloaded_target:
+            run.resolved.append(downloaded_target)
+            continue
+        remaining.append(target)
+    return remaining
+
+
+# Steps that run to completion inside a search-lane job
+_SEARCH_LANE_STEPS = {'existing': _run_existing_step, 'search': _run_search_step}
+
+
+def _resolve_translation_source(run: _FlowRun, targets: list[str]) -> Optional[tuple[str, str]]:
+    """Return (path, code2) of a subtitle the missing targets can be translated from, or None."""
+    search_enabled = 'search' in flow_config.effective_order()
+
+    for target in targets:
+        sources = _configured_sources_for_target(target) or [AUTO_SOURCE_LANG]
+
+        # Existing external source on disk (human > .Whisper > .Translated)
+        for src in sources:
+            ext_src = find_external_source_subtitle(
+                run.video_path, src, existing_subtitles=run.existing_subtitles, exclude_code2=target
+            )
+            if ext_src is not None:
+                return ext_src.path, ext_src.language_code2 or src
+
+        # Compatible embedded track in configured source language -> extract & persist
+        for src in sources:
+            emb_src = find_embedded_source_track(run.video_path, src, exclude_code2=target)
+            if emb_src is not None:
+                persisted_src = extract_and_persist_embedded_subtitle(
+                    run.video_path, emb_src,
+                    lang_code2=emb_src.language_code2 or (None if src == AUTO_SOURCE_LANG else src),
+                    job_id=run.job_id,
+                )
+                if persisted_src:
+                    _notify_postprocess(persisted_src, run.media_type, run.metadata, int(run.media_id))
+                    return persisted_src, emb_src.language_code2 or src
+
+        # Online providers WITHOUT Whisper for explicit configured source languages
+        if not search_enabled:
+            continue
+        for src in sources:
+            if src == AUTO_SOURCE_LANG:
+                continue
+            downloaded_src = _search_online_without_whisper(
+                media_type=run.media_type,
+                media_id=int(run.media_id),
+                video_path=run.video_path,
+                lang_code2=src,
+                metadata=run.metadata,
+                job_id=run.job_id,
+            )
+            if downloaded_src:
+                return downloaded_src, src
+
+    return None
+
+
+def _enqueue_flow_job(run: _FlowRun, job_name: str, func: str, kwargs: dict, lane: str, step: str,
+                      wait_for_sync: bool = True) -> None:
+    jobs_queue.feed_jobs_pending_queue(
+        job_name=job_name,
+        module='subtitles.tools.pipeline',
+        func=func,
+        args=[],
+        kwargs={'media_type': run.media_type, 'media_id': int(run.media_id), **kwargs,
+                'flow_done': list(run.done)},
+        is_progress=True,
+        is_cancellable=True,
+        queue_lane=lane,
+        media_key=(run.media_type, int(run.media_id)),
+        allow_handoff_from_job_id=run.job_id,
+        flow_step=step,
+        wait_for_sync=wait_for_sync,
+    )
+
+
+def _enqueue_translation(run: _FlowRun, source_path: str, source_lang: str, targets: list[str], step: str,
+                         wait_for_sync: bool) -> None:
+    _enqueue_flow_job(
+        run,
+        job_name=f'[Translate] {run.label} ({source_lang}->{",".join(targets)})',
+        func='run_pipeline_translate_stage',
+        kwargs={'source_path': source_path, 'source_lang': source_lang, 'target_languages': targets},
+        lane='translate',
+        step=step,
+        wait_for_sync=wait_for_sync,
+    )
+
+
+def _continue_flow(run: _FlowRun, targets: list[str], lane: str) -> dict:
+    """Run the steps left for the missing targets from a job of ``lane``, handing off when a step needs another."""
+    for step in _remaining_steps(run.done):
+        if not targets:
+            break
+        if step == 'audio':
+            if not _whisper_lane_available():
+                continue
+            _enqueue_flow_job(
+                run,
+                job_name=f'[{_audio_engine_label()}] {run.label}',
+                func='run_pipeline_whisper_stage',
+                kwargs={'target_languages': targets, 'trigger': run.trigger},
+                lane='whisper',
+                step=step,
+            )
+            return {'status': 'queued_whisper', 'resolved': run.resolved, 'next_stage': 'whisper'}
+        if step == 'translate':
+            # The source is resolved here so the translation job knows which file it consumes.
+            _enter_step(run, step)
+            source = _resolve_translation_source(run, targets)
+            run.done.append(step)
+            if source:
+                _enqueue_translation(run, source[0], source[1], targets, step, flow_config.waits_for_sync(step))
+                return {'status': 'queued_translate', 'resolved': run.resolved, 'next_stage': 'translate'}
+            continue
+        if lane != 'search':
+            _enqueue_flow_job(
+                run,
+                job_name=f'[Search] {run.label}',
+                func='run_pipeline_search_stage',
+                kwargs={'target_languages': targets, 'trigger': run.trigger},
+                lane='search',
+                step=step,
+            )
+            return {'status': 'queued_search', 'resolved': run.resolved, 'next_stage': 'search'}
+        _enter_step(run, step)
+        targets = _SEARCH_LANE_STEPS[step](run, targets)
+        run.done.append(step)
+
+    if not targets:
+        status = 'resolved'
+    elif lane == 'search' and flow_config.effective_order():
+        status = 'no_source'
+    else:
+        status = 'no_result'
+    return {'status': status, 'resolved': run.resolved, 'next_stage': None}
+
+
 def enqueue_subtitle_pipeline(
     media_type: str,
     media_id: int,
@@ -628,7 +853,7 @@ def enqueue_subtitle_pipeline(
     trigger: str = 'import',
     is_signalr: bool = False,
 ):
-    """Enqueue the unified subtitle pipeline starting in the high-priority 'search' lane."""
+    """Enqueue the subtitle flow in the lane of its first step."""
     media_key = (media_type, int(media_id))
     metadata = None
     video_path = ''
@@ -638,22 +863,32 @@ def enqueue_subtitle_pipeline(
         logger.debug('Unable to preload metadata for pipeline job name (%s:%s)', media_type, media_id)
 
     label = _media_display_label(media_type, int(media_id), metadata=metadata, video_path=video_path)
+    steps = [step for step in flow_config.effective_order() if step != 'audio' or _whisper_lane_available()]
+    first_step = steps[0] if steps else None
+    kwargs = {
+        'media_type': media_type,
+        'media_id': int(media_id),
+        'target_languages': _normalize_target_list(target_languages) if target_languages else None,
+        'trigger': trigger,
+    }
+    if first_step == 'audio':
+        job_name, func, lane = f'[{_audio_engine_label()}] {label}', 'run_pipeline_whisper_stage', 'whisper'
+        kwargs['flow_done'] = []
+    else:
+        # A first translate step also starts here: its source is resolved before the translation job is queued.
+        job_name, func, lane = f'[Search] {label}', 'run_pipeline_search_stage', 'search'
     return jobs_queue.feed_jobs_pending_queue(
-        job_name=f'[Search] {label}',
+        job_name=job_name,
         module='subtitles.tools.pipeline',
-        func='run_pipeline_search_stage',
+        func=func,
         args=[],
-        kwargs={
-            'media_type': media_type,
-            'media_id': int(media_id),
-            'target_languages': _normalize_target_list(target_languages) if target_languages else None,
-            'trigger': trigger,
-        },
+        kwargs=kwargs,
         is_progress=True,
         is_signalr=is_signalr,
         is_cancellable=True,
-        queue_lane='search',
+        queue_lane=lane,
         media_key=media_key,
+        flow_step=first_step,
     )
 
 
@@ -670,17 +905,18 @@ def trigger_subtitle_pipeline_on_import(media_type: str, media_id: int, is_signa
     return bool(job_id)
 
 
-def _records_outcome(stage: str):
-    """Record each stage result for the per-media flow status; a status-store failure never breaks the stage."""
+def _records_outcome(default_step: str):
+    """Record each job result for the per-media flow status; a status-store failure never breaks the job."""
     def decorator(func):
         @functools.wraps(func)
         def wrapper(media_type, media_id, *args, **kwargs):
             result = func(media_type, media_id, *args, **kwargs)
             try:
                 from subtitles.tools import pipeline_status
-                pipeline_status.record_stage_outcome(media_type, media_id, stage, result)
+                pipeline_status.record_stage_outcome(media_type, media_id, result.get('step') or default_step,
+                                                     result)
             except Exception:
-                logger.debug('Could not record %s stage outcome for %s %s', stage, media_type, media_id,
+                logger.debug('Could not record %s step outcome for %s %s', default_step, media_type, media_id,
                              exc_info=True)
             return result
         return wrapper
@@ -694,156 +930,24 @@ def run_pipeline_search_stage(
     target_languages: Optional[Iterable[str]] = None,
     trigger: str = 'import',
     job_id: Optional[int] = None,
+    flow_done: Optional[Iterable[str]] = None,
 ) -> dict:
-    """Stage 1-3c (lane='search'): local/embedded target -> online target (no Whisper) -> source resolution -> handoff."""
+    """Search-lane job (lane='search'): run the flow from the first step not yet done."""
     jobs_queue.raise_if_cancel_requested(job_id)
     metadata, video_path, _ = _load_media_context(media_type, int(media_id))
     if not video_path or not os.path.isfile(video_path):
         return {'status': 'missing_video', 'resolved': [], 'next_stage': None}
-    existing_subtitles = _load_existing_subtitles(media_type, int(media_id))
+    run = _FlowRun(media_type, int(media_id), metadata, video_path,
+                   _load_existing_subtitles(media_type, int(media_id)), trigger=trigger, job_id=job_id,
+                   done=list(flow_done or []))
 
-    targets = _normalize_target_list(target_languages)
-    if not targets:
-        targets = _missing_target_languages(media_type, int(media_id))
-    if not targets:
-        # Fall back to configured auto_translate_pairs destinations when DB missing_subtitles is empty
-        pairs = parse_auto_translate_pairs(getattr(settings.translator, 'auto_translate_pairs', []) or [])
-        targets = _normalize_target_list([dst for _, dst in pairs])
+    targets = _resolve_targets(media_type, media_id, target_languages)
     if not targets:
         return {'status': 'no_targets', 'resolved': [], 'next_stage': None}
 
-    resolved_paths: list[str] = []
-    remaining_targets: list[str] = []
-
-    for target in targets:
-        jobs_queue.raise_if_cancel_requested(job_id)
-        # Step 1: Already present on disk (.target, .Whisper.target, .Translated.target)
-        if has_target_subtitle(video_path, target, existing_subtitles):
-            continue
-
-        # Step 1b: Embedded subtitle directly in target language -> extract & persist
-        embedded_target = find_embedded_source_track(video_path, target)
-        if embedded_target is not None:
-            persisted = extract_and_persist_embedded_subtitle(video_path, embedded_target, lang_code2=target, job_id=job_id)
-            if persisted:
-                resolved_paths.append(persisted)
-                _notify_postprocess(persisted, media_type, metadata, int(media_id))
-                continue
-
-        # Step 2: Online providers WITHOUT Whisper for target language
-        downloaded_target = _search_online_without_whisper(
-            media_type=media_type,
-            media_id=int(media_id),
-            video_path=video_path,
-            lang_code2=target,
-            metadata=metadata,
-            job_id=job_id,
-        )
-        if downloaded_target:
-            resolved_paths.append(downloaded_target)
-            continue
-
-        remaining_targets.append(target)
-
-    if not remaining_targets:
-        return {'status': 'resolved', 'resolved': resolved_paths, 'next_stage': None}
-
-    # Step 3: Resolve a reusable source subtitle (3a external -> 3b embedded persisted -> 3c online source -> 3d Whisper)
-    label = _media_display_label(media_type, int(media_id), metadata=metadata, video_path=video_path)
-    media_key = (media_type, int(media_id))
-
-    for target in remaining_targets:
-        sources = _configured_sources_for_target(target) or [AUTO_SOURCE_LANG]
-        chosen_path = None
-        chosen_lang = None
-
-        # 3a: Existing external source on disk (human > .Whisper > .Translated)
-        for src in sources:
-            ext_src = find_external_source_subtitle(
-                video_path, src, existing_subtitles=existing_subtitles, exclude_code2=target
-            )
-            if ext_src is not None:
-                chosen_path = ext_src.path
-                chosen_lang = ext_src.language_code2 or (AUTO_SOURCE_LANG if src == AUTO_SOURCE_LANG else src)
-                break
-
-        # 3b: Compatible embedded track in configured source language -> extract & persist
-        if not chosen_path:
-            for src in sources:
-                emb_src = find_embedded_source_track(video_path, src, exclude_code2=target)
-                if emb_src is not None:
-                    persisted_src = extract_and_persist_embedded_subtitle(
-                        video_path, emb_src,
-                        lang_code2=emb_src.language_code2 or (None if src == AUTO_SOURCE_LANG else src),
-                        job_id=job_id,
-                    )
-                    if persisted_src:
-                        chosen_path = persisted_src
-                        chosen_lang = emb_src.language_code2 or (AUTO_SOURCE_LANG if src == AUTO_SOURCE_LANG else src)
-                        _notify_postprocess(persisted_src, media_type, metadata, int(media_id))
-                        break
-
-        # 3c: Online providers WITHOUT Whisper for explicit configured source languages
-        if not chosen_path:
-            for src in sources:
-                if src == AUTO_SOURCE_LANG:
-                    continue
-                downloaded_src = _search_online_without_whisper(
-                    media_type=media_type,
-                    media_id=int(media_id),
-                    video_path=video_path,
-                    lang_code2=src,
-                    metadata=metadata,
-                    job_id=job_id,
-                )
-                if downloaded_src:
-                    chosen_path = downloaded_src
-                    chosen_lang = src
-                    break
-
-        if chosen_path:
-            jobs_queue.feed_jobs_pending_queue(
-                job_name=f'[Translate] {label} ({chosen_lang}->{",".join(remaining_targets)})',
-                module='subtitles.tools.pipeline',
-                func='run_pipeline_translate_stage',
-                args=[],
-                kwargs={
-                    'media_type': media_type,
-                    'media_id': int(media_id),
-                    'source_path': chosen_path,
-                    'source_lang': chosen_lang or AUTO_SOURCE_LANG,
-                    'target_languages': remaining_targets,
-                },
-                is_progress=True,
-                is_cancellable=True,
-                queue_lane='translate',
-                media_key=media_key,
-                allow_handoff_from_job_id=job_id,
-            )
-            return {'status': 'queued_translate', 'resolved': resolved_paths, 'next_stage': 'translate'}
-
-    # 3d: No source available anywhere -> hand off to Whisper lane (concurrency=1, low priority)
-    if _whisper_lane_available():
-        jobs_queue.feed_jobs_pending_queue(
-            job_name=f'[{_audio_engine_label()}] {label}',
-            module='subtitles.tools.pipeline',
-            func='run_pipeline_whisper_stage',
-            args=[],
-            kwargs={
-                'media_type': media_type,
-                'media_id': int(media_id),
-                'target_languages': remaining_targets,
-                'trigger': trigger,
-            },
-            is_progress=True,
-            is_cancellable=True,
-            queue_lane='whisper',
-            media_key=media_key,
-            allow_handoff_from_job_id=job_id,
-        )
-        return {'status': 'queued_whisper', 'resolved': resolved_paths, 'next_stage': 'whisper'}
-
-    return {'status': 'no_source', 'resolved': resolved_paths, 'next_stage': None}
+    result = _continue_flow(run, _drop_targets_on_disk(run, targets), 'search')
+    result['step'] = run.last_step
+    return result
 
 
 def _whisper_path_for(video_path: str, lang_code2: str) -> str:
@@ -864,98 +968,107 @@ def _find_existing_whisper_subtitle(video_path: str) -> tuple[Optional[str], Opt
     return None, None
 
 
-@_records_outcome('whisper')
-def run_pipeline_whisper_stage(
-    media_type: str,
-    media_id: int,
-    target_languages: Iterable[str],
-    trigger: str = 'import',
-    job_id: Optional[int] = None,
-) -> dict:
-    """Stage 3d (lane='whisper', concurrency=1): run Whisper on the main audio and persist Video.Whisper.<lang>.srt.
+def _transcribe_and_persist(run: _FlowRun, targets: list[str]) -> tuple[Optional[str], Optional[str], str]:
+    """Return (whisper_path, code2, failure status) of Video.Whisper.<lang>.srt, transcribing only if needed.
 
     Whisper always transcribes in the audio language (the track's, else the engine-detected one).
     """
-    jobs_queue.raise_if_cancel_requested(job_id)
-    metadata, video_path, _ = _load_media_context(media_type, int(media_id))
-    if not video_path or not os.path.isfile(video_path):
-        return {'status': 'missing_video', 'whisper_path': None, 'next_stage': None}
-
-    existing_subtitles = _load_existing_subtitles(media_type, int(media_id))
-    targets = [
-        target for target in _normalize_target_list(target_languages)
-        if not has_target_subtitle(video_path, target, existing_subtitles)
-    ]
-    if not targets:
-        # Every target appeared while this job waited in the Whisper lane: nothing left to transcribe.
-        return {'status': 'already_resolved', 'whisper_path': None, 'next_stage': None}
-    preferred_audio_lang = _normalize_code2(_whisper_audio_language(metadata, targets))
+    preferred_audio_lang = _normalize_code2(_whisper_audio_language(run.metadata, targets))
 
     whisper_path, existing_lang = None, None
     for candidate in dict.fromkeys(c for c in (preferred_audio_lang,) if c):
-        candidate_path = _whisper_path_for(video_path, candidate)
+        candidate_path = _whisper_path_for(run.video_path, candidate)
         if os.path.isfile(candidate_path):
             whisper_path, existing_lang = candidate_path, candidate
             break
     if not existing_lang:
         # Any earlier Whisper output for this video (e.g. a native transcription) avoids running Whisper again.
-        whisper_path, existing_lang = _find_existing_whisper_subtitle(video_path)
+        whisper_path, existing_lang = _find_existing_whisper_subtitle(run.video_path)
     if whisper_path and existing_lang:
         # A previous run already transcribed this audio: reuse it instead of re-running Whisper.
-        lang_code2 = existing_lang
         logger.info('Pipeline reusing existing audio transcription: %s', whisper_path)
-    else:
-        srt_text, output_code2 = _transcribe_with_whisper_service(
-            video_path=video_path,
-            preferred_audio_lang=preferred_audio_lang,
-            job_id=job_id,
-            target_languages=targets,
-        )
-        # A job canceled while Whisper was transcribing must not write a subtitle or queue a translation.
-        jobs_queue.raise_if_cancel_requested(job_id)
-        if not srt_text:
-            return {'status': 'whisper_empty', 'whisper_path': None, 'next_stage': None}
+        return whisper_path, existing_lang, ''
 
-        lang_code2 = _normalize_code2(output_code2)
-        if not lang_code2:
-            logger.warning('Pipeline Whisper could not determine the audio language for %s; nothing written',
-                           video_path)
-            return {'status': 'whisper_unknown_language', 'whisper_path': None, 'next_stage': None}
-        whisper_path = _whisper_path_for(video_path, lang_code2)
-        if os.path.isfile(whisper_path):
-            # Never overwrite an intermediate subtitle that is already on disk.
-            logger.info('Pipeline keeping existing audio transcription: %s', whisper_path)
-        else:
-            os.makedirs(os.path.dirname(whisper_path) or '.', exist_ok=True)
-            with open(whisper_path, 'x', encoding='utf-8') as fh:
-                fh.write(srt_text)
-            logger.info('Pipeline persisted audio transcription: %s (lang=%s)', whisper_path, lang_code2)
-            _notify_postprocess(whisper_path, media_type, metadata, int(media_id))
+    srt_text, output_code2 = _transcribe_with_whisper_service(
+        video_path=run.video_path,
+        preferred_audio_lang=preferred_audio_lang,
+        job_id=run.job_id,
+        target_languages=targets,
+    )
+    # A job canceled while Whisper was transcribing must not write a subtitle or queue a translation.
+    jobs_queue.raise_if_cancel_requested(run.job_id)
+    if not srt_text:
+        return None, None, 'whisper_empty'
+
+    lang_code2 = _normalize_code2(output_code2)
+    if not lang_code2:
+        logger.warning('Pipeline Whisper could not determine the audio language for %s; nothing written',
+                       run.video_path)
+        return None, None, 'whisper_unknown_language'
+    whisper_path = _whisper_path_for(run.video_path, lang_code2)
+    if os.path.isfile(whisper_path):
+        # Never overwrite an intermediate subtitle that is already on disk.
+        logger.info('Pipeline keeping existing audio transcription: %s', whisper_path)
+    else:
+        os.makedirs(os.path.dirname(whisper_path) or '.', exist_ok=True)
+        with open(whisper_path, 'x', encoding='utf-8') as fh:
+            fh.write(srt_text)
+        logger.info('Pipeline persisted audio transcription: %s (lang=%s)', whisper_path, lang_code2)
+        _notify_postprocess(whisper_path, run.media_type, run.metadata, int(run.media_id))
+    return whisper_path, lang_code2, ''
+
+
+@_records_outcome('audio')
+def run_pipeline_whisper_stage(
+    media_type: str,
+    media_id: int,
+    target_languages: Optional[Iterable[str]],
+    trigger: str = 'import',
+    job_id: Optional[int] = None,
+    flow_done: Optional[Iterable[str]] = None,
+) -> dict:
+    """Audio step (lane='whisper', concurrency=1): transcribe the main audio and translate it if needed."""
+    jobs_queue.raise_if_cancel_requested(job_id)
+    metadata, video_path, _ = _load_media_context(media_type, int(media_id))
+    if not video_path or not os.path.isfile(video_path):
+        return {'status': 'missing_video', 'whisper_path': None, 'next_stage': None}
+
+    order = flow_config.effective_order()
+    queued_by_flow = flow_done is not None
+    if not queued_by_flow:
+        flow_done = order[:order.index('audio')] if 'audio' in order else order
+    run = _FlowRun(media_type, int(media_id), metadata, video_path,
+                   _load_existing_subtitles(media_type, int(media_id)), trigger=trigger, job_id=job_id,
+                   done=list(flow_done))
+
+    targets = _drop_targets_on_disk(run, _resolve_targets(media_type, media_id, target_languages))
+    if not targets:
+        # Every target appeared while this job waited in the Whisper lane: nothing left to transcribe.
+        return {'status': 'already_resolved', 'whisper_path': None, 'next_stage': None}
+
+    failure = 'no_result'
+    if not queued_by_flow or 'audio' in order:
+        _enter_step(run, 'audio')
+        whisper_path, lang_code2, failure = _transcribe_and_persist(run, targets)
+    else:
+        whisper_path, lang_code2 = None, None
+    run.done.append('audio')
+
+    if not whisper_path:
+        result = _continue_flow(run, targets, 'whisper')
+        if not result['status'].startswith('queued_'):
+            result.update(status=failure, step='audio')
+        return {**result, 'whisper_path': None}
 
     _report_whisper_progress(job_id, 100, 'Subtitle saved')
     pending_translate_targets = [t for t in targets if t != lang_code2]
     if not pending_translate_targets:
         return {'status': 'resolved_by_whisper', 'whisper_path': whisper_path, 'next_stage': None}
 
-    label = _media_display_label(media_type, int(media_id), metadata=metadata, video_path=video_path)
-    jobs_queue.feed_jobs_pending_queue(
-        job_name=f'[Translate] {label} ({lang_code2}->{",".join(pending_translate_targets)})',
-        module='subtitles.tools.pipeline',
-        func='run_pipeline_translate_stage',
-        args=[],
-        kwargs={
-            'media_type': media_type,
-            'media_id': int(media_id),
-            'source_path': whisper_path,
-            'source_lang': lang_code2,
-            'target_languages': pending_translate_targets,
-        },
-        is_progress=True,
-        is_cancellable=True,
-        queue_lane='translate',
-        media_key=(media_type, int(media_id)),
-        allow_handoff_from_job_id=job_id,
-    )
+    # This translation is part of the audio step. It consumes a subtitle file, so it also keeps the translate
+    # step's wait for the timing sync.
+    _enqueue_translation(run, whisper_path, lang_code2, pending_translate_targets, 'audio',
+                         flow_config.waits_for_sync('audio') or flow_config.waits_for_sync('translate'))
     return {'status': 'queued_translate', 'whisper_path': whisper_path, 'next_stage': 'translate'}
 
 
@@ -968,15 +1081,21 @@ def run_pipeline_translate_stage(
     target_languages: Iterable[str],
     original_format: Optional[bool] = None,
     job_id: Optional[int] = None,
+    flow_done: Optional[Iterable[str]] = None,
 ) -> dict:
-    """Stage 4 (lane='translate', concurrency=1): translate persisted source subtitle to each target language."""
+    """Translation job (lane='translate', concurrency=1): translate the source subtitle to each target language.
+
+    A job queued by the flow (``flow_done`` given) goes on with the following steps for the targets it could not
+    produce.
+    """
     jobs_queue.raise_if_cancel_requested(job_id)
     metadata, video_path, _ = _load_media_context(media_type, int(media_id))
-    if not video_path or not source_path or not os.path.isfile(source_path):
+    source_available = bool(source_path) and os.path.isfile(source_path)
+    if not video_path or (not source_available and (flow_done is None or not os.path.isfile(video_path))):
         return {'status': 'missing_source', 'produced': []}
-    existing_subtitles = _load_existing_subtitles(media_type, int(media_id))
+    run = _FlowRun(media_type, int(media_id), metadata, video_path,
+                   _load_existing_subtitles(media_type, int(media_id)), job_id=job_id, done=list(flow_done or []))
 
-    targets = _normalize_target_list(target_languages)
     preserve_format = (
         bool(getattr(settings.translator, 'auto_translate_original_format', True))
         if original_format is None
@@ -988,27 +1107,42 @@ def run_pipeline_translate_stage(
     radarr_id = int(media_id) if media_type != 'episode' else None
 
     produced: list[str] = []
-    for target in targets:
-        jobs_queue.raise_if_cancel_requested(job_id)
-        if target == source_lang or has_target_subtitle(video_path, target, existing_subtitles):
-            continue
+    missing = [target for target in _drop_targets_on_disk(run, _normalize_target_list(target_languages))
+               if target != source_lang]
+    failure = None
+    try:
+        for target in list(missing) if source_available else []:
+            jobs_queue.raise_if_cancel_requested(job_id)
+            result = translate_subtitles_file(
+                video_path=video_path,
+                source_srt_file=source_path,
+                from_lang=source_lang,
+                to_lang=target,
+                forced=False,
+                hi=False,
+                media_type=media_type,
+                sonarr_series_id=sonarr_series_id,
+                sonarr_episode_id=sonarr_episode_id,
+                radarr_id=radarr_id,
+                metadata=metadata,
+                original_format=preserve_format,
+                job_id=job_id,
+            )
+            missing.remove(target)
+            if isinstance(result, str) and result:
+                produced.append(result)
+    except JobCanceled:
+        raise
+    except Exception as exc:
+        if flow_done is None:
+            raise
+        failure = exc
 
-        result = translate_subtitles_file(
-            video_path=video_path,
-            source_srt_file=source_path,
-            from_lang=source_lang,
-            to_lang=target,
-            forced=False,
-            hi=False,
-            media_type=media_type,
-            sonarr_series_id=sonarr_series_id,
-            sonarr_episode_id=sonarr_episode_id,
-            radarr_id=radarr_id,
-            metadata=metadata,
-            original_format=preserve_format,
-            job_id=job_id,
-        )
-        if isinstance(result, str) and result:
-            produced.append(result)
-
-    return {'status': 'completed', 'produced': produced}
+    status = 'completed' if source_available else 'missing_source'
+    if missing and flow_done is not None:
+        following = _continue_flow(run, missing, 'translate')
+        status = following['status']
+    if failure is not None:
+        # The following steps are queued; this job still shows as failed.
+        raise failure
+    return {'status': status, 'produced': produced}

@@ -194,6 +194,8 @@ def _run_search_stage(monkeypatch, tmp_path, switch, endpoint):
     video.write_bytes(b'x')
     monkeypatch.setitem(settings.general, 'subfolder', 'current')
     monkeypatch.setitem(settings.general, 'use_whisper_fallback', switch)
+    monkeypatch.setitem(settings.flow, 'translate_enabled', True)
+    monkeypatch.setitem(settings.flow, 'audio_enabled', switch)
     monkeypatch.setitem(settings.whisperai, 'endpoint', endpoint)
     monkeypatch.setitem(settings.translator, 'auto_translate_pairs', ['auto:es'])
     metadata = SimpleNamespace(title='Show', season=1, episode=1, path=str(video), audio_language="['Chinese']",
