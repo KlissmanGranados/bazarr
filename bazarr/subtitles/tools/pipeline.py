@@ -229,7 +229,8 @@ def _configured_sources_for_target(target_code2: str) -> list[str]:
 
 def _media_display_label(media_type: str, media_id: int, metadata=None, video_path: str = '') -> str:
     if metadata is not None:
-        title = getattr(metadata, 'title', None) or getattr(metadata, 'seriesTitle', None)
+        # An episode's own title is the name of the episode
+        title = getattr(metadata, 'seriesTitle', None) or getattr(metadata, 'title', None)
         if media_type == 'episode':
             season = getattr(metadata, 'season', None)
             episode = getattr(metadata, 'episode', None)
@@ -1011,7 +1012,7 @@ def _process(run: _FlowRun, targets: list[str], lane: str, syncing: bool = False
     if run.translation:
         source, run.translation = run.translation, None
         run.last_step = 'translate'
-        _enqueue_translation(run, source['path'], source['language'], targets, source['step'])
+        _enqueue_translation(run, source['path'], source['language'], targets)
         return {'status': 'queued_translate', 'resolved': run.resolved, 'next_stage': 'translate'}
     # What is left cannot be acted on any more (its file is gone)
     _announce_all(run.media_type, run.media_id, run.obtained, run.metadata)
@@ -1396,8 +1397,7 @@ def _enqueue_flow_job(run: _FlowRun, job_name: str, func: str, kwargs: dict, lan
         _announce_all(run.media_type, run.media_id, entries, run.metadata)
 
 
-def _enqueue_translation(run: _FlowRun, source_path: str, source_lang: str, targets: list[str],
-                         step: str) -> None:
+def _enqueue_translation(run: _FlowRun, source_path: str, source_lang: str, targets: list[str]) -> None:
     _enqueue_flow_job(
         run,
         job_name=f'[Translate] {run.label} ({source_lang}->{",".join(_plain_targets(targets))})',
@@ -1405,7 +1405,7 @@ def _enqueue_translation(run: _FlowRun, source_path: str, source_lang: str, targ
         kwargs={'source_path': source_path, 'source_lang': source_lang, 'target_languages': targets,
                 **({'trigger': run.trigger} if run.trigger == 'wanted' else {})},
         lane='translate',
-        step=step,
+        step='translate',
     )
 
 
@@ -1474,7 +1474,7 @@ def _continue_flow(run: _FlowRun, targets: list[str], lane: str) -> dict:
             run.done.append(key)
             if source:
                 run.deferred = None
-                run.translation = {'path': source[0], 'language': source[1], 'step': 'translate'}
+                run.translation = {'path': source[0], 'language': source[1]}
                 return _process(run, targets, lane)
             continue
         remaining = _attempt(
@@ -1855,8 +1855,7 @@ def run_pipeline_whisper_stage(
             if not result:
                 return {'status': 'resolved_by_whisper', 'whisper_path': whisper_path, 'next_stage': None}
     else:
-        # This translation is part of the audio step
-        run.translation = {'path': whisper_path, 'language': lang_code2, 'step': 'audio'}
+        run.translation = {'path': whisper_path, 'language': lang_code2}
         result = _process(run, pending_translate_targets, 'whisper')
     return _job_result(run, {**result, 'whisper_path': whisper_path})
 

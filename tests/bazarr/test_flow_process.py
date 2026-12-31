@@ -350,7 +350,7 @@ def test_a_subtitle_generated_from_audio_is_always_synchronized(world, monkeypat
 def test_the_translation_of_a_transcription_waits_for_its_sync(world):
     world.run()
 
-    assert world.lanes == [SEARCH, AUDIO, SYNC, ('translate', 'audio')]
+    assert world.lanes == [SEARCH, AUDIO, SYNC, ('translate', 'translate')]
     assert world.journal == [('sync', 'Whisper.ja.srt'), ('event', 'subtitle.generated', 'Whisper.ja.srt'),
                              ('translate', 'Whisper.ja.srt', 'Translated.es.srt'),
                              *translated('Translated.es.srt')]

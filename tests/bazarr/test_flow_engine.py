@@ -495,6 +495,32 @@ def test_flow_status_names_the_step_of_the_job(flow, queue, monkeypatch):
     assert (status['lane'], status['step'], status['last']['stage']) == ('search', 'existing', 'audio')
 
 
+def test_a_translation_after_the_audio_step_is_the_translate_step(flow, queue, monkeypatch):
+    monkeypatch.setattr(pipeline_status, 'jobs_queue', queue)
+    monkeypatch.setattr(pipeline, 'jobs_queue', queue)
+    monkeypatch.setattr(pipeline_status, 'get_missing_languages_map', lambda _t, ids: {i: ['es'] for i in ids})
+    monkeypatch.setattr(pipeline_status, 'get_failed_attempt_pairs', lambda *_a: [])
+    monkeypatch.setattr(pipeline_status, 'get_adaptive_search_policy', lambda: None)
+    flow.configure(obtain=['audio', 'existing', 'search'], disabled=['existing', 'search'])
+
+    pipeline.enqueue_subtitle_pipeline('episode', 1, target_languages=['es'])
+    audio = queue._reserve_next_runnable_job()
+    pipeline.run_pipeline_whisper_stage(**audio.kwargs, job_id=audio.job_id)
+    queue.jobs_running_queue.remove(audio)
+
+    status = pipeline_status.get_flow_status('episode', [1])[1]
+    assert (status['state'], status['lane'], status['step']) == ('queued', 'translate', 'translate')
+
+
+@pytest.mark.parametrize('media_type, metadata, label', [
+    ('episode', {'seriesTitle': 'Show', 'title': 'Pilot', 'season': 1, 'episode': 2}, 'Show S01E02'),
+    ('episode', {'title': 'Pilot', 'season': 1, 'episode': 2}, 'Pilot S01E02'),
+    ('movie', {'title': 'Movie'}, 'Movie'),
+])
+def test_job_names_use_the_series_name(media_type, metadata, label):
+    assert pipeline._media_display_label(media_type, 1, metadata=SimpleNamespace(**metadata)) == label
+
+
 # --- settings --------------------------------------------------------------------------------------------------
 
 @pytest.fixture
