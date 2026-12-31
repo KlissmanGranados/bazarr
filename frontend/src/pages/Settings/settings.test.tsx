@@ -2,7 +2,6 @@ import { http, HttpResponse } from "msw/http";
 import server from "@/tests/mocks/node";
 import { renderTest, RenderTestCase } from "@/tests/render";
 import SettingsLanguagesGeneralView from "./Languages/General";
-import SettingsLanguageMappingsView from "./Languages/Mappings";
 import SettingsLanguageProfilesView from "./Languages/Profiles";
 import SettingsGeneralView from "./General";
 import SettingsJellyfinView from "./Jellyfin";
@@ -47,11 +46,6 @@ const cases: RenderTestCase[] = [
   {
     name: "languages general page",
     ui: SettingsLanguagesGeneralView,
-    setupEach: languagesSetup,
-  },
-  {
-    name: "languages mappings page",
-    ui: SettingsLanguageMappingsView,
     setupEach: languagesSetup,
   },
   {

@@ -1,29 +1,11 @@
 import { FunctionComponent } from "react";
 import { Link } from "react-router";
 import { Text as MantineText } from "@mantine/core";
-import {
-  Layout,
-  Message,
-  MovedToSubtitleFlow,
-  Section,
-} from "@/pages/Settings/components";
+import { Message } from "@/pages/Settings/components";
 import LanguageMappings from "./LanguageMappings";
 import { useLatestEnabledLanguages } from "./useLatestLanguages";
 
-const SettingsLanguageMappingsView: FunctionComponent = () => {
-  return (
-    <Layout name="Languages">
-      <Section header="Language mappings">
-        <MovedToSubtitleFlow
-          what="Language mappings"
-          step="Already have it"
-        ></MovedToSubtitleFlow>
-      </Section>
-    </Layout>
-  );
-};
-
-/** Editor for `language_equals`, shown in Subtitle flow → Already have it. */
+/** Editor for `language_equals`, shown in Subtitle flow → Existing subtitles. */
 export const MappingsEditor: FunctionComponent = () => {
   const enabledLanguages = useLatestEnabledLanguages() ?? [];
 
@@ -53,5 +35,3 @@ export const MappingsEditor: FunctionComponent = () => {
     </>
   );
 };
-
-export default SettingsLanguageMappingsView;

@@ -111,7 +111,6 @@ export * from "./Layout";
 export { default as Layout } from "./Layout";
 export { default as LayoutModal } from "./LayoutModal";
 export * from "./Message";
-export * from "./Moved";
 export * from "./Unit";
 export * from "./Section";
 export { default as SegmentedTabs } from "./SegmentedTabs";

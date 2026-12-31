@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { vi, vitest } from "vitest";
 import { Layout } from "@/pages/Settings/components";
 import { customRender, screen } from "@/tests";
-import SettingsLanguageMappingsView, { MappingsEditor } from "./Mappings";
+import { MappingsEditor } from "./Mappings";
 import {
   baseLanguages,
   baseSettings,
@@ -43,19 +43,9 @@ const renderPage = (
   );
 };
 
-describe("SettingsLanguageMappingsView", () => {
+describe("MappingsEditor", () => {
   beforeEach(() => {
     vitest.clearAllMocks();
-  });
-
-  it("should point the old Mappings tab to the Subtitle flow page", () => {
-    setupMocks();
-    customRender(<SettingsLanguageMappingsView />);
-
-    expect(screen.getByText(/Moved to Subtitle flow/)).toBeInTheDocument();
-    expect(
-      screen.getByRole("link", { name: "Open Subtitle flow" }),
-    ).toHaveAttribute("href", "/settings/subtitle-flow");
   });
 
   it("should render the mappings editor", () => {

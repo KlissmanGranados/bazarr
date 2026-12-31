@@ -4,7 +4,6 @@ import { SegmentedTab, SegmentedTabs } from "@/pages/Settings/components";
 
 const tabs: readonly SegmentedTab[] = [
   { value: "general", label: "Selection" },
-  { value: "mappings", label: "Mappings" },
   { value: "profiles", label: "Profiles" },
 ];
 

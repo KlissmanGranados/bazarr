@@ -29,7 +29,6 @@ import SettingsIntegrationsView from "@/pages/Settings/Integrations";
 import SettingsJellyfinView from "@/pages/Settings/Jellyfin";
 import SettingsLanguagesGeneralView from "@/pages/Settings/Languages/General";
 import SettingsLanguagesLayout from "@/pages/Settings/Languages/Layout";
-import SettingsLanguageMappingsView from "@/pages/Settings/Languages/Mappings";
 import SettingsLanguageProfilesView from "@/pages/Settings/Languages/Profiles";
 import SettingsLibraryView from "@/pages/Settings/Library";
 import SettingsMaintenanceView from "@/pages/Settings/Maintenance";
@@ -289,11 +288,8 @@ const useRoutes = (): CustomRouteObject[] => {
                   },
                   {
                     path: "mappings",
-                    name: "Mappings",
                     hidden: true,
-                    element: (
-                      <SettingsLanguageMappingsView></SettingsLanguageMappingsView>
-                    ),
+                    element: toFlowStep("existing"),
                   },
                   {
                     path: "profiles",

@@ -130,6 +130,19 @@ describe("Settings routes", () => {
     expect(route && getRedirectTarget(route)).toBe(target);
   });
 
+  it("redirects the old languages/mappings address", () => {
+    const languages = getSettingsRoutes().find(
+      (item) => item.path === "languages",
+    );
+    const route = (
+      languages?.children as CustomRouteObject[] | undefined
+    )?.find((item) => item.path === "mappings");
+
+    expect(route?.hidden).toBe(true);
+    expect(route?.name).toBeUndefined();
+    expect(route && getRedirectTarget(route)).toBe(flow("existing"));
+  });
+
   it("no longer lists Providers or Subtitles in the menu", () => {
     const actions = buildNavActions(
       [{ path: "settings", name: "Settings", children: getSettingsRoutes() }],
