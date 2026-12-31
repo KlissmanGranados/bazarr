@@ -163,6 +163,19 @@ class TableBlacklistMovie(Base):
     timestamp = mapped_column(DateTime, default=datetime.now)
 
 
+class TableDestinations(Base):
+    __tablename__ = 'table_destinations'
+
+    id = mapped_column(Integer, primary_key=True)
+    kind = mapped_column(Text, nullable=False)
+    name = mapped_column(Text, nullable=False)
+    enabled = mapped_column(Boolean, nullable=False, default=True)
+    config = mapped_column(Text, nullable=False)  # JSON object, holds credentials
+    events = mapped_column(Text, nullable=False)  # JSON list of event ids
+    created_at_timestamp = mapped_column(DateTime, nullable=False, default=datetime.now)
+    updated_at_timestamp = mapped_column(DateTime, nullable=False, default=datetime.now, onupdate=datetime.now)
+
+
 class TableEpisodes(Base):
     __tablename__ = 'table_episodes'
 
