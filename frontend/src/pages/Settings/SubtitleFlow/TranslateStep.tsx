@@ -315,28 +315,6 @@ export const TranslateStep: FunctionComponent = () => {
         with the minimum scores in Search online.
       </Message>
       <Check
-        label="Translate from another language"
-        settingKey="settings-translator-translate_fallback_enabled"
-      />
-      <Message>
-        The subtitle flow uses the pairs above. This option applies to the
-        classic search: when the requested language is unavailable, download a
-        subtitle in another language and translate it.
-      </Message>
-      <CollapseBox
-        settingKey="settings-translator-translate_fallback_enabled"
-        on={(val) => val === true}
-      >
-        <Text
-          label="Source language (ISO 639-1)"
-          settingKey="settings-translator-translate_fallback_source_language"
-        />
-        <Message>
-          Default: en. Translation uses the selected translator and writes a
-          separate target-language subtitle.
-        </Message>
-      </CollapseBox>
-      <Check
         label="Add translation info at the beginning"
         settingKey="settings-translator-translator_info"
       ></Check>

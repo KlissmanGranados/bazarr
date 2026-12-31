@@ -143,19 +143,20 @@ describe("TranslateStep", () => {
       screen.getByText("Score for translated subtitles"),
     ).toBeInTheDocument();
     expect(
-      screen.getByRole("switch", { name: "Translate from another language" }),
-    ).toBeInTheDocument();
-    expect(
       screen.getByRole("switch", { name: "Run command after translation" }),
     ).toBeInTheDocument();
   });
 
-  it("explains that the subtitle flow uses the pairs and the option is for the classic search", () => {
+  it("explains the pairs and offers no classic-search option", () => {
     renderPage();
 
     expect(
-      screen.getByText(/The subtitle flow uses the pairs above/),
+      screen.getByText(/The subtitle flow uses these pairs/),
     ).toBeInTheDocument();
+    expect(
+      screen.queryByRole("switch", { name: "Translate from another language" }),
+    ).not.toBeInTheDocument();
+    expect(screen.queryByText(/classic/i)).not.toBeInTheDocument();
     expect(
       screen.getByRole("slider", { name: "Score for translated subtitles" }),
     ).toBeInTheDocument();

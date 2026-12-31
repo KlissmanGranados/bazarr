@@ -1,0 +1,45 @@
+.card[data-selected] {
+  border-color: var(--mantine-primary-color-filled);
+}
+
+.pick {
+  min-height: mantine.rem(44px);
+  width: 100%;
+}
+
+// Phones: full-width buttons and 44px touch targets, controls wrap.
+@include mantine.phone {
+  .controls {
+    width: 100%;
+  }
+
+  .move {
+    flex: 1 1 8rem;
+    min-height: mantine.rem(44px);
+  }
+
+  .toggle {
+    display: flex;
+    align-items: center;
+    min-height: mantine.rem(44px);
+  }
+
+  .guided {
+    width: 100%;
+    min-height: mantine.rem(44px);
+  }
+
+  .editor {
+    :global(.mantine-Button-root) {
+      width: 100%;
+      min-height: mantine.rem(44px);
+    }
+
+    :global(.mantine-Input-input),
+    :global(.mantine-Switch-body),
+    :global(.mantine-Checkbox-body) {
+      min-height: mantine.rem(44px);
+      align-items: center;
+    }
+  }
+}

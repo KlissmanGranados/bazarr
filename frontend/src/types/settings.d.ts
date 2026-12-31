@@ -9,6 +9,7 @@ interface Settings {
   radarr: Settings.Radarr;
   backup: Settings.Backup;
   translator: Settings.Translator;
+  flow: Settings.Flow;
   whisperai: Settings.WhisperAI;
   // Anitcaptcha
   anticaptcha: Settings.Anticaptcha;
@@ -198,6 +199,19 @@ declare namespace Settings {
     excluded_tags: string[];
   }
 
+  interface Flow {
+    order: string[];
+    existing_enabled: boolean;
+    search_enabled: boolean;
+    translate_enabled: boolean;
+    audio_enabled: boolean;
+    existing_wait_for: string[];
+    search_wait_for: string[];
+    translate_wait_for: string[];
+    audio_wait_for: string[];
+    migrated: boolean;
+  }
+
   interface Translator {
     default_score: number;
     gemini_keys: string[];
@@ -219,7 +233,6 @@ declare namespace Settings {
     antigravity_model: string;
     antigravity_batch_size: number;
     translator_info: boolean;
-    use_subtitle_pipeline: boolean;
     translator_type: string;
     fallback_translators: string[];
     use_postprocessing: boolean;

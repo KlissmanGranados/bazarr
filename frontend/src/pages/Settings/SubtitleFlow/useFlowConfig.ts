@@ -6,7 +6,13 @@ import {
   translatorOption,
 } from "@/pages/Settings/Providers/options";
 import { useSettingValue } from "@/pages/Settings/utilities/hooks";
-import { FlowConfig, WantedLanguage } from "./flow";
+import {
+  FlowConfig,
+  normalizeDependencies,
+  normalizeOrder,
+  WantedLanguage,
+} from "./flow";
+import { useFlowSettings } from "./useFlowSettings";
 
 const translatorLabels = Object.fromEntries(
   translatorOption.map((option) => [option.value, option.label]),
@@ -20,8 +26,11 @@ export const useFlowConfig = (): FlowConfig => {
   const { data: languages } = useLanguages();
   const profiles = useLatestProfiles();
 
-  const pipelineEnabled =
-    useSettingValue<boolean>("settings-translator-use_subtitle_pipeline") ??
+  const flow = useFlowSettings();
+  const syncEnabled =
+    useSettingValue<boolean>("settings-subsync-use_subsync") ?? false;
+  const importEnabled =
+    useSettingValue<boolean>("settings-translator-auto_translate_on_import") ??
     false;
   const embeddedEnabled =
     useSettingValue<boolean>("settings-general-use_embedded_subs") ?? false;
@@ -41,8 +50,6 @@ export const useFlowConfig = (): FlowConfig => {
   const fallbacks = useSettingValue<string[]>(
     "settings-translator-fallback_translators",
   );
-  const whisperEnabled =
-    useSettingValue<boolean>("settings-general-use_whisper_fallback") ?? false;
   const whisperEndpoint =
     useSettingValue<string>("settings-whisperai-endpoint") ?? "";
   const engine = useSettingValue<string>("settings-whisperai-engine");
@@ -54,15 +61,6 @@ export const useFlowConfig = (): FlowConfig => {
     useSettingValue<string>("settings-whisperai-groq_api_key") ?? "";
   const groqModel =
     useSettingValue<string>("settings-whisperai-groq_model") ?? "";
-  const translateFallbackEnabled =
-    useSettingValue<boolean>(
-      "settings-translator-translate_fallback_enabled",
-    ) ?? false;
-  const translateFallbackSource =
-    useSettingValue<string>(
-      "settings-translator-translate_fallback_source_language",
-    ) ?? "en";
-
   const geminiKeys = useSettingValue<string[]>(
     "settings-translator-gemini_keys",
   );
@@ -119,7 +117,21 @@ export const useFlowConfig = (): FlowConfig => {
   );
 
   return {
-    pipelineEnabled,
+    order: normalizeOrder(flow.order.value),
+    enabled: {
+      existing: flow.enabled.existing.value,
+      search: flow.enabled.search.value,
+      translate: flow.enabled.translate.value,
+      audio: flow.enabled.audio.value,
+    },
+    waitFor: {
+      existing: normalizeDependencies(flow.waitFor.existing.value),
+      search: normalizeDependencies(flow.waitFor.search.value),
+      translate: normalizeDependencies(flow.waitFor.translate.value),
+      audio: normalizeDependencies(flow.waitFor.audio.value),
+    },
+    syncEnabled,
+    importEnabled,
     wantedLanguages,
     embeddedEnabled,
     languageEquals: [...languageEquals],
@@ -137,14 +149,11 @@ export const useFlowConfig = (): FlowConfig => {
       openai_model: openaiModel,
       libretranslate_url: libreUrl,
     },
-    whisperEnabled,
     whisperEndpoint,
     whisperEngine,
     groqApiKey,
     groqModel,
     antigravityModel,
-    translateFallbackEnabled,
-    translateFallbackSource,
   };
 };
 
