@@ -135,6 +135,24 @@ def test_a_job_with_its_own_slot_lets_the_other_jobs_of_its_lane_go_first(monkey
     assert order == [search, *upgrades, translation]
 
 
+def test_a_job_with_its_own_slot_waits_for_every_pending_job_of_its_media(monkeypatch):
+    q = _make_queue(monkeypatch, concurrent_jobs=1)
+    upgrade = q.feed_jobs_pending_queue('[Search] Upgrade Ep 10', 'm', 'upgrade', queue_lane='search',
+                                        media_key=('episode', 10, 'upgrade'))
+    other = q.feed_jobs_pending_queue('[Search] Upgrade Ep 11', 'm', 'other', queue_lane='search',
+                                      media_key=('episode', 11, 'upgrade'))
+    # The next step of the flow of episode 10: it may translate the file the upgrade replaces
+    translation = q.feed_jobs_pending_queue('[Translate] Ep 10', 'm', 'translate', queue_lane='translate',
+                                            media_key=('episode', 10))
+
+    order = []
+    while (job := q._reserve_next_runnable_job()) is not None:
+        order.append(job.job_id)
+        q.jobs_running_queue.remove(job)
+
+    assert order == [other, translation, upgrade]
+
+
 def test_a_job_is_not_queued_while_the_key_that_blocks_it_is_active(monkeypatch):
     q = _make_queue(monkeypatch)
     q.feed_jobs_pending_queue('[Search] Ep 10', 'm', 'flow', queue_lane='search', media_key=('episode', 10))

@@ -87,6 +87,23 @@ def test_queued_reports_lane_and_position_within_lane(env):
     assert (result[3]['state'], result[3]['lane'], result[3]['position']) == ('queued', 'whisper', 2)
 
 
+def test_a_request_shows_before_the_upgrade_of_its_media_and_is_counted_ahead_of_upgrades(env):
+    env.missing = {1: ['fr'], 2: ['fr']}
+    env.pending.extend([
+        _job(('episode', 8, 'upgrade'), 'search'),
+        _job(('episode', 1, 'upgrade'), 'search'),
+        _job(('episode', 1), 'whisper'),
+        _job(('episode', 2), 'search'),
+        _job(('episode', 3, 'upgrade'), 'search'),
+    ])
+
+    result = pipeline_status.get_flow_status('episode', [1, 2, 3])
+
+    assert (result[1]['state'], result[1]['lane'], result[1]['position']) == ('queued', 'whisper', 1)
+    assert (result[2]['state'], result[2]['lane'], result[2]['position']) == ('queued', 'search', 1)
+    assert (result[3]['state'], result[3]['lane'], result[3]['position']) == ('queued', 'search', 4)
+
+
 def test_running_job_wins_over_pending(env):
     env.missing = {1: ['es']}
     env.running.append(_job(('movie', 1), 'translate', 'running'))

@@ -8,7 +8,7 @@ demand from the missing-subtitles state, the adaptive search policy and the live
 import threading
 from datetime import datetime
 
-from app.jobs_queue import jobs_queue
+from app.jobs_queue import has_own_slot, jobs_queue
 from subtitles.adaptive_searching import get_adaptive_search_policy, get_active_search_languages, get_attempt_windows
 from subtitles.wanted_state import get_failed_attempt_pairs, get_missing_languages_map
 
@@ -63,7 +63,11 @@ def _reason_for(last):
 
 
 def _queue_snapshot(media_type):
-    """Return {media_id: (state, lane, position, step)} for the given media type from the live jobs queue."""
+    """Return {media_id: (state, lane, position, step)} for the given media type from the live jobs queue.
+
+    The queue picks an upgrade after the other jobs of its lane and of its media, so positions are counted in that
+    order and a media with both a request and an upgrade waiting shows the request.
+    """
     snapshot = {}
     with jobs_queue._queue_lock:
         running = list(jobs_queue.jobs_running_queue)
@@ -75,7 +79,7 @@ def _queue_snapshot(media_type):
             snapshot[int(key[1])] = ('running', job.queue_lane, None, getattr(job, 'flow_step', None))
 
     lane_counts = {}
-    for job in pending:
+    for job in sorted(pending, key=lambda job: has_own_slot(job.media_key)):
         lane = job.queue_lane
         lane_counts[lane] = lane_counts.get(lane, 0) + 1
         key = job.media_key

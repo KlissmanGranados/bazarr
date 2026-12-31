@@ -140,6 +140,14 @@ class JobCanceled(Exception):
     pass
 
 
+def has_own_slot(media_key) -> bool:
+    """
+    Whether the key is (media_type, media_id, role): a job of another kind for that media (an upgrade), which waits
+    for the other jobs of the media and of its lane.
+    """
+    return media_key is not None and len(media_key) > 2
+
+
 class JobFailed(Exception):
     """Raised by a job function to mark the job as failed without an unexpected error traceback."""
 
@@ -778,13 +786,18 @@ class JobsQueue:
             # with its own slot for a media (an upgrade) lets the other jobs go first.
             ordered_candidates = sorted(
                 self.jobs_pending_queue,
-                key=lambda candidate: (LANE_PRIORITY.get(candidate.queue_lane, 0), len(candidate.media_key or ()) > 2),
+                key=lambda candidate: (LANE_PRIORITY.get(candidate.queue_lane, 0), has_own_slot(candidate.media_key)),
             )
+            # It also waits for every other job of its media: the next step of a flow may need the file it replaces.
+            media_with_pending_jobs = {job.media_key for job in self.jobs_pending_queue
+                                       if job.media_key is not None and not has_own_slot(job.media_key)}
 
             for job in ordered_candidates:
                 if job.is_sync and not can_run_sync:
                     continue
                 if job.media_key is not None and job.media_key[:2] in running_media:
+                    continue
+                if has_own_slot(job.media_key) and job.media_key[:2] in media_with_pending_jobs:
                     continue
                 if job.wait_for_sync and job.translation_source and job.translation_source in paths_to_sync:
                     continue
