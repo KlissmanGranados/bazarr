@@ -1,3 +1,4 @@
+import { Trans, useTranslation } from "react-i18next";
 import { Link } from "react-router";
 import { Code, Text } from "@mantine/core";
 import {
@@ -19,6 +20,8 @@ import LibrarySelector from "./LibrarySelector";
 import ServerSection from "./ServerSection";
 
 const SettingsPlexView = () => {
+  const { t } = useTranslation();
+
   // Progressive disclosure (the same pattern ServerSection uses): library
   // settings only apply once Plex is connected, and they need a reachable
   // server on top of that.
@@ -34,102 +37,118 @@ const SettingsPlexView = () => {
   return (
     <Layout name="Plex">
       <BackLink kind="plex" />
-      <Section header="Use Plex Media Server">
-        <Check label="Enabled" settingKey={plexEnabledKey} />
+      <Section header={t("Use Plex Media Server")}>
+        <Check label={t("Enabled")} settingKey={plexEnabledKey} />
       </Section>
 
       <CollapseBox settingKey={plexEnabledKey}>
-        <Section header="Connection">
+        <Section header={t("Connection")}>
           <AuthSection />
         </Section>
 
         {isAuthenticated && (
-          <Section header="Server">
+          <Section header={t("Server")}>
             <ServerSection />
           </Section>
         )}
 
         {isAuthenticated && hasServer && (
           <>
-            <Section header="Movie Library">
+            <Section header={t("Movie Library")}>
               <LibrarySelector
-                label="Library Name"
+                label={t("Library Name")}
                 settingKey="settings-plex-movie_library"
                 settingKeyIds="settings-plex-movie_library_ids"
                 libraryType="movie"
-                description="Select your movie library from Plex"
+                description={t("Select your movie library from Plex")}
               />
               <Check
-                label="Mark movies as recently added after downloading subtitles"
+                label={t(
+                  "Mark movies as recently added after downloading subtitles",
+                )}
                 settingKey="settings-plex-set_movie_added"
               />
               <Message>
-                Updates the movie's added date in Plex so it appears in the
-                Recently Added hub.
+                {t(
+                  "Updates the movie's added date in Plex so it appears in the Recently Added hub.",
+                )}
               </Message>
               <Check
-                label="Refresh movie metadata after downloading subtitles (recommended)"
+                label={t(
+                  "Refresh movie metadata after downloading subtitles (recommended)",
+                )}
                 settingKey="settings-plex-update_movie_library"
               />
               <Message>
-                Refreshes the movie in Plex so the newly downloaded subtitle
-                file is detected.
+                {t(
+                  "Refreshes the movie in Plex so the newly downloaded subtitle file is detected.",
+                )}
               </Message>
             </Section>
 
-            <Section header="Series Library">
+            <Section header={t("Series Library")}>
               <LibrarySelector
-                label="Library Name"
+                label={t("Library Name")}
                 settingKey="settings-plex-series_library"
                 settingKeyIds="settings-plex-series_library_ids"
                 libraryType="show"
-                description="Select your TV show library from Plex"
+                description={t("Select your TV show library from Plex")}
               />
               <Check
-                label="Mark episodes as recently added after downloading subtitles"
+                label={t(
+                  "Mark episodes as recently added after downloading subtitles",
+                )}
                 settingKey="settings-plex-set_episode_added"
               />
               <Message>
-                Updates the episode's added date in Plex so it appears in the
-                Recently Added hub.
+                {t(
+                  "Updates the episode's added date in Plex so it appears in the Recently Added hub.",
+                )}
               </Message>
               <Check
-                label="Refresh series metadata after downloading subtitles (recommended)"
+                label={t(
+                  "Refresh series metadata after downloading subtitles (recommended)",
+                )}
                 settingKey="settings-plex-update_series_library"
               />
               <Message>
-                Refreshes the episode in Plex so the newly downloaded subtitle
-                file is detected.
+                {t(
+                  "Refreshes the episode in Plex so the newly downloaded subtitle file is detected.",
+                )}
               </Message>
             </Section>
           </>
         )}
 
         {isAuthenticated && hasServer && (
-          <Section header="Automation">
+          <Section header={t("Automation")}>
             <AutopulseSelector
-              label="Autopulse Configuration"
+              label={t("Autopulse Configuration")}
               description={
                 <>
-                  Generate a ready-to-use Autopulse configuration tailored to
-                  your Plex server. Includes optimized settings, OAuth
-                  authentication, and automatic path rewrite detection. Deploy
-                  as <Code>config.toml</Code> to your Autopulse data directory
-                  for a new setup, or copy specific sections to extend your
-                  existing configuration.
+                  {t(
+                    "Generate a ready-to-use Autopulse configuration tailored to your Plex server. Includes optimized settings, OAuth authentication, and automatic path rewrite detection.",
+                  )}{" "}
+                  <Trans
+                    i18nKey="Deploy as <1>config.toml</1> to your Autopulse data directory for a new setup, or copy specific sections to extend your existing configuration."
+                    components={{ 1: <Code /> }}
+                  />
                   <br />
                   <br />
-                  To send it the events, add a webhook destination in{" "}
-                  <Text
-                    component={Link}
-                    to="/settings/notifications"
-                    fw={500}
-                    c="info"
-                    td="none"
-                  >
-                    Notifications
-                  </Text>
-                  .
+                  <Trans
+                    i18nKey="To send it the events, add a webhook destination in <1>Notifications</1>."
+                    components={{
+                      1: (
+                        <Text
+                          component={Link}
+                          to="/settings/notifications"
+                          fw={500}
+                          c="info"
+                          td="none"
+                        />
+                      ),
+                    }}
+                  />
                 </>
               }
             />

@@ -1,4 +1,5 @@
 import { FunctionComponent, useState } from "react";
+import { useTranslation } from "react-i18next";
 import { Alert, Button, Group, Select, Stack, Text } from "@mantine/core";
 import { notifications } from "@mantine/notifications";
 import {
@@ -17,6 +18,7 @@ export type WebhookSelectorProps = {
 
 const WebhookSelector: FunctionComponent<WebhookSelectorProps> = (props) => {
   const { label, description } = props;
+  const { t } = useTranslation();
   const [selectedWebhookUrl, setSelectedWebhookUrl] = useState<string>("");
 
   // Get this instance's name for webhook matching
@@ -74,15 +76,15 @@ const WebhookSelector: FunctionComponent<WebhookSelectorProps> = (props) => {
     try {
       await createMutation.mutateAsync();
       notifications.show({
-        title: "Success",
-        message: "Plex webhook created successfully",
+        title: t("Success"),
+        message: t("Plex webhook created successfully"),
         color: "success",
       });
       await refetch();
     } catch {
       notifications.show({
-        title: "Error",
-        message: "Failed to create webhook",
+        title: t("Error"),
+        message: t("Failed to create webhook"),
         color: "danger",
       });
     }
@@ -92,8 +94,8 @@ const WebhookSelector: FunctionComponent<WebhookSelectorProps> = (props) => {
     try {
       await deleteMutation.mutateAsync(webhookUrl);
       notifications.show({
-        title: "Success",
-        message: "Webhook deleted successfully",
+        title: t("Success"),
+        message: t("Webhook deleted successfully"),
         color: "success",
       });
       // Clear selection if we deleted the currently selected webhook
@@ -103,8 +105,8 @@ const WebhookSelector: FunctionComponent<WebhookSelectorProps> = (props) => {
       await refetch();
     } catch {
       notifications.show({
-        title: "Error",
-        message: "Failed to delete webhook",
+        title: t("Error"),
+        message: t("Failed to delete webhook"),
         color: "danger",
       });
     }
@@ -117,7 +119,7 @@ const WebhookSelector: FunctionComponent<WebhookSelectorProps> = (props) => {
           {label}
         </Text>
         <Message>
-          Connect to Plex above to automatically discover your webhooks.
+          {t("Connect to Plex above to automatically discover your webhooks.")}
         </Message>
       </Stack>
     );
@@ -127,7 +129,7 @@ const WebhookSelector: FunctionComponent<WebhookSelectorProps> = (props) => {
     return (
       <Select
         label={label}
-        placeholder="Loading webhooks..."
+        placeholder={t("Loading webhooks...")}
         data={[]}
         disabled
       />
@@ -141,8 +143,8 @@ const WebhookSelector: FunctionComponent<WebhookSelectorProps> = (props) => {
           {label}
         </Text>
         <Alert color="danger" variant="light">
-          Failed to load webhooks:{" "}
-          {(error as Error)?.message || "Unknown error"}
+          {t("Failed to load webhooks:")}{" "}
+          {(error as Error)?.message || t("Unknown error")}
         </Alert>
       </Stack>
     );
@@ -164,24 +166,24 @@ const WebhookSelector: FunctionComponent<WebhookSelectorProps> = (props) => {
             size="sm"
             disabled={!hasWebhooksFeature}
           >
-            Add
+            {t("Add")}
           </Button>
         </Group>
         {!hasWebhooksFeature && (
           <Alert color="warning" variant="light">
-            Webhooks require a Plex Pass subscription.{" "}
+            {t("Webhooks require a Plex Pass subscription.")}{" "}
             <a
               href="https://www.plex.tv/plans/"
               target="_blank"
               rel="noopener noreferrer"
             >
-              Learn more
+              {t("Learn more")}
             </a>
           </Alert>
         )}
         {hasWebhooksFeature && (
           <Alert color="secondary" variant="light">
-            No webhooks found on your Plex server.
+            {t("No webhooks found on your Plex server.")}
           </Alert>
         )}
       </Stack>
@@ -192,20 +194,20 @@ const WebhookSelector: FunctionComponent<WebhookSelectorProps> = (props) => {
     <Stack gap="xs">
       {!hasWebhooksFeature && (
         <Alert color="warning" variant="light">
-          Webhooks require a Plex Pass subscription.{" "}
+          {t("Webhooks require a Plex Pass subscription.")}{" "}
           <a
             href="https://www.plex.tv/plans/"
             target="_blank"
             rel="noopener noreferrer"
           >
-            Learn more
+            {t("Learn more")}
           </a>
         </Alert>
       )}
       <Select
         data-testid="webhook-select"
         label={label}
-        placeholder="Select webhook..."
+        placeholder={t("Select webhook...")}
         data={selectData}
         value={currentValue}
         onChange={(value) => setSelectedWebhookUrl(value || "")}
@@ -213,7 +215,9 @@ const WebhookSelector: FunctionComponent<WebhookSelectorProps> = (props) => {
       />
       <Message>
         {description ||
-          "Create or remove webhooks in Plex to trigger subtitle searches. In this list you can find your current webhooks."}
+          t(
+            "Create or remove webhooks in Plex to trigger subtitle searches. In this list you can find your current webhooks.",
+          )}
       </Message>
 
       <Group gap="xs">
@@ -224,7 +228,7 @@ const WebhookSelector: FunctionComponent<WebhookSelectorProps> = (props) => {
             size="sm"
             disabled={!hasWebhooksFeature}
           >
-            Add
+            {t("Add")}
           </Button>
         )}
 
@@ -235,7 +239,7 @@ const WebhookSelector: FunctionComponent<WebhookSelectorProps> = (props) => {
             size="sm"
             color="danger"
           >
-            Remove
+            {t("Remove")}
           </Button>
         )}
       </Group>

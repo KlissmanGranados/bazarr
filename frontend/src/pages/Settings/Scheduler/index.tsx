@@ -1,6 +1,8 @@
 import { FunctionComponent, useMemo } from "react";
+import { useTranslation } from "react-i18next";
 import { Box, Text as MantineText } from "@mantine/core";
 import { SelectorOption } from "@/components";
+import { useTranslatedOptions } from "@/i18n";
 import {
   Check,
   CollapseBox,
@@ -21,6 +23,15 @@ import {
 } from "./options";
 
 const SettingsSchedulerView: FunctionComponent = () => {
+  const { t } = useTranslation();
+
+  const seriesSync = useTranslatedOptions(seriesSyncOptions);
+  const moviesSync = useTranslatedOptions(moviesSyncOptions);
+  const diskUpdate = useTranslatedOptions(diskUpdateOptions);
+  const days = useTranslatedOptions(dayOptions);
+  const upgrade = useTranslatedOptions(upgradeOptions);
+  const backup = useTranslatedOptions(backupOptions);
+
   const timeOptions = useMemo(() => {
     return Array(24)
       .fill(null)
@@ -31,24 +42,24 @@ const SettingsSchedulerView: FunctionComponent = () => {
   }, []);
 
   return (
-    <Layout name="Scheduler">
-      <Section header="Sonarr/Radarr Sync">
+    <Layout name={t("Scheduler")}>
+      <Section header={t("Sonarr/Radarr Sync")}>
         <Selector
-          label="Sync with Sonarr"
-          options={seriesSyncOptions}
+          label={t("Sync with Sonarr")}
+          options={seriesSync}
           settingKey="settings-sonarr-series_sync"
         ></Selector>
         <Selector
-          label="Sync with Radarr"
-          options={moviesSyncOptions}
+          label={t("Sync with Radarr")}
+          options={moviesSync}
           settingKey="settings-radarr-movies_sync"
         ></Selector>
       </Section>
-      <Section header="Disk Indexing">
+      <Section header={t("Disk Indexing")}>
         <Selector
-          label="Update All Episode Subtitles from Disk"
+          label={t("Update All Episode Subtitles from Disk")}
           settingKey="settings-sonarr-full_update"
-          options={diskUpdateOptions}
+          options={diskUpdate}
         ></Selector>
 
         <CollapseBox
@@ -56,9 +67,9 @@ const SettingsSchedulerView: FunctionComponent = () => {
           on={(k) => k === "Weekly"}
         >
           <Selector
-            label="Day of Week"
+            label={t("Day of Week")}
             settingKey="settings-sonarr-full_update_day"
-            options={dayOptions}
+            options={days}
           ></Selector>
         </CollapseBox>
         <CollapseBox
@@ -66,26 +77,26 @@ const SettingsSchedulerView: FunctionComponent = () => {
           on={(k) => k === "Daily" || k === "Weekly"}
         >
           <Selector
-            label="Time of Day"
+            label={t("Time of Day")}
             settingKey="settings-sonarr-full_update_hour"
             options={timeOptions}
           ></Selector>
         </CollapseBox>
 
         <Check
-          label="Use cached embedded subtitles parser results"
+          label={t("Use cached embedded subtitles parser results")}
           settingKey="settings-sonarr-use_ffprobe_cache"
         ></Check>
         <Message>
-          If disabled, Bazarr will use the embedded subtitles parser to index
-          episodes file properties on each run. This will result in higher disk
-          I/O.
+          {t(
+            "If disabled, Bazarr will use the embedded subtitles parser to index episodes file properties on each run. This will result in higher disk I/O.",
+          )}
         </Message>
 
         <Selector
-          label="Update All Movie Subtitles from Disk"
+          label={t("Update All Movie Subtitles from Disk")}
           settingKey="settings-radarr-full_update"
-          options={diskUpdateOptions}
+          options={diskUpdate}
         ></Selector>
 
         <CollapseBox
@@ -93,9 +104,9 @@ const SettingsSchedulerView: FunctionComponent = () => {
           on={(k) => k === "Weekly"}
         >
           <Selector
-            label="Day of Week"
+            label={t("Day of Week")}
             settingKey="settings-radarr-full_update_day"
-            options={dayOptions}
+            options={days}
           ></Selector>
         </CollapseBox>
         <CollapseBox
@@ -103,62 +114,63 @@ const SettingsSchedulerView: FunctionComponent = () => {
           on={(k) => k === "Daily" || k === "Weekly"}
         >
           <Selector
-            label="Time of Day"
+            label={t("Time of Day")}
             settingKey="settings-radarr-full_update_hour"
             options={timeOptions}
           ></Selector>
         </CollapseBox>
 
         <Check
-          label="Use cached embedded subtitles parser results"
+          label={t("Use cached embedded subtitles parser results")}
           settingKey="settings-radarr-use_ffprobe_cache"
         ></Check>
         <Message>
-          If disabled, Bazarr will use embedded subtitles parser to index movies
-          file properties on each run. This will result in higher disk I/O.
+          {t(
+            "If disabled, Bazarr will use embedded subtitles parser to index movies file properties on each run. This will result in higher disk I/O.",
+          )}
         </Message>
       </Section>
-      <Section header="Search and Upgrade Subtitles">
+      <Section header={t("Search and Upgrade Subtitles")}>
         <Selector
-          label="Search for missing series subtitles"
+          label={t("Search for missing series subtitles")}
           settingKey="settings-general-wanted_search_frequency"
-          options={upgradeOptions}
+          options={upgrade}
         ></Selector>
 
         <Selector
-          label="Search for missing movies subtitles"
-          options={upgradeOptions}
+          label={t("Search for missing movies subtitles")}
+          options={upgrade}
           settingKey="settings-general-wanted_search_frequency_movie"
         ></Selector>
 
         <Selector
-          label="Upgrade previously downloaded subtitles"
-          options={upgradeOptions}
+          label={t("Upgrade previously downloaded subtitles")}
+          options={upgrade}
           settingKey="settings-general-upgrade_frequency"
         ></Selector>
       </Section>
-      <Section header="Backups">
+      <Section header={t("Backups")}>
         <File
-          label="Folder"
+          label={t("Folder")}
           settingKey="settings-backup-folder"
           type="bazarr"
         ></File>
-        <Message>Absolute path to the backup directory</Message>
+        <Message>{t("Absolute path to the backup directory")}</Message>
         <Number
-          label="Retention"
+          label={t("Retention")}
           settingKey="settings-backup-retention"
           rightSection={
             <Box w="4rem" style={{ justifyContent: "flex-end" }}>
               <MantineText size="xs" px="sm" c="dimmed">
-                Days
+                {t("Days")}
               </MantineText>
             </Box>
           }
         ></Number>
         <Selector
-          label="Back up database and configuration file"
+          label={t("Back up database and configuration file")}
           settingKey="settings-backup-frequency"
-          options={backupOptions}
+          options={backup}
         ></Selector>
 
         <CollapseBox
@@ -166,9 +178,9 @@ const SettingsSchedulerView: FunctionComponent = () => {
           on={(k) => k === "Weekly"}
         >
           <Selector
-            label="Day of Week"
+            label={t("Day of Week")}
             settingKey="settings-backup-day"
-            options={dayOptions}
+            options={days}
           ></Selector>
         </CollapseBox>
         <CollapseBox
@@ -176,7 +188,7 @@ const SettingsSchedulerView: FunctionComponent = () => {
           on={(k) => k === "Daily" || k === "Weekly"}
         >
           <Selector
-            label="Time of Day"
+            label={t("Time of Day")}
             settingKey="settings-backup-hour"
             options={timeOptions}
           ></Selector>

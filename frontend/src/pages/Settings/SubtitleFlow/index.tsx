@@ -1,4 +1,5 @@
 import { FunctionComponent } from "react";
+import { useTranslation } from "react-i18next";
 import { useSearchParams } from "react-router";
 import { Button, Grid, Group, Text } from "@mantine/core";
 import { Layout } from "@/pages/Settings/components";
@@ -10,6 +11,7 @@ import { useFlowConfig } from "./useFlowConfig";
 import styles from "./SubtitleFlow.module.scss";
 
 const FlowScreen: FunctionComponent = () => {
+  const { t } = useTranslation();
   const [searchParams, setSearchParams] = useSearchParams();
   const config = useFlowConfig();
   const warnings = validateFlow(config);
@@ -25,15 +27,16 @@ const FlowScreen: FunctionComponent = () => {
       {/* The top margin keeps the content clear of the Save/Discard bar. */}
       <Group justify="space-between" mt="md">
         <Text size="sm" c="dimmed" maw="70ch">
-          How a missing subtitle is obtained and then processed. Choose a step
-          to change it, move it within its group, or use the guided setup.
+          {t(
+            "How a missing subtitle is obtained and then processed. Choose a step to change it, move it within its group, or use the guided setup.",
+          )}
         </Text>
         <Button
           type="button"
           className={styles.guided}
           onClick={() => setSelected(parts[0])}
         >
-          Guided setup
+          {t("Guided setup")}
         </Button>
       </Group>
       <Grid gap="xl" mt="xl">
@@ -66,10 +69,14 @@ const FlowScreen: FunctionComponent = () => {
   );
 };
 
-const SettingsSubtitleFlowView: FunctionComponent = () => (
-  <Layout name="Subtitle flow">
-    <FlowScreen />
-  </Layout>
-);
+const SettingsSubtitleFlowView: FunctionComponent = () => {
+  const { t } = useTranslation();
+
+  return (
+    <Layout name={t("Subtitle flow")}>
+      <FlowScreen />
+    </Layout>
+  );
+};
 
 export default SettingsSubtitleFlowView;

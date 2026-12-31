@@ -1,4 +1,5 @@
 import { FunctionComponent } from "react";
+import { useTranslation } from "react-i18next";
 import { Link } from "react-router";
 import { Alert, Button, Stack, Text } from "@mantine/core";
 import { useDestinations } from "@/apis/hooks/destinations";
@@ -14,9 +15,11 @@ import styles from "./Notifications.module.scss";
 const BackLink: FunctionComponent<{ kind: "plex" | "jellyfin" }> = ({
   kind,
 }) => {
+  const { t } = useTranslation();
+
   const { data: destinations } = useDestinations();
   const server = useAddServer();
-  const { label } = kinds[kind];
+  const label = t(kinds[kind].label);
   const missing =
     destinations !== undefined &&
     !destinations.some((destination) => destination.kind === kind);
@@ -29,20 +32,25 @@ const BackLink: FunctionComponent<{ kind: "plex" | "jellyfin" }> = ({
         variant="subtle"
         className={styles.button}
       >
-        Back to notifications
+        {t("Back to notifications")}
       </Button>
       {missing && (
         <Alert color="yellow" w="100%">
           <Stack gap="xs" align="flex-start">
             <Text size="sm">
-              {label} is not a destination yet, so it receives no events.
+              {t(
+                "{{server}} is not a destination yet, so it receives no events.",
+                {
+                  server: label,
+                },
+              )}
             </Text>
             <Button
               className={styles.button}
               disabled={!server.ready}
               onClick={() => server.add(kind)}
             >
-              Add {label} as a destination
+              {t("Add {{server}} as a destination", { server: label })}
             </Button>
             {server.error && (
               <Text size="sm" c="red">

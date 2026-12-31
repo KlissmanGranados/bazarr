@@ -1,0 +1,8 @@
+{
+  "{{count}} jobs_one": "{{count}} job",
+  "{{count}} jobs_other": "{{count}} jobs",
+  "Receives {{count}} events_one": "Receives {{count}} event",
+  "Receives {{count}} events_other": "Receives {{count}} events",
+  "{{title}} ({{count}} items)_one": "{{title}} ({{count}} items)",
+  "{{title}} ({{count}} items)_other": "{{title}} ({{count}} items)"
+}

@@ -1,4 +1,5 @@
 import { FunctionComponent, useCallback, useMemo, useState } from "react";
+import { useTranslation } from "react-i18next";
 import {
   ActionIcon,
   Badge,
@@ -22,6 +23,7 @@ import { useSettingValue } from "@/pages/Settings/utilities/hooks";
 const autoTranslatePairsKey = "settings-translator-auto_translate_pairs";
 
 const AutoTranslatePairs: FunctionComponent = () => {
+  const { t } = useTranslation();
   const { data: languages } = useLanguages();
   const configuredPairs = useSettingValue<string[]>(autoTranslatePairsKey, {
     defaultValue: [],
@@ -51,10 +53,10 @@ const AutoTranslatePairs: FunctionComponent = () => {
 
   const sourceSelectOptions = useMemo(
     () => [
-      { value: "auto", label: "Auto-detect (any language)" },
+      { value: "auto", label: t("Auto-detect (any language)") },
       ...selectOptions,
     ],
-    [selectOptions],
+    [selectOptions, t],
   );
 
   const normalizedSource = sourceLang?.trim().toLowerCase() ?? "";
@@ -92,12 +94,12 @@ const AutoTranslatePairs: FunctionComponent = () => {
   return (
     <Stack gap="xs">
       <Text size="sm" fw={500}>
-        Pairs (source → target)
+        {t("Pairs (source → target)")}
       </Text>
       <Group align="flex-end" wrap="wrap">
         <Select
-          label="Source language"
-          placeholder="Select source language"
+          label={t("Source language")}
+          placeholder={t("Select source language")}
           searchable
           clearable
           data={sourceSelectOptions}
@@ -106,8 +108,8 @@ const AutoTranslatePairs: FunctionComponent = () => {
           style={{ flex: 1, minWidth: 180 }}
         />
         <Select
-          label="Target language"
-          placeholder="Select target language"
+          label={t("Target language")}
+          placeholder={t("Select target language")}
           searchable
           clearable
           data={selectOptions}
@@ -120,14 +122,15 @@ const AutoTranslatePairs: FunctionComponent = () => {
           disabled={!canAdd}
           onClick={handleAdd}
         >
-          Add pair
+          {t("Add pair")}
         </Button>
       </Group>
 
       {pairs.length === 0 ? (
         <Text size="xs" c="dimmed">
-          No pairs configured. Add at least one source to target pair to enable
-          automatic translation.
+          {t(
+            "No pairs configured. Add at least one source to target pair to enable automatic translation.",
+          )}
         </Text>
       ) : (
         <Stack gap="xs">
@@ -135,7 +138,7 @@ const AutoTranslatePairs: FunctionComponent = () => {
             const [src = "", dst = ""] = pair.split(":");
             const srcLabel =
               src.toLowerCase() === "auto"
-                ? "Auto-detect"
+                ? t("Auto-detect")
                 : (languageMap.get(src.toLowerCase()) ?? src);
             const dstLabel = languageMap.get(dst.toLowerCase()) ?? dst;
             return (
@@ -153,7 +156,7 @@ const AutoTranslatePairs: FunctionComponent = () => {
                   <ActionIcon
                     color="red"
                     variant="subtle"
-                    aria-label={`Remove pair ${pair}`}
+                    aria-label={t("Remove pair {{pair}}", { pair })}
                     onClick={() => handleRemove(pair)}
                   >
                     <FontAwesomeIcon icon={faTrash} />

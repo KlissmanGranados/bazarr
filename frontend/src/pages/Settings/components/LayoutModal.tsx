@@ -1,4 +1,5 @@
 import { FunctionComponent, ReactNode, useCallback, useMemo } from "react";
+import { useTranslation } from "react-i18next";
 import {
   Button,
   Container,
@@ -25,6 +26,7 @@ interface Props {
 
 const LayoutModal: FunctionComponent<Props> = (props) => {
   const { children, callbackModal } = props;
+  const { t } = useTranslation();
 
   const { data: settings, isLoading } = useSystemSettings();
   const { mutate, isPending: isMutating } = useSettingsMutation();
@@ -76,14 +78,14 @@ const LayoutModal: FunctionComponent<Props> = (props) => {
               disabled={totalStagedCount === 0}
               loading={isMutating}
             >
-              Save
+              {t("Save")}
             </Button>
             <Button
               onClick={() => {
                 callbackModal(true);
               }}
             >
-              Close
+              {t("Close")}
             </Button>
           </Group>
         </form>

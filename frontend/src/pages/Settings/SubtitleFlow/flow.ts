@@ -2,7 +2,11 @@
  * Pure helpers behind the Subtitle flow screen: step order, step summaries, the
  * plain-language overview and its warnings. They work on a snapshot of the
  * staged settings so they can be tested without React.
+ *
+ * Names and questions are English keys (translate them where rendered); the
+ * sentences built here are returned already translated.
  */
+import { msg, t } from "@/i18n";
 
 export const flowGroups = {
   obtain: ["existing", "search", "audio"],
@@ -14,8 +18,8 @@ export type FlowStep = (typeof flowGroups)[FlowGroup][number];
 
 export const groupIds: FlowGroup[] = ["obtain", "process"];
 export const groupNames: Record<FlowGroup, string> = {
-  obtain: "Obtain",
-  process: "Process",
+  obtain: msg("Obtain"),
+  process: msg("Process"),
 };
 
 export const flowSteps: FlowStep[] = groupIds.flatMap((group): FlowStep[] => [
@@ -31,29 +35,30 @@ export const groupOf = (step: FlowStep): FlowGroup =>
 export type PartId = "wanted" | FlowStep | "after" | "when";
 
 export const partNames: Record<PartId, string> = {
-  wanted: "Wanted languages",
-  existing: "Existing subtitles",
-  search: "Search online",
-  audio: "Generate from audio",
-  sync: "Timing sync",
-  translate: "Translate",
-  fixes: "Fixes",
-  after: "After saving",
-  when: "When it runs",
+  wanted: msg("Wanted languages"),
+  existing: msg("Existing subtitles"),
+  search: msg("Search online"),
+  audio: msg("Generate from audio"),
+  sync: msg("Timing sync"),
+  translate: msg("Translate"),
+  fixes: msg("Fixes"),
+  after: msg("After saving"),
+  when: msg("When it runs"),
 };
 
 /** The question each part's editor answers. */
 export const partQuestions: Record<PartId, string> = {
-  wanted: "Which subtitles do you want?",
-  existing: "Do the subtitles you already have count?",
-  search: "Where to search, and how close must a match be?",
-  audio: "When nothing else works, should it be generated from audio?",
-  sync: "Should the timing be adjusted to the audio?",
-  translate:
+  wanted: msg("Which subtitles do you want?"),
+  existing: msg("Do the subtitles you already have count?"),
+  search: msg("Where to search, and how close must a match be?"),
+  audio: msg("When nothing else works, should it be generated from audio?"),
+  sync: msg("Should the timing be adjusted to the audio?"),
+  translate: msg(
     "If your language is not available, what can it be translated from?",
-  fixes: "What should be fixed in the subtitle?",
-  after: "What happens to a subtitle once it is saved?",
-  when: "When should the flow run?",
+  ),
+  fixes: msg("What should be fixed in the subtitle?"),
+  after: msg("What happens to a subtitle once it is saved?"),
+  when: msg("When should the flow run?"),
 };
 
 export interface WantedLanguage {
@@ -224,13 +229,13 @@ const splitPair = (pair: string): [string, string] => {
   return [source.trim().toLowerCase(), target.trim().toLowerCase()];
 };
 
-const plural = (count: number, singular: string, pluralForm = `${singular}s`) =>
-  `${count} ${count === 1 ? singular : pluralForm}`;
-
 const listText = (items: string[]) =>
   items.length < 2
     ? items.join("")
-    : `${items.slice(0, -1).join(", ")} and ${items[items.length - 1]}`;
+    : t("{{items}} and {{last}}", {
+        items: items.slice(0, -1).join(", "),
+        last: items[items.length - 1],
+      });
 
 const languageName = (config: FlowConfig, code: string) =>
   config.languageNames[code.toLowerCase()] ?? code;
@@ -240,17 +245,26 @@ export const syncedText = (config: FlowConfig) => {
   const { syncThreshold: series, syncMovieThreshold: movies } = config;
   if (series === null) {
     return movies === null
-      ? "every download"
-      : `every series download, and movie downloads scoring below ${movies}%`;
+      ? t("every download")
+      : t(
+          "every series download, and movie downloads scoring below {{movies}}%",
+          { movies },
+        );
   }
   return movies === null
-    ? `downloads scoring below ${series}% for series, and every movie download`
-    : `downloads scoring below ${series}% for series and ${movies}% for movies`;
+    ? t(
+        "downloads scoring below {{series}}% for series, and every movie download",
+        { series },
+      )
+    : t(
+        "downloads scoring below {{series}}% for series and {{movies}}% for movies",
+        { series, movies },
+      );
 };
 
 const chainText = (config: FlowConfig) =>
   config.translatorChain
-    .map((key) => config.translatorLabels[key] ?? key)
+    .map((key) => t(config.translatorLabels[key] ?? key))
     .join(" → ");
 
 /** Pairs whose target is the given language. */
@@ -259,19 +273,17 @@ const pairsTargeting = (config: FlowConfig, code: string) =>
     .map(splitPair)
     .filter(([source, target]) => source && target === code.toLowerCase());
 
-/** "from English", "from any language already on disk", or both. */
-const sourcesText = (config: FlowConfig, sources: string[]) => {
-  const explicit = sources
+/**
+ * Which languages a translation can start from: the named ones, any language
+ * already on disk, or both.
+ */
+const sourcesOf = (config: FlowConfig, sources: string[]) => ({
+  names: sources
     .filter((source) => source !== AUTO)
-    .map((source) => languageName(config, source));
-  const explicitText = `from ${explicit.join(", ")}`;
-  if (!sources.includes(AUTO)) {
-    return explicitText;
-  }
-  return explicit.length
-    ? `${explicitText}, or from any language already on disk,`
-    : "from any language already on disk";
-};
+    .map((source) => languageName(config, source))
+    .join(", "),
+  any: sources.includes(AUTO),
+});
 
 const audioEngine = (config: FlowConfig) => {
   if (config.whisperEngine === "groq") {
@@ -281,24 +293,37 @@ const audioEngine = (config: FlowConfig) => {
     return `Antigravity (${config.antigravityModel.trim() || "gemini-helium-medium"})`;
   }
   return config.whisperEndpoint.trim()
-    ? `Whisper at ${config.whisperEndpoint.trim()}`
+    ? t("Whisper at {{endpoint}}", {
+        endpoint: config.whisperEndpoint.trim(),
+      })
     : null;
 };
 
 const audioSentence = (config: FlowConfig, language?: WantedLanguage) => {
   const engine = audioEngine(config);
   if (engine === null) {
-    return "Generate from audio: skipped, Whisper has no endpoint.";
+    return t("Generate from audio: skipped, Whisper has no endpoint.");
   }
   const endpoint = config.whisperEndpoint.trim();
-  const fallback =
-    config.whisperEngine !== "local" && endpoint
-      ? `, falling back to Whisper at ${endpoint}`
-      : "";
-  const only = language
-    ? `, kept only if the audio is in ${language.name}`
-    : "";
-  return `Generate from audio with ${engine}${fallback}${only}.`;
+  const fallback = config.whisperEngine !== "local" && Boolean(endpoint);
+  const values = { engine, endpoint, name: language?.name };
+  if (fallback) {
+    return language
+      ? t(
+          "Generate from audio with {{engine}}, falling back to Whisper at {{endpoint}}, kept only if the audio is in {{name}}.",
+          values,
+        )
+      : t(
+          "Generate from audio with {{engine}}, falling back to Whisper at {{endpoint}}.",
+          values,
+        );
+  }
+  return language
+    ? t(
+        "Generate from audio with {{engine}}, kept only if the audio is in {{name}}.",
+        values,
+      )
+    : t("Generate from audio with {{engine}}.", values);
 };
 
 /** Sources a second round accepts: none when Translate cannot run. */
@@ -308,15 +333,32 @@ const sourcesFor = (config: FlowConfig, language: WantedLanguage) =>
     : [];
 
 const acceptedText = (config: FlowConfig, sources: string[]) => {
-  const names = sources
-    .filter((source) => source !== AUTO)
-    .map((source) => languageName(config, source))
-    .join(", ");
-  if (!sources.includes(AUTO)) {
+  const { names, any } = sourcesOf(config, sources);
+  if (!any) {
     return names;
   }
-  const any = "any language already on disk";
-  return names ? `${names} or ${any}` : any;
+  return names
+    ? t("{{names}} or any language already on disk", { names })
+    : t("any language already on disk");
+};
+
+const existingSentence = (config: FlowConfig, language: WantedLanguage) => {
+  const name = language.name;
+  const count = config.languageEquals.length;
+  if (config.embeddedEnabled) {
+    return count > 0
+      ? t(
+          "Look for {{name}} on disk and in embedded subtitles, counting {{count}} language equivalences as the same language.",
+          { name, count },
+        )
+      : t("Look for {{name}} on disk and in embedded subtitles.", { name });
+  }
+  return count > 0
+    ? t(
+        "Look for {{name}} on disk only, counting {{count}} language equivalences as the same language.",
+        { name, count },
+      )
+    : t("Look for {{name}} on disk only.", { name });
 };
 
 const obtainSentence = (
@@ -325,21 +367,21 @@ const obtainSentence = (
   step: FlowStep,
 ) => {
   if (step === "existing") {
-    const equals = config.languageEquals.length;
-    const where = config.embeddedEnabled
-      ? "on disk and in embedded subtitles"
-      : "on disk only";
-    const same =
-      equals > 0
-        ? `, counting ${plural(equals, "language equivalence")} as the same language`
-        : "";
-    return `Look for ${language.name} ${where}${same}.`;
+    return existingSentence(config, language);
   }
 
   if (step === "search") {
     return config.providers.length > 0
-      ? `Search ${plural(config.providers.length, "provider")} online for ${language.name} (minimum score ${config.minScore}% for episodes, ${config.minScoreMovie}% for movies).`
-      : "Search online: skipped, no provider is enabled.";
+      ? t(
+          "Search {{count}} providers online for {{name}} (minimum score {{episodes}}% for episodes, {{movies}}% for movies).",
+          {
+            count: config.providers.length,
+            name: language.name,
+            episodes: config.minScore,
+            movies: config.minScoreMovie,
+          },
+        )
+      : t("Search online: skipped, no provider is enabled.");
   }
 
   const canTranslate = sourcesFor(config, language).length > 0;
@@ -359,6 +401,82 @@ const stageOf = (
   return order.indexOf(step) > order.indexOf("translate") ? "after" : "before";
 };
 
+const syncSentence = (
+  config: FlowConfig,
+  stage: "before" | "after" | "alone",
+) => {
+  const synced = syncedText(config);
+  switch (stage) {
+    case "before":
+      return t(
+        "Sync the timing of the source subtitle, before Translate ({{synced}}, and always subtitles generated from audio).",
+        { synced },
+      );
+    case "after":
+      return t(
+        "Sync the timing of the translated file, after Translate ({{synced}}, and always subtitles generated from audio).",
+        { synced },
+      );
+    case "alone":
+      return t(
+        "Sync the timing of the obtained subtitle ({{synced}}, and always subtitles generated from audio).",
+        { synced },
+      );
+  }
+};
+
+const translateSentence = (
+  config: FlowConfig,
+  language: WantedLanguage,
+  sources: string[],
+) => {
+  const name = language.name;
+  if (sources.length === 0) {
+    return t("Translate: skipped, no pair targets {{name}}.", { name });
+  }
+  const { names, any } = sourcesOf(config, sources);
+  const values = { name, sources: names, chain: chainText(config) };
+  if (!any) {
+    return t(
+      "Translate into {{name}} from {{sources}} with {{chain}}, only if {{name}} is still missing. If it fails, the flow of this subtitle ends there.",
+      values,
+    );
+  }
+  return names
+    ? t(
+        "Translate into {{name}} from {{sources}}, or from any language already on disk, with {{chain}}, only if {{name}} is still missing. If it fails, the flow of this subtitle ends there.",
+        values,
+      )
+    : t(
+        "Translate into {{name}} from any language already on disk with {{chain}}, only if {{name}} is still missing. If it fails, the flow of this subtitle ends there.",
+        values,
+      );
+};
+
+const fixesSentence = (
+  config: FlowConfig,
+  stage: "before" | "after" | "alone",
+) => {
+  const count = config.fixes.length;
+  if (count === 0) {
+    return t("Fixes: skipped, no modification is selected.");
+  }
+  switch (stage) {
+    case "before":
+      return t("Apply {{count}} modifications to the source subtitle.", {
+        count,
+      });
+    case "after":
+      return t("Apply {{count}} modifications to the translated file.", {
+        count,
+      });
+    case "alone":
+      return t("Apply {{count}} modifications to the obtained subtitle.", {
+        count,
+      });
+  }
+};
+
 const processSentence = (
   config: FlowConfig,
   language: WantedLanguage,
@@ -368,35 +486,22 @@ const processSentence = (
   const stage = stageOf(config, step, sources.length > 0);
 
   if (step === "sync") {
-    const what = {
-      before: "the source subtitle, before Translate",
-      after: "the translated file, after Translate",
-      alone: "the obtained subtitle",
-    }[stage];
-    return `Sync the timing of ${what} (${syncedText(config)}, and always subtitles generated from audio).`;
+    return syncSentence(config, stage);
   }
 
   if (step === "translate") {
-    return sources.length === 0
-      ? `Translate: skipped, no pair targets ${language.name}.`
-      : `Translate into ${language.name} ${sourcesText(config, sources)} with ${chainText(config)}, only if ${language.name} is still missing. If it fails, the flow of this subtitle ends there.`;
+    return translateSentence(config, language, sources);
   }
 
-  if (config.fixes.length === 0) {
-    return "Fixes: skipped, no modification is selected.";
-  }
-  const target = {
-    before: "source",
-    after: "translated file",
-    alone: "obtained",
-  }[stage];
-  const subject = stage === "after" ? target : `${target} subtitle`;
-  return `Apply ${plural(config.fixes.length, "modification")} to the ${subject}.`;
+  return fixesSentence(config, stage);
 };
 
 const dependencySentence = (config: FlowConfig, step: FlowStep) =>
   enabledDependencies(shapeOf(config, groupOf(step)), step)
-    .map((id) => ` Waits for ${partNames[id]} to finish.`)
+    .map(
+      (id) =>
+        ` ${t("Waits for {{name}} to finish.", { name: t(partNames[id]) })}`,
+    )
     .join("");
 
 /** What Bazarr does in each group, step by step, for one missing language. */
@@ -420,7 +525,13 @@ export const buildLanguageSummary = (
     return endsRound && sources.length > 0
       ? [
           line,
-          `Second round, only if the first finds no ${language.name}: the same again, accepting ${acceptedText(config, sources)} to translate from.`,
+          t(
+            "Second round, only if the first finds no {{name}}: the same again, accepting {{accepted}} to translate from.",
+            {
+              name: language.name,
+              accepted: acceptedText(config, sources),
+            },
+          ),
         ]
       : [line];
   });
@@ -438,42 +549,48 @@ export const buildLanguageSummary = (
 export const afterText = (config: FlowConfig) => {
   const code = config.wantedLanguages[0]?.code ?? "es";
   const names = [
-    config.enabled.search && `Movie.${code}.srt (downloaded)`,
-    config.enabled.translate && `Movie.Translated.${code}.srt (translated)`,
+    config.enabled.search && t("Movie.{{code}}.srt (downloaded)", { code }),
+    config.enabled.translate &&
+      t("Movie.Translated.{{code}}.srt (translated)", { code }),
     config.enabled.audio &&
-      "Movie.Whisper.en.srt (generated, named after the audio language)",
+      t("Movie.Whisper.en.srt (generated, named after the audio language)"),
   ].filter((name): name is string => Boolean(name));
 
   if (names.length === 0) {
-    return "No step produces a new file.";
+    return t("No step produces a new file.");
   }
 
   const last = names[names.length - 1];
   const list =
-    names.length > 1 ? `${names.slice(0, -1).join(", ")} or ${last}` : last;
+    names.length > 1
+      ? t("{{items}} or {{last}}", {
+          items: names.slice(0, -1).join(", "),
+          last,
+        })
+      : last;
 
-  return `Save as ${list}.`;
+  return t("Save as {{list}}.", { list });
 };
 
 export const whenText = (config: FlowConfig) =>
   config.importEnabled
-    ? "Runs on import, on schedule and on demand."
-    : "On import is off. Runs on schedule and on demand.";
+    ? t("Runs on import, on schedule and on demand.")
+    : t("On import is off. Runs on schedule and on demand.");
 
 /** The short line on a step saying what it waits for. */
 export const waitsText = (config: FlowConfig, step: FlowStep) => {
   if (!config.enabled[step]) {
-    return "Does not run";
+    return t("Does not run");
   }
   const group = groupOf(step);
   const shape = shapeOf(config, group);
   if (step === firstStep(shape)) {
-    return group === "obtain" ? "Runs first" : "Starts after Obtain";
+    return group === "obtain" ? t("Runs first") : t("Starts after Obtain");
   }
-  const names = dependenciesOf(shape, step).map((id) => partNames[id]);
+  const names = dependenciesOf(shape, step).map((id) => t(partNames[id]));
   return names.length > 0
-    ? `Waits for ${listText(names)}`
-    : "Follows the order";
+    ? t("Waits for {{names}}", { names: listText(names) })
+    : t("Follows the order");
 };
 
 const translateSummary = (config: FlowConfig) => {
@@ -485,59 +602,79 @@ const translateSummary = (config: FlowConfig) => {
     ),
   );
   if (sources.length === 0) {
-    return "No translation pairs";
+    return t("No translation pairs");
   }
-  const text = sourcesText(config, sources).replace(/,$/, "");
-  return `${text.charAt(0).toUpperCase()}${text.slice(1)} with ${chainText(config)}`;
+  const { names, any } = sourcesOf(config, sources);
+  const values = { sources: names, chain: chainText(config) };
+  if (!any) {
+    return t("From {{sources}} with {{chain}}", values);
+  }
+  return names
+    ? t(
+        "From {{sources}}, or from any language already on disk with {{chain}}",
+        values,
+      )
+    : t("From any language already on disk with {{chain}}", values);
 };
 
 const syncSummary = (config: FlowConfig) => {
   const translating = config.wantedLanguages.some(
     (language) => sourcesFor(config, language).length > 0,
   );
-  return {
-    before: "Adjusts the source subtitle, before Translate",
-    after: "Adjusts the translated file, after Translate",
-    alone: "Adjusts the obtained subtitle",
-  }[stageOf(config, "sync", translating)];
+  return t(
+    {
+      before: msg("Adjusts the source subtitle, before Translate"),
+      after: msg("Adjusts the translated file, after Translate"),
+      alone: msg("Adjusts the obtained subtitle"),
+    }[stageOf(config, "sync", translating)],
+  );
 };
 
 /** One line saying what is configured for a part of the list. */
 export const partSummary = (config: FlowConfig, part: PartId): string => {
   if (isStep(part) && !config.enabled[part]) {
-    return "Off";
+    return t("Off");
   }
 
   switch (part) {
     case "wanted":
       return (
         config.wantedLanguages.map((language) => language.name).join(", ") ||
-        "No wanted language yet"
+        t("No wanted language yet")
       );
     case "existing":
       return config.embeddedEnabled
-        ? "On disk and embedded subtitles"
-        : "On disk only";
+        ? t("On disk and embedded subtitles")
+        : t("On disk only");
     case "search":
       return config.providers.length > 0
-        ? `${plural(config.providers.length, "provider")}, minimum score ${config.minScore}% episodes, ${config.minScoreMovie}% movies`
-        : "No provider enabled";
+        ? t(
+            "{{count}} providers, minimum score {{episodes}}% episodes, {{movies}}% movies",
+            {
+              count: config.providers.length,
+              episodes: config.minScore,
+              movies: config.minScoreMovie,
+            },
+          )
+        : t("No provider enabled");
     case "audio":
-      return audioEngine(config) ?? "No endpoint";
+      return audioEngine(config) ?? t("No endpoint");
     case "sync":
       return syncSummary(config);
     case "translate":
       return translateSummary(config);
     case "fixes":
       return config.fixes.length > 0
-        ? plural(config.fixes.length, "modification")
-        : "No modification selected";
+        ? t("{{count}} modifications", { count: config.fixes.length })
+        : t("No modification selected");
     case "after":
-      return `File names, custom command ${config.commandEnabled ? "on" : "off"}`;
+      return config.commandEnabled
+        ? t("File names, custom command on")
+        : t("File names, custom command off");
     case "when":
       return config.importEnabled
-        ? "On import, on schedule and on demand"
-        : "On schedule and on demand";
+        ? t("On import, on schedule and on demand")
+        : t("On schedule and on demand");
   }
 };
 
@@ -551,13 +688,13 @@ const translatorRequirements: Record<
   string,
   { keys: string[]; label: string }[]
 > = {
-  gemini: [{ keys: ["gemini_keys"], label: "an API key" }],
-  lingarr: [{ keys: ["lingarr_url"], label: "an endpoint" }],
+  gemini: [{ keys: ["gemini_keys"], label: msg("API key") }],
+  lingarr: [{ keys: ["lingarr_url"], label: msg("endpoint") }],
   openai_compatible: [
-    { keys: ["openai_base_url"], label: "a base URL" },
-    { keys: ["openai_model"], label: "a model" },
+    { keys: ["openai_base_url"], label: msg("base URL") },
+    { keys: ["openai_model"], label: msg("model") },
   ],
-  libretranslate: [{ keys: ["libretranslate_url"], label: "a URL" }],
+  libretranslate: [{ keys: ["libretranslate_url"], label: msg("URL") }],
 };
 
 const dependencyWarnings = (config: FlowShape): FlowWarning[] => {
@@ -565,30 +702,42 @@ const dependencyWarnings = (config: FlowShape): FlowWarning[] => {
   const warnings: FlowWarning[] = [];
 
   if (circle.length > 0) {
-    const names = listText(circle.map((step) => partNames[step]));
-    const together = circle.length > 2 ? " in a circle" : "";
+    const names = listText(circle.map((step) => t(partNames[step])));
     warnings.push({
       parts: circle,
-      message: `${names} wait for each other${together}. Saving will be refused.`,
+      message:
+        circle.length > 2
+          ? t(
+              "{{names}} wait for each other in a circle. Saving will be refused.",
+              { names },
+            )
+          : t("{{names}} wait for each other. Saving will be refused.", {
+              names,
+            }),
     });
   }
 
   config.order
     .filter((step) => config.enabled[step])
     .forEach((step) => {
-      const name = partNames[step];
+      const name = t(partNames[step]);
       dependenciesOf(config, step).forEach((id) => {
         const add = (message: string) =>
           warnings.push({ parts: [step], message });
 
+        const values = { name, other: t(partNames[id]) };
+
         if (!config.enabled[id]) {
-          add(`${name} waits for ${partNames[id]}, which is turned off.`);
+          add(t("{{name}} waits for {{other}}, which is turned off.", values));
         } else if (
           config.order.indexOf(id) > config.order.indexOf(step) &&
           !(circle.includes(step) && circle.includes(id))
         ) {
           add(
-            `${name} waits for ${partNames[id]}, which is placed after it, so ${name} will run after it.`,
+            t(
+              "{{name}} waits for {{other}}, which is placed after it, so {{name}} will run after it.",
+              values,
+            ),
           );
         }
       });
@@ -597,16 +746,20 @@ const dependencyWarnings = (config: FlowShape): FlowWarning[] => {
   return warnings;
 };
 
-const translateOffWarning = (config: FlowConfig): FlowWarning => {
-  const base =
-    "Translate is off: there is no second round, so only a subtitle in the wanted language is used.";
-  return config.enabled.audio
+const translateOffWarning = (config: FlowConfig): FlowWarning =>
+  config.enabled.audio
     ? {
         parts: ["translate", "audio"],
-        message: `${base} Generate from audio helps only when the audio is in that language.`,
+        message: t(
+          "Translate is off: there is no second round, so only a subtitle in the wanted language is used. Generate from audio helps only when the audio is in that language.",
+        ),
       }
-    : { parts: ["translate"], message: base };
-};
+    : {
+        parts: ["translate"],
+        message: t(
+          "Translate is off: there is no second round, so only a subtitle in the wanted language is used.",
+        ),
+      };
 
 /** Warnings to show before saving. */
 export const validateFlow = (config: FlowConfig): FlowWarning[] => {
@@ -624,7 +777,7 @@ export const validateFlow = (config: FlowConfig): FlowWarning[] => {
     config.whisperEngine === "groq" &&
     !config.groqApiKey.trim()
   ) {
-    warn("audio", "Groq is selected but has no API key.");
+    warn("audio", t("Groq is selected but has no API key."));
   }
   if (
     config.enabled.audio &&
@@ -633,7 +786,9 @@ export const validateFlow = (config: FlowConfig): FlowWarning[] => {
   ) {
     warn(
       "audio",
-      "Local Whisper is selected but has no endpoint. Generating from audio will be skipped.",
+      t(
+        "Local Whisper is selected but has no endpoint. Generating from audio will be skipped.",
+      ),
     );
   }
 
@@ -644,11 +799,17 @@ export const validateFlow = (config: FlowConfig): FlowWarning[] => {
         .filter((req) =>
           req.keys.every((k) => isBlank(config.translatorSettings[k])),
         )
-        .map((req) => req.label.replace(/^an? /, ""));
+        .map((req) => t(req.label));
       if (missing.length > 0) {
         warn(
           "translate",
-          `${config.translatorLabels[key] ?? key} is in the translator chain but has no ${missing.join(" and ")}.`,
+          t(
+            "{{translator}} is in the translator chain but has no {{missing}}.",
+            {
+              translator: t(config.translatorLabels[key] ?? key),
+              missing: listText(missing),
+            },
+          ),
         );
       }
     });
@@ -657,10 +818,13 @@ export const validateFlow = (config: FlowConfig): FlowWarning[] => {
   if (config.enabled.translate) {
     config.wantedLanguages.forEach((language) => {
       if (pairsTargeting(config, language.code).length === 0) {
-        const example = language.code === "en" ? "Spanish" : "English";
+        const example = language.code === "en" ? t("Spanish") : t("English");
         warn(
           "translate",
-          `Translate is on but no pair translates into ${language.name}. Add one (for example ${example} → ${language.name}).`,
+          t(
+            "Translate is on but no pair translates into {{name}}. Add one (for example {{example}} → {{name}}).",
+            { name: language.name, example },
+          ),
         );
       }
     });
@@ -672,7 +836,9 @@ export const validateFlow = (config: FlowConfig): FlowWarning[] => {
     ) {
       warn(
         "search",
-        "Online search will not look for other languages. Add pairs (pt → es…) to search more languages before generating from audio.",
+        t(
+          "Online search will not look for other languages. Add pairs (pt → es…) to search more languages before generating from audio.",
+        ),
       );
     }
   }

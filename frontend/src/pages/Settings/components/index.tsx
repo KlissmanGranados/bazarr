@@ -1,4 +1,5 @@
 import { FunctionComponent, useCallback, useState } from "react";
+import { useTranslation } from "react-i18next";
 import { Button } from "@mantine/core";
 import api from "@/apis/raw";
 import { useSettingValue } from "@/pages/Settings/utilities/hooks";
@@ -7,7 +8,9 @@ import { useResetOnChange } from "@/utilities/resetOnChange";
 export const URLTestButton: FunctionComponent<{
   category: "sonarr" | "radarr";
 }> = ({ category }) => {
-  const [title, setTitle] = useState("Test");
+  const { t } = useTranslation();
+  const [outcome, setTitle] = useState<string | null>(null);
+  const title = outcome ?? t("Test");
   const [color, setVar] = useState("primary");
 
   const address = useSettingValue<string>(`settings-${category}-ip`);
@@ -38,7 +41,7 @@ export const URLTestButton: FunctionComponent<{
         .urlTest(request.protocol, request.url, request.params)
         .then((result) => {
           if (result.status) {
-            setTitle(`Version: ${result.version}`);
+            setTitle(t("Version: {{version}}", { version: result.version }));
             setVar("success");
           } else {
             setTitle(result.error);
@@ -46,7 +49,7 @@ export const URLTestButton: FunctionComponent<{
           }
         });
     }
-  }, [address, port, url, apikey, ssl]);
+  }, [address, port, url, apikey, ssl, t]);
 
   return (
     <Button autoContrast onClick={click} variant={color} title={title}>
@@ -58,8 +61,9 @@ export const URLTestButton: FunctionComponent<{
 export const ProviderTestButton: FunctionComponent<{
   category: string;
 }> = ({ category }) => {
-  const testConnection = "Test Connection";
-  const [title, setTitle] = useState(testConnection);
+  const { t } = useTranslation();
+  const [outcome, setTitle] = useState<string | null>(null);
+  const title = outcome ?? t("Test Connection");
   const [color, setVar] = useState("primary");
 
   const testUrl = useSettingValue<string>(`settings-${category}-endpoint`);
@@ -87,7 +91,7 @@ export const ProviderTestButton: FunctionComponent<{
             setVar("danger");
             if (result.code === 404) {
               setTitle(
-                "Connected but no version found (possibly whisper-asr?)",
+                t("Connected but no version found (possibly whisper-asr?)"),
               );
             } else {
               setTitle(result.error);
@@ -95,9 +99,9 @@ export const ProviderTestButton: FunctionComponent<{
           }
         });
     }
-  }, [testUrl]);
+  }, [testUrl, t]);
 
-  useResetOnChange(testUrl ?? "", () => setTitle(testConnection));
+  useResetOnChange(testUrl ?? "", () => setTitle(null));
 
   return (
     <Button onClick={click} variant={color} title={title}>

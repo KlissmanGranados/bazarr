@@ -1,71 +1,72 @@
 import { SelectorOption } from "@/components";
+import { msg } from "@/i18n";
 import { ProviderList, providerName } from "@/pages/Settings/Providers/list";
 
 const buildColor = (name: string) => `color(name=${name})`;
 
 export const colorOptions: SelectorOption<string>[] = [
   {
-    label: "White",
+    label: msg("White"),
     value: buildColor("white"),
   },
   {
-    label: "Light Gray",
+    label: msg("Light Gray"),
     value: buildColor("light-gray"),
   },
   {
-    label: "Red",
+    label: msg("Red"),
     value: buildColor("red"),
   },
   {
-    label: "Green",
+    label: msg("Green"),
     value: buildColor("green"),
   },
   {
-    label: "Yellow",
+    label: msg("Yellow"),
     value: buildColor("yellow"),
   },
   {
-    label: "Blue",
+    label: msg("Blue"),
     value: buildColor("blue"),
   },
   {
-    label: "Magenta",
+    label: msg("Magenta"),
     value: buildColor("magenta"),
   },
   {
-    label: "Cyan",
+    label: msg("Cyan"),
     value: buildColor("cyan"),
   },
   {
-    label: "Black",
+    label: msg("Black"),
     value: buildColor("black"),
   },
   {
-    label: "Dark Red",
+    label: msg("Dark Red"),
     value: buildColor("dark-red"),
   },
   {
-    label: "Dark Green",
+    label: msg("Dark Green"),
     value: buildColor("dark-green"),
   },
   {
-    label: "Dark Yellow",
+    label: msg("Dark Yellow"),
     value: buildColor("dark-yellow"),
   },
   {
-    label: "Dark Blue",
+    label: msg("Dark Blue"),
     value: buildColor("dark-blue"),
   },
   {
-    label: "Dark Magenta",
+    label: msg("Dark Magenta"),
     value: buildColor("dark-magenta"),
   },
   {
-    label: "Dark Cyan",
+    label: msg("Dark Cyan"),
     value: buildColor("dark-cyan"),
   },
   {
-    label: "Dark Grey",
+    label: msg("Dark Grey"),
     value: buildColor("dark-grey"),
   },
 ];
@@ -109,18 +110,18 @@ export const syncEngineOptions: SelectorOption<string>[] = [
 
 export const forceAudioOption: SelectorOption<string>[] = [
   {
-    label: "Use Audio Track as Reference",
+    label: msg("Use Audio Track as Reference"),
     value: "true",
   },
   {
-    label: "Use Embedded Subtitles as Reference",
+    label: msg("Use Embedded Subtitles as Reference"),
     value: "false",
   },
 ];
 
 export const qualityMinScoreOptions: SelectorOption<number>[] = [
   {
-    label: "0.0 (Reject only anti-correlated results)",
+    label: msg("0.0 (Reject only anti-correlated results)"),
     value: 0.0,
   },
   {
@@ -140,7 +141,7 @@ export const qualityMinScoreOptions: SelectorOption<number>[] = [
     value: 0.4,
   },
   {
-    label: "0.5 (Moderate)",
+    label: msg("0.5 (Moderate)"),
     value: 0.5,
   },
   {
@@ -160,50 +161,50 @@ export const qualityMinScoreOptions: SelectorOption<number>[] = [
     value: 0.9,
   },
   {
-    label: "1.0 (Strict)",
+    label: msg("1.0 (Strict)"),
     value: 1.0,
   },
 ];
 
 export const qualityMaxOffsetSecondsOptions: SelectorOption<number>[] = [
   {
-    label: "5 seconds",
+    label: msg("5 seconds"),
     value: 5,
   },
   {
-    label: "10 seconds",
+    label: msg("10 seconds"),
     value: 10,
   },
   {
-    label: "15 seconds",
+    label: msg("15 seconds"),
     value: 15,
   },
   {
-    label: "20 seconds",
+    label: msg("20 seconds"),
     value: 20,
   },
   {
-    label: "30 seconds",
+    label: msg("30 seconds"),
     value: 30,
   },
   {
-    label: "45 seconds",
+    label: msg("45 seconds"),
     value: 45,
   },
   {
-    label: "60 seconds",
+    label: msg("60 seconds"),
     value: 60,
   },
   {
-    label: "120 seconds",
+    label: msg("120 seconds"),
     value: 120,
   },
   {
-    label: "300 seconds",
+    label: msg("300 seconds"),
     value: 300,
   },
   {
-    label: "600 seconds",
+    label: msg("600 seconds"),
     value: 600,
   },
 ];
@@ -239,83 +240,94 @@ export interface CommandOption {
 export const commandOptions: CommandOption[] = [
   {
     option: "directory",
-    description: "Full path of the episode file parent directory",
+    description: msg("Full path of the episode file parent directory"),
   },
   {
     option: "episode",
-    description: "Full path of the episode file",
+    description: msg("Full path of the episode file"),
   },
   {
     option: "episode_name",
-    description:
+    description: msg(
       "Filename of the episode without parent directory or extension",
+    ),
   },
   {
     option: "subtitles",
-    description: "Full path of the subtitles file",
+    description: msg("Full path of the subtitles file"),
   },
   {
     option: "subtitles_language",
-    description: "Language of the subtitles file (may include HI or forced)",
+    description: msg(
+      "Language of the subtitles file (may include HI or forced)",
+    ),
   },
   {
     option: "subtitles_language_code2",
-    description:
+    description: msg(
       "2-letter ISO-639 language code of the subtitles language (may include :hi or :forced)",
+    ),
   },
   {
     option: "subtitles_language_code2_dot",
-    description:
+    description: msg(
       "2-letter ISO-639 language code of the subtitles language (same as previous but with dot separator instead of colon)",
+    ),
   },
   {
     option: "subtitles_language_code3",
-    description:
+    description: msg(
       "3-letter ISO-639 language code of the subtitles language (may include :hi or :forced)",
+    ),
   },
   {
     option: "subtitles_language_code3_dot",
-    description:
+    description: msg(
       "3-letter ISO-639 language code of the subtitles language (same as previous but with dot separator instead of colon)",
+    ),
   },
   {
     option: "episode_language",
-    description: "Audio language of the episode file",
+    description: msg("Audio language of the episode file"),
   },
   {
     option: "episode_language_code2",
-    description: "2-letter ISO-639 language code of the episode audio language",
+    description: msg(
+      "2-letter ISO-639 language code of the episode audio language",
+    ),
   },
   {
     option: "episode_language_code3",
-    description: "3-letter ISO-639 language code of the episode audio language",
+    description: msg(
+      "3-letter ISO-639 language code of the episode audio language",
+    ),
   },
   {
     option: "score",
-    description: "Score of the subtitle file",
+    description: msg("Score of the subtitle file"),
   },
   {
     option: "subtitle_id",
-    description: "Provider ID of the subtitle file",
+    description: msg("Provider ID of the subtitle file"),
   },
   {
     option: "provider",
-    description: "Provider of the subtitle file",
+    description: msg("Provider of the subtitle file"),
   },
   {
     option: "uploader",
-    description: "Uploader of the subtitle file",
+    description: msg("Uploader of the subtitle file"),
   },
   {
     option: "release_info",
-    description: "Release info for the subtitle file",
+    description: msg("Release info for the subtitle file"),
   },
   {
     option: "series_id",
-    description: "Sonarr series ID (Empty if movie)",
+    description: msg("Sonarr series ID (Empty if movie)"),
   },
   {
     option: "episode_id",
-    description: "Sonarr episode ID or Radarr movie ID",
+    description: msg("Sonarr episode ID or Radarr movie ID"),
   },
 ];

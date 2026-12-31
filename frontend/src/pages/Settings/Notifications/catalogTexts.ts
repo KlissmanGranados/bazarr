@@ -1,0 +1,32 @@
+import { msg } from "@/i18n";
+
+// Labels and descriptions of the events the API lists (bazarr/app/events/catalog.py),
+// registered so the screens can show them translated.
+export const eventTexts = [
+  msg("Subtitle downloaded"),
+  msg("A subtitle was downloaded from a provider."),
+  msg("Subtitle upgraded"),
+  msg("A subtitle was replaced by a better one."),
+  msg("Subtitle translated"),
+  msg("A subtitle was translated."),
+  msg("Subtitle generated"),
+  msg("A subtitle was generated from audio."),
+  msg("Subtitle extracted"),
+  msg("An embedded subtitle was extracted to a file."),
+  msg("Subtitle uploaded"),
+  msg("A subtitle was uploaded manually."),
+  msg("Subtitle modified"),
+  msg("A subtitle was synchronized or modified."),
+  msg("Subtitle deleted"),
+  msg("A subtitle file was deleted."),
+  msg("No subtitle found"),
+  msg("The subtitle flow ended without a result."),
+  msg("Step failed"),
+  msg("A step of the subtitle flow failed."),
+  msg("Service unavailable"),
+  msg("A provider, translator or audio engine is unavailable."),
+  msg("Queue finished"),
+  msg("All queued jobs have finished."),
+  msg("Nothing missing on import"),
+  msg("An imported item has no missing subtitles."),
+];

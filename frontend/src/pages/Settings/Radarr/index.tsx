@@ -1,4 +1,5 @@
 import { FunctionComponent } from "react";
+import { useTranslation } from "react-i18next";
 import { Anchor, Code } from "@mantine/core";
 import { SignalRHelpUrl } from "@/constants";
 import {
@@ -18,18 +19,20 @@ import { moviesEnabledKey } from "@/pages/Settings/keys";
 import { timeoutOptions } from "./options";
 
 const SettingsRadarrView: FunctionComponent = () => {
+  const { t } = useTranslation();
+
   return (
     <Layout name="Radarr">
-      <Section header="Use Radarr">
-        <Check label="Enabled" settingKey={moviesEnabledKey}></Check>
+      <Section name="Use Radarr" header={t("Use Radarr")}>
+        <Check label={t("Enabled")} settingKey={moviesEnabledKey}></Check>
       </Section>
       <CollapseBox settingKey={moviesEnabledKey}>
-        <Section header="Host">
-          <Text label="Address" settingKey="settings-radarr-ip"></Text>
-          <Message>Hostname or IPv4 Address</Message>
-          <Number label="Port" settingKey="settings-radarr-port"></Number>
+        <Section name="Host" header={t("Host")}>
+          <Text label={t("Address")} settingKey="settings-radarr-ip"></Text>
+          <Message>{t("Hostname or IPv4 Address")}</Message>
+          <Number label={t("Port")} settingKey="settings-radarr-port"></Number>
           <Text
-            label="Base URL"
+            label={t("Base URL")}
             leftSection="/"
             settingKey="settings-radarr-base_url"
             settingOptions={{
@@ -38,33 +41,34 @@ const SettingsRadarrView: FunctionComponent = () => {
             }}
           ></Text>
           <Selector
-            label="HTTP Timeout"
+            label={t("HTTP Timeout")}
             options={timeoutOptions}
             settingKey="settings-radarr-http_timeout"
           ></Selector>
-          <Text label="API Key" settingKey="settings-radarr-apikey"></Text>
+          <Text label={t("API Key")} settingKey="settings-radarr-apikey"></Text>
           <Check label="SSL" settingKey="settings-radarr-ssl"></Check>
           <URLTestButton category="radarr"></URLTestButton>
           <Message>
-            Bazarr reads from Radarr through its API and listens to Radarr's
-            read-only SignalR feed for live updates. It cannot change anything
-            through that feed.{" "}
+            {t(
+              "Bazarr reads from Radarr through its API and listens to Radarr's read-only SignalR feed for live updates. It cannot change anything through that feed.",
+            )}{" "}
             <Anchor href={SignalRHelpUrl} target="_blank" rel="noreferrer">
-              How this connection works
+              {t("How this connection works")}
             </Anchor>
           </Message>
         </Section>
-        <Section header="Options">
+        <Section header={t("Options")}>
           <Check
-            label="Sync with Radarr on live connection establishment"
+            label={t("Sync with Radarr on live connection establishment")}
             settingKey="settings-radarr-movies_sync_on_live"
           ></Check>
           <Message>
-            When Bazarr connects or reconnects to Radarr, run a movies
-            synchronization to make sure that we're up-to-date.
+            {t(
+              "When Bazarr connects or reconnects to Radarr, run a movies synchronization to make sure that we're up-to-date.",
+            )}
           </Message>
           <Chips
-            label="Excluded Tags"
+            label={t("Excluded Tags")}
             settingKey="settings-radarr-excluded_tags"
             sanitizeFn={(values: string[] | null) =>
               values?.map((item) =>
@@ -73,44 +77,48 @@ const SettingsRadarrView: FunctionComponent = () => {
             }
           ></Chips>
           <Message>
-            Movies with those tags (case sensitive) in Radarr will be excluded
-            from automatic download of subtitles.
+            {t(
+              "Movies with those tags (case sensitive) in Radarr will be excluded from automatic download of subtitles.",
+            )}
           </Message>
           <Check
-            label="Download Only Monitored"
+            label={t("Download Only Monitored")}
             settingKey="settings-radarr-only_monitored"
           ></Check>
           <Message>
-            Automatic download of subtitles will only happen for monitored
-            movies in Radarr.
+            {t(
+              "Automatic download of subtitles will only happen for monitored movies in Radarr.",
+            )}
           </Message>
           <Check
-            label="Sync Only Monitored Movies"
+            label={t("Sync Only Monitored Movies")}
             settingKey={"settings-radarr-sync_only_monitored_movies"}
           ></Check>
           <CollapseBox
             settingKey={"settings-radarr-sync_only_monitored_movies"}
           >
             <Message>
-              If enabled, only movies with a monitored status in Radarr will be
-              synced. If you make changes to a specific unmonitored Radarr movie
-              and you want Bazarr to know about those changes, simply toggle the
-              monitored status back on in Radarr and Bazarr will sync any
-              changes.
+              {t(
+                "If enabled, only movies with a monitored status in Radarr will be synced. If you make changes to a specific unmonitored Radarr movie and you want Bazarr to know about those changes, simply toggle the monitored status back on in Radarr and Bazarr will sync any changes.",
+              )}
             </Message>
           </CollapseBox>
 
           <Check
-            label="Defer searching of subtitles until scheduled task execution"
+            label={t(
+              "Defer searching of subtitles until scheduled task execution",
+            )}
             settingKey="settings-radarr-defer_search_signalr"
           ></Check>
           <Message>
-            If enabled, this option will prevent Bazarr from searching subtitles
-            as soon as movies are imported.
+            {t(
+              "If enabled, this option will prevent Bazarr from searching subtitles as soon as movies are imported.",
+            )}
           </Message>
           <Message>
-            Search can be triggered using this command
+            {t("Search can be triggered using this command")}
             <Code>
+              {/* i18n-ignore: a shell command */}
               {`curl -H "Content-Type: application/json" -H "X-API-KEY: ###############################" -X POST 
                 -d '{ "eventType": "Download", "movieFile": { "id": "$radarr_moviefile_id" } }' 
                 http://localhost:6767/api/webhooks/radarr
@@ -118,7 +126,7 @@ const SettingsRadarrView: FunctionComponent = () => {
             </Code>
           </Message>
         </Section>
-        <Section header="Path Mappings">
+        <Section name="Path Mappings" header={t("Path Mappings")}>
           <PathMappingTable type="radarr"></PathMappingTable>
         </Section>
       </CollapseBox>

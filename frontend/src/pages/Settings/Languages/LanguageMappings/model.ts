@@ -1,3 +1,5 @@
+import { msg, t } from "@/i18n";
+
 export type LanguageMappingVariant = "standard" | "hi" | "forced";
 export type LanguageMappingPurpose =
   "language-alias" | "subtitle-type-fallback" | "advanced-exact";
@@ -167,15 +169,17 @@ export const validateLanguageMapping = (
   if (source === target) {
     return {
       code: "self",
-      message:
+      message: t(
         "The source and target are identical, so this mapping would have no effect.",
+      ),
     };
   }
   if (isHiForcedConversion(candidate)) {
     return {
       code: "hi-forced",
-      message:
+      message: t(
         "Hearing-impaired subtitles cannot be reclassified directly as forced subtitles, or vice versa.",
+      ),
     };
   }
 
@@ -186,12 +190,12 @@ export const validateLanguageMapping = (
   if (
     keyedRules.some((rule) => rule.source === source && rule.target === target)
   ) {
-    return { code: "duplicate", message: "This mapping already exists." };
+    return { code: "duplicate", message: t("This mapping already exists.") };
   }
   if (keyedRules.some((rule) => rule.source === source)) {
     return {
       code: "conflicting-source",
-      message: "This source already maps to another target.",
+      message: t("This source already maps to another target."),
     };
   }
 
@@ -205,8 +209,9 @@ export const validateLanguageMapping = (
   if (reachesSource(target, new Set())) {
     return {
       code: "cycle",
-      message:
+      message: t(
         "This mapping would create a cycle. Language mappings must remain one-way.",
+      ),
     };
   }
   if (
@@ -214,8 +219,9 @@ export const validateLanguageMapping = (
   ) {
     return {
       code: "chain",
-      message:
+      message: t(
         "Mappings cannot be chained because Bazarr only applies one mapping at a time.",
+      ),
     };
   }
   return undefined;
@@ -399,11 +405,11 @@ export const languageMappingVariantLabel = (
 ): string => {
   switch (variant) {
     case "hi":
-      return "Hearing impaired";
+      return t("Hearing impaired");
     case "forced":
-      return "Forced";
+      return t("Forced");
     default:
-      return "Standard";
+      return t("Standard");
   }
 };
 
@@ -414,7 +420,11 @@ export interface LanguageMappingPreset {
 }
 
 export const languageMappingPresets: readonly LanguageMappingPreset[] = [
-  { source: "spl", target: "spa", label: "Spanish (Latino) → Spanish" },
-  { source: "pob", target: "por", label: "Portuguese (Brazil) → Portuguese" },
-  { source: "zht", target: "zho", label: "Chinese Traditional → Chinese" },
+  { source: "spl", target: "spa", label: msg("Spanish (Latino) → Spanish") },
+  {
+    source: "pob",
+    target: "por",
+    label: msg("Portuguese (Brazil) → Portuguese"),
+  },
+  { source: "zht", target: "zho", label: msg("Chinese Traditional → Chinese") },
 ];

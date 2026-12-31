@@ -1,4 +1,5 @@
 import { FunctionComponent, ReactNode, useMemo, useState } from "react";
+import { useTranslation } from "react-i18next";
 import { Badge, Container, Group, LoadingOverlay } from "@mantine/core";
 import { useForm } from "@mantine/form";
 import { useDidUpdate, useDocumentTitle } from "@mantine/hooks";
@@ -33,6 +34,7 @@ const Layout: FunctionComponent<Props> = (props) => {
     isEditorActive = false,
     isDraftDirty = false,
   } = props;
+  const { t } = useTranslation();
 
   const { data: settings, isLoading } = useSystemSettings();
   const { mutate, isPending: isMutating } = useSettingsMutation();
@@ -106,8 +108,13 @@ const Layout: FunctionComponent<Props> = (props) => {
   usePrompt(
     isLeaveBlocked,
     totalStagedCount > 0
-      ? `You have ${totalStagedCount} unsaved changes, are you sure you want to leave?`
-      : "You have an unsaved profile edit, are you sure you want to leave?",
+      ? t(
+          "You have {{count}} unsaved changes, are you sure you want to leave?",
+          {
+            count: totalStagedCount,
+          },
+        )
+      : t("You have an unsaved profile edit, are you sure you want to leave?"),
   );
 
   // Wait for the unsaved-changes unload listener to be removed before reloading.
@@ -119,7 +126,12 @@ const Layout: FunctionComponent<Props> = (props) => {
     window.location.reload();
   }, [isAuthReloadPending, isLeaveBlocked]);
 
-  useDocumentTitle(`${name} - ${useInstanceName()} (Settings)`);
+  useDocumentTitle(
+    t("{{name}} - {{instance}} (Settings)", {
+      name,
+      instance: useInstanceName(),
+    }),
+  );
 
   return (
     <SettingsProvider value={settings ?? null}>
@@ -140,7 +152,7 @@ const Layout: FunctionComponent<Props> = (props) => {
                   </Badge>
                 }
               >
-                Save
+                {t("Save")}
               </Toolbox.Button>
               <Toolbox.Button
                 type="button"
@@ -152,7 +164,7 @@ const Layout: FunctionComponent<Props> = (props) => {
                   form.reset();
                 }}
               >
-                Discard
+                {t("Discard")}
               </Toolbox.Button>
             </Group>
           </Toolbox>

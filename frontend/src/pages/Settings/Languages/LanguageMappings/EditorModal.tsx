@@ -1,4 +1,5 @@
 import { FunctionComponent, useMemo } from "react";
+import { useTranslation } from "react-i18next";
 import {
   Alert,
   Button,
@@ -19,6 +20,7 @@ import {
   faWrench,
 } from "@fortawesome/free-solid-svg-icons";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
+import { msg, useTranslatedOptions } from "@/i18n";
 import { useModals, withModal } from "@/modules/modals";
 import {
   createLanguageAliasRules,
@@ -56,32 +58,35 @@ const purposeOptions = [
   {
     value: "language-alias",
     icon: faLanguage,
-    title: "Language alias",
-    description:
+    title: msg("Language alias"),
+    description: msg(
       "Accept one language as an enabled one. Standard, HI, and Forced subtitle types stay unchanged.",
-    example: "Spanish (Latino) → Spanish",
+    ),
+    example: msg("Spanish (Latino) → Spanish"),
   },
   {
     value: "subtitle-type-fallback",
     icon: faClosedCaptioning,
-    title: "Subtitle-type fallback",
-    description:
+    title: msg("Subtitle-type fallback"),
+    description: msg(
       "Allow a specialized subtitle type to satisfy a standard request for the same language.",
-    example: "English HI → English",
+    ),
+    example: msg("English HI → English"),
   },
   {
     value: "advanced-exact",
     icon: faWrench,
-    title: "Advanced exact mapping",
-    description:
+    title: msg("Advanced exact mapping"),
+    description: msg(
       "Configure an exact source language and subtitle type, and the target it becomes.",
-    example: "Any language and type → any enabled language and type",
+    ),
+    example: msg("Any language and type → any enabled language and type"),
   },
 ];
 const variantOptions = [
-  { label: "Standard", value: "standard" },
+  { label: msg("Standard"), value: "standard" },
   { label: "HI", value: "hi" },
-  { label: "Forced", value: "forced" },
+  { label: msg("Forced"), value: "forced" },
 ];
 
 const Editor: FunctionComponent<Props> = ({
@@ -93,6 +98,8 @@ const Editor: FunctionComponent<Props> = ({
   initialRule,
   onComplete,
 }) => {
+  const { t } = useTranslation();
+  const variants = useTranslatedOptions(variantOptions);
   const modals = useModals();
   const form = useForm<FormValues>({
     initialValues: {
@@ -170,7 +177,7 @@ const Editor: FunctionComponent<Props> = ({
       : undefined;
   const targetError =
     form.values.targetCode && !targetEnabled
-      ? "The canonical target must be enabled in Languages Filter."
+      ? t("The canonical target must be enabled in Languages Filter.")
       : undefined;
   const canConfirm = candidates.length > 0 && !validationError && !targetError;
   const encodedRules = candidates.map(encodeLanguageMapping);
@@ -187,11 +194,12 @@ const Editor: FunctionComponent<Props> = ({
       <Stack gap="md">
         <div>
           <Text fw={600} mb={4}>
-            What do you want to accomplish?
+            {t("What do you want to accomplish?")}
           </Text>
           <Text size="sm" c="dimmed" mb="md">
-            Language aliases preserve Standard, HI, and Forced subtitle types
-            automatically. Use Advanced only for an exact conversion.
+            {t(
+              "Language aliases preserve Standard, HI, and Forced subtitle types automatically. Use Advanced only for an exact conversion.",
+            )}
           </Text>
           <Radio.Group
             name="mapping-purpose"
@@ -222,14 +230,14 @@ const Editor: FunctionComponent<Props> = ({
                           aria-hidden
                         />
                         <Text size="sm" fw={600}>
-                          {option.title}
+                          {t(option.title)}
                         </Text>
                       </Group>
                       <Text size="xs" c="dimmed">
-                        {option.description}
+                        {t(option.description)}
                       </Text>
                       <Text size="xs" c="dimmed" fs="italic">
-                        {option.example}
+                        {t(option.example)}
                       </Text>
                     </Stack>
                   </Group>
@@ -240,14 +248,14 @@ const Editor: FunctionComponent<Props> = ({
         </div>
 
         <Stack gap="xs">
-          <Text fw={600}>1. Canonical target</Text>
+          <Text fw={600}>{t("1. Canonical target")}</Text>
           <Text size="sm" c="dimmed">
-            Which enabled language does your profile request?
+            {t("Which enabled language does your profile request?")}
           </Text>
           <Select
             searchable
-            label="Canonical language"
-            placeholder="Select an enabled language"
+            label={t("Canonical language")}
+            placeholder={t("Select an enabled language")}
             data={targetOptions}
             value={form.values.targetCode || null}
             onChange={(value) => form.setFieldValue("targetCode", value ?? "")}
@@ -256,8 +264,8 @@ const Editor: FunctionComponent<Props> = ({
           {form.values.purpose === "advanced-exact" ? (
             <SegmentedControl
               fullWidth
-              aria-label="Target subtitle type"
-              data={variantOptions}
+              aria-label={t("Target subtitle type")}
+              data={variants}
               value={form.values.targetVariant}
               onChange={(value) =>
                 form.setFieldValue(
@@ -288,23 +296,24 @@ const Editor: FunctionComponent<Props> = ({
               });
             }}
           >
-            Swap target and source
+            {t("Swap target and source")}
           </Button>
         ) : null}
 
         {form.values.purpose === "subtitle-type-fallback" ? (
           <Stack gap="xs">
-            <Text fw={600}>2. Accepted subtitle type</Text>
+            <Text fw={600}>{t("2. Accepted subtitle type")}</Text>
             <Text size="sm" c="dimmed">
-              Allow this type to satisfy a Standard request for the same
-              language.
+              {t(
+                "Allow this type to satisfy a Standard request for the same language.",
+              )}
             </Text>
             <SegmentedControl
               fullWidth
-              aria-label="Accepted subtitle type"
+              aria-label={t("Accepted subtitle type")}
               data={[
-                { label: "Hearing impaired", value: "hi" },
-                { label: "Forced", value: "forced" },
+                { label: t("Hearing impaired"), value: "hi" },
+                { label: t("Forced"), value: "forced" },
               ]}
               value={form.values.fallbackVariant}
               onChange={(value) =>
@@ -314,14 +323,16 @@ const Editor: FunctionComponent<Props> = ({
           </Stack>
         ) : (
           <Stack gap="xs">
-            <Text fw={600}>2. Accepted source</Text>
+            <Text fw={600}>{t("2. Accepted source")}</Text>
             <Text size="sm" c="dimmed">
-              What language might a provider or embedded track report instead?
+              {t(
+                "What language might a provider or embedded track report instead?",
+              )}
             </Text>
             <Select
               searchable
-              label="Provider or track language"
-              placeholder="Select any known language"
+              label={t("Provider or track language")}
+              placeholder={t("Select any known language")}
               data={languageOptions}
               value={form.values.sourceCode || null}
               disabled={!form.values.targetCode}
@@ -332,8 +343,8 @@ const Editor: FunctionComponent<Props> = ({
             {form.values.purpose === "advanced-exact" ? (
               <SegmentedControl
                 fullWidth
-                aria-label="Source subtitle type"
-                data={variantOptions}
+                aria-label={t("Source subtitle type")}
+                data={variants}
                 value={form.values.sourceVariant}
                 onChange={(value) =>
                   form.setFieldValue(
@@ -344,8 +355,9 @@ const Editor: FunctionComponent<Props> = ({
               />
             ) : (
               <Text size="xs" c="dimmed">
-                Standard, Hearing impaired, and Forced types will each remain
-                the same after mapping.
+                {t(
+                  "Standard, Hearing impaired, and Forced types will each remain the same after mapping.",
+                )}
               </Text>
             )}
           </Stack>
@@ -355,7 +367,9 @@ const Editor: FunctionComponent<Props> = ({
           <Alert
             color={validationError ? "red" : "green"}
             variant="light"
-            title={validationError ? "Check this mapping" : "Review the impact"}
+            title={
+              validationError ? t("Check this mapping") : t("Review the impact")
+            }
           >
             {validationError ? (
               validationError.message
@@ -365,11 +379,27 @@ const Editor: FunctionComponent<Props> = ({
                   {form.values.purpose === "language-alias" &&
                   sourceLanguage &&
                   targetLanguage
-                    ? `${sourceLanguage.name} will satisfy ${targetLanguage.name} requests while preserving each subtitle type.`
+                    ? t(
+                        "{{source}} will satisfy {{target}} requests while preserving each subtitle type.",
+                        {
+                          source: sourceLanguage.name,
+                          target: targetLanguage.name,
+                        },
+                      )
                     : form.values.purpose === "subtitle-type-fallback" &&
                         targetLanguage
-                      ? `${languageMappingVariantLabel(form.values.fallbackVariant)} ${targetLanguage.name} will satisfy Standard ${targetLanguage.name} requests.`
-                      : "Bazarr will apply this exact source-to-target conversion."}
+                      ? t(
+                          "{{variant}} {{language}} will satisfy Standard {{language}} requests.",
+                          {
+                            variant: languageMappingVariantLabel(
+                              form.values.fallbackVariant,
+                            ),
+                            language: targetLanguage.name,
+                          },
+                        )
+                      : t(
+                          "Bazarr will apply this exact source-to-target conversion.",
+                        )}
                 </Text>
                 {encodedRules.map((encoded) => (
                   <Code key={encoded} block>
@@ -383,10 +413,10 @@ const Editor: FunctionComponent<Props> = ({
 
         <Group justify="flex-end">
           <Button variant="default" onClick={modals.closeSelf}>
-            Cancel
+            {t("Cancel")}
           </Button>
           <Button type="submit" disabled={!canConfirm}>
-            {isEditing ? "Update mapping" : "Add mapping"}
+            {isEditing ? t("Update mapping") : t("Add mapping")}
           </Button>
         </Group>
       </Stack>
@@ -397,5 +427,5 @@ const Editor: FunctionComponent<Props> = ({
 export const LanguageMappingEditorModal = withModal(
   Editor,
   "language-mapping-editor",
-  { title: "Language mapping", size: "xl" },
+  { title: msg("Language mapping"), size: "xl" },
 );

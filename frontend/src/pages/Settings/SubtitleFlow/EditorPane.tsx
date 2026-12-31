@@ -1,4 +1,5 @@
 import { FunctionComponent, useEffect, useRef } from "react";
+import { useTranslation } from "react-i18next";
 import { Button, Card, Group, Stack, Text, Title } from "@mantine/core";
 import { Message } from "@/pages/Settings/components";
 import { PartEditor } from "./editors";
@@ -26,14 +27,23 @@ export const EditorPane: FunctionComponent<Props> = ({
   warnings,
   onSelect,
 }) => {
+  const { t } = useTranslation();
   const heading = useRef<HTMLHeadingElement>(null);
   const index = parts.indexOf(selected);
   const previous = parts[index - 1];
   const next = parts[index + 1];
-  const group =
+  const position = {
+    number: index + 1,
+    total: parts.length,
+    name: t(partNames[selected]),
+  };
+  const stepTitle =
     selected === "wanted" || selected === "after" || selected === "when"
-      ? ""
-      : ` (${groupNames[groupOf(selected)]})`;
+      ? t("Step {{number}} of {{total}}: {{name}}", position)
+      : t("Step {{number}} of {{total}}: {{name}} ({{group}})", {
+          ...position,
+          group: t(groupNames[groupOf(selected)]),
+        });
 
   // Brings the new editor into view, which matters when it replaces the list.
   useEffect(() => {
@@ -46,8 +56,7 @@ export const EditorPane: FunctionComponent<Props> = ({
         <Group justify="space-between" align="flex-start">
           <Stack gap={4}>
             <Text size="xs" c="dimmed">
-              Step {index + 1} of {parts.length}: {partNames[selected]}
-              {group}
+              {stepTitle}
             </Text>
             <Title
               order={3}
@@ -55,7 +64,7 @@ export const EditorPane: FunctionComponent<Props> = ({
               tabIndex={-1}
               className={styles.heading}
             >
-              {partQuestions[selected]}
+              {t(partQuestions[selected])}
             </Title>
           </Stack>
           <Button
@@ -63,7 +72,7 @@ export const EditorPane: FunctionComponent<Props> = ({
             variant="default"
             onClick={() => onSelect(null)}
           >
-            Back to flow
+            {t("Back to flow")}
           </Button>
         </Group>
         {/* The summary is not on screen while an editor is open, so the
@@ -85,13 +94,15 @@ export const EditorPane: FunctionComponent<Props> = ({
               variant="default"
               onClick={() => onSelect(previous)}
             >
-              Back
+              {t("Back")}
             </Button>
           ) : (
             <span />
           )}
           <Button type="button" onClick={() => onSelect(next ?? null)}>
-            {next ? `Next: ${partNames[next]}` : "Review flow"}
+            {next
+              ? t("Next: {{name}}", { name: t(partNames[next]) })
+              : t("Review flow")}
           </Button>
         </Group>
       </Stack>

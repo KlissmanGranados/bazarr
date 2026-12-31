@@ -1,4 +1,5 @@
 import { FunctionComponent, useCallback, useMemo } from "react";
+import { Trans, useTranslation } from "react-i18next";
 import {
   Accordion,
   Alert,
@@ -29,6 +30,7 @@ import {
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import { useLanguages } from "@/apis/hooks";
 import { Action } from "@/components";
+import { t } from "@/i18n";
 import { useModals } from "@/modules/modals";
 import { languageEqualsKey } from "@/pages/Settings/keys";
 import { useLatestEnabledLanguages } from "@/pages/Settings/Languages/useLatestLanguages";
@@ -57,17 +59,22 @@ const unresolvedReason = (
 ) => {
   switch (entry.reason) {
     case "unknown-source":
-      return "The source language is not available in the current language list.";
+      return t(
+        "The source language is not available in the current language list.",
+      );
     case "unknown-target":
-      return "The target language is not available in the current language list.";
+      return t(
+        "The target language is not available in the current language list.",
+      );
     case "unknown-languages":
-      return "Neither language is available in the current language list.";
+      return t("Neither language is available in the current language list.");
     default:
-      return "This value does not use the expected source:target format.";
+      return t("This value does not use the expected source:target format.");
   }
 };
 
 const LanguageMappings: FunctionComponent = () => {
+  const { t } = useTranslation();
   const { data: languages, error: languagesError, isLoading } = useLanguages();
   const enabledLanguages = useLatestEnabledLanguages();
   const configuredRules = useSettingValue<string[]>(languageEqualsKey, {
@@ -105,33 +112,40 @@ const LanguageMappings: FunctionComponent = () => {
       } = {},
     ) => {
       const refs = options.refs ?? [];
-      modals.openContextModal(LanguageMappingEditorModal, {
-        languages: [...knownLanguages],
-        targetLanguages: [...targetLanguages],
-        rawRules: [...rawRules],
-        editingRefs: refs,
-        initialPurpose: options.purpose,
-        initialRule: options.initialRule,
-        onComplete: (encodedRules) => {
-          const next = applyRuleSet(rawRules, refs, encodedRules);
-          if (next) setRawRules(next);
+      modals.openContextModal(
+        LanguageMappingEditorModal,
+        {
+          languages: [...knownLanguages],
+          targetLanguages: [...targetLanguages],
+          rawRules: [...rawRules],
+          editingRefs: refs,
+          initialPurpose: options.purpose,
+          initialRule: options.initialRule,
+          onComplete: (encodedRules) => {
+            const next = applyRuleSet(rawRules, refs, encodedRules);
+            if (next) setRawRules(next);
+          },
         },
-      });
+        { title: t("Language mapping") },
+      );
     },
-    [knownLanguages, modals, rawRules, setRawRules, targetLanguages],
+    [knownLanguages, modals, rawRules, setRawRules, t, targetLanguages],
   );
 
   const remove = useCallback(
     (refs: RawRuleRef[], label: string) => {
       modals.openConfirmModal({
-        title: "Remove language mapping?",
+        title: t("Remove language mapping?"),
         children: (
           <Text size="sm">
-            Remove <strong>{label}</strong>? The change will remain pending
-            until you save the settings page.
+            <Trans
+              i18nKey="Remove <1>{{label}}</1>? The change will remain pending until you save the settings page."
+              values={{ label }}
+              components={{ 1: <strong /> }}
+            />
           </Text>
         ),
-        labels: { confirm: "Remove", cancel: "Cancel" },
+        labels: { confirm: t("Remove"), cancel: t("Cancel") },
         confirmProps: { color: "danger" },
         onConfirm: () => {
           const next = removeRuleSet(rawRules, refs);
@@ -139,7 +153,7 @@ const LanguageMappings: FunctionComponent = () => {
         },
       });
     },
-    [modals, rawRules, setRawRules],
+    [modals, rawRules, setRawRules, t],
   );
 
   const flip = useCallback(
@@ -198,9 +212,10 @@ const LanguageMappings: FunctionComponent = () => {
 
   if (languagesError && languages === undefined) {
     return (
-      <Alert color="red" variant="light" title="Languages unavailable">
-        Language mappings could not be loaded. Existing settings have not been
-        changed.
+      <Alert color="red" variant="light" title={t("Languages unavailable")}>
+        {t(
+          "Language mappings could not be loaded. Existing settings have not been changed.",
+        )}
       </Alert>
     );
   }
@@ -210,10 +225,11 @@ const LanguageMappings: FunctionComponent = () => {
       {availablePresets.length > 0 ? (
         <Stack gap="xs">
           <div>
-            <Text fw={600}>Common language aliases</Text>
+            <Text fw={600}>{t("Common language aliases")}</Text>
             <Text size="sm" c="dimmed">
-              Start from a reviewed preset, then confirm its impact before
-              adding it.
+              {t(
+                "Start from a reviewed preset, then confirm its impact before adding it.",
+              )}
             </Text>
           </div>
           <Group gap="xs">
@@ -240,13 +256,13 @@ const LanguageMappings: FunctionComponent = () => {
                   })
                 }
               >
-                {preset.label}
+                {t(preset.label)}
                 {preset.applied
-                  ? " · Applied"
+                  ? ` · ${t("Applied")}`
                   : preset.needsReview
-                    ? " · Needs review"
+                    ? ` · ${t("Needs review")}`
                     : !preset.enabled
-                      ? " · Enable target first"
+                      ? ` · ${t("Enable target first")}`
                       : ""}
               </Button>
             ))}
@@ -258,22 +274,25 @@ const LanguageMappings: FunctionComponent = () => {
         <Card withBorder padding="lg">
           <Stack gap="md">
             <div>
-              <Title order={5}>Accept another language label</Title>
+              <Title order={5}>{t("Accept another language label")}</Title>
               <Text size="sm" c="dimmed" mt={4}>
-                Use a mapping when a provider or embedded track reports an
-                acceptable subtitle differently from your language profile.
+                {t(
+                  "Use a mapping when a provider or embedded track reports an acceptable subtitle differently from your language profile.",
+                )}
               </Text>
             </div>
 
             <Text size="sm" c="dimmed">
-              Provider offers <Kbd>Spanish (Latino)</Kbd> → Profile accepts as{" "}
-              <Kbd>Spanish</Kbd>
+              <Trans
+                i18nKey="Provider offers <1>Spanish (Latino)</1> → Profile accepts as <2>Spanish</2>"
+                components={{ 1: <Kbd />, 2: <Kbd /> }}
+              />
             </Text>
 
             <Stepper active={-1} allowNextStepsSelect={false} size="sm">
-              <Stepper.Step label="Choose the target language" />
-              <Stepper.Step label="Choose the provider language" />
-              <Stepper.Step label="Review and confirm" />
+              <Stepper.Step label={t("Choose the target language")} />
+              <Stepper.Step label={t("Choose the provider language")} />
+              <Stepper.Step label={t("Review and confirm")} />
             </Stepper>
 
             <Button
@@ -281,12 +300,15 @@ const LanguageMappings: FunctionComponent = () => {
               disabled={!canAdd}
               onClick={() => openEditor()}
             >
-              {canAdd ? "Create Mapping" : "Enable a subtitle language first"}
+              {canAdd
+                ? t("Create Mapping")
+                : t("Enable a subtitle language first")}
             </Button>
             {!canAdd && !isLoading ? (
               <Text size="xs" c="dimmed" ta="center">
-                Enable a target in Languages Filter above before creating a
-                mapping.
+                {t(
+                  "Enable a target in Languages Filter above before creating a mapping.",
+                )}
               </Text>
             ) : null}
           </Stack>
@@ -296,7 +318,10 @@ const LanguageMappings: FunctionComponent = () => {
           <SimpleGrid cols={{ base: 1, md: 2 }}>
             {entries.map((entry) => {
               if (entry.kind === "language-alias") {
-                const label = `${entry.sourceLanguage.name} to ${entry.targetLanguage.name}`;
+                const label = t("{{source}} to {{target}}", {
+                  source: entry.sourceLanguage.name,
+                  target: entry.targetLanguage.name,
+                });
                 const refs = entry.members.map(({ index, raw }) => ({
                   index,
                   raw,
@@ -322,7 +347,7 @@ const LanguageMappings: FunctionComponent = () => {
                         </Group>
                         <Group gap="xs">
                           <Action
-                            label={`Edit alias ${label}`}
+                            label={t("Edit alias {{label}}", { label })}
                             icon={faPen}
                             c="secondary"
                             onClick={() =>
@@ -334,7 +359,7 @@ const LanguageMappings: FunctionComponent = () => {
                             }
                           />
                           <Action
-                            label={`Remove alias ${label}`}
+                            label={t("Remove alias {{label}}", { label })}
                             icon={faTrash}
                             c="danger"
                             onClick={() => remove(refs, label)}
@@ -342,13 +367,19 @@ const LanguageMappings: FunctionComponent = () => {
                         </Group>
                       </Group>
                       <Text size="xs" c="dimmed">
-                        Preserves Standard, HI, and Forced subtitle types.
+                        {t(
+                          "Preserves Standard, HI, and Forced subtitle types.",
+                        )}
                       </Text>
                       <Text size="sm">
-                        When <strong>{entry.targetLanguage.name}</strong> is
-                        requested, Bazarr can accept{" "}
-                        <strong>{entry.sourceLanguage.name}</strong> while
-                        preserving the subtitle type.
+                        <Trans
+                          i18nKey="When <1>{{target}}</1> is requested, Bazarr can accept <2>{{source}}</2> while preserving the subtitle type."
+                          values={{
+                            target: entry.targetLanguage.name,
+                            source: entry.sourceLanguage.name,
+                          }}
+                          components={{ 1: <strong />, 2: <strong /> }}
+                        />
                       </Text>
                       <Button
                         fullWidth
@@ -357,7 +388,7 @@ const LanguageMappings: FunctionComponent = () => {
                         }
                         onClick={() => flip(refs)}
                       >
-                        Swap Direction
+                        {t("Swap Direction")}
                       </Button>
                     </Stack>
                   </Card>
@@ -375,15 +406,17 @@ const LanguageMappings: FunctionComponent = () => {
                       <Group justify="space-between" align="flex-start">
                         <div>
                           <Badge color="warning" variant="light">
-                            Needs attention
+                            {t("Needs attention")}
                           </Badge>
                           <Text fw={600} mt="xs">
-                            Unresolved mapping
+                            {t("Unresolved mapping")}
                           </Text>
                         </div>
                         <Group gap="xs">
                           <Action
-                            label={`Repair mapping ${entry.raw}`}
+                            label={t("Repair mapping {{label}}", {
+                              label: entry.raw,
+                            })}
                             icon={faWrench}
                             c="secondary"
                             onClick={() =>
@@ -394,7 +427,9 @@ const LanguageMappings: FunctionComponent = () => {
                             }
                           />
                           <Action
-                            label={`Remove mapping ${entry.raw}`}
+                            label={t("Remove mapping {{label}}", {
+                              label: entry.raw,
+                            })}
                             icon={faTrash}
                             c="danger"
                             onClick={() =>
@@ -408,8 +443,10 @@ const LanguageMappings: FunctionComponent = () => {
                       </Group>
                       <Code block>{entry.raw}</Code>
                       <Text size="sm" c="dimmed">
-                        {unresolvedReason(entry)} It will be preserved unchanged
-                        until you repair or remove it.
+                        {unresolvedReason(entry)}{" "}
+                        {t(
+                          "It will be preserved unchanged until you repair or remove it.",
+                        )}
                       </Text>
                     </Stack>
                   </Card>
@@ -438,7 +475,10 @@ const LanguageMappings: FunctionComponent = () => {
               const targetEnabled = enabledCode2.has(
                 entry.targetLanguage.code2,
               );
-              const label = `${entry.sourceLanguage.name} to ${entry.targetLanguage.name}`;
+              const label = t("{{source}} to {{target}}", {
+                source: entry.sourceLanguage.name,
+                target: entry.targetLanguage.name,
+              });
 
               return (
                 <Card
@@ -455,7 +495,7 @@ const LanguageMappings: FunctionComponent = () => {
                       <Group gap="sm" wrap="wrap">
                         <Stack gap={2}>
                           <Text size="xs" c="dimmed">
-                            Provider or track
+                            {t("Provider or track")}
                           </Text>
                           <Text fw={600}>{entry.sourceLanguage.name}</Text>
                           <Text size="xs" c="dimmed">
@@ -467,7 +507,7 @@ const LanguageMappings: FunctionComponent = () => {
                         <FontAwesomeIcon icon={faArrowRight} aria-hidden />
                         <Stack gap={2}>
                           <Text size="xs" c="dimmed">
-                            Canonical target
+                            {t("Canonical target")}
                           </Text>
                           <Text fw={600}>{entry.targetLanguage.name}</Text>
                           <Text size="xs" c="dimmed">
@@ -479,7 +519,7 @@ const LanguageMappings: FunctionComponent = () => {
                       </Group>
                       <Group gap="xs" wrap="nowrap">
                         <Action
-                          label={`Edit mapping ${label}`}
+                          label={t("Edit mapping {{label}}", { label })}
                           icon={faPen}
                           c="secondary"
                           onClick={() =>
@@ -497,7 +537,7 @@ const LanguageMappings: FunctionComponent = () => {
                           }
                         />
                         <Action
-                          label={`Remove mapping ${label}`}
+                          label={t("Remove mapping {{label}}", { label })}
                           icon={faTrash}
                           c="danger"
                           onClick={() =>
@@ -511,16 +551,22 @@ const LanguageMappings: FunctionComponent = () => {
                     </Group>
 
                     <Text size="sm">
-                      When <strong>{entry.targetLanguage.name}</strong> is
-                      requested, Bazarr can accept{" "}
-                      <strong>{entry.sourceLanguage.name}</strong> and treat it
-                      as the target.
+                      <Trans
+                        i18nKey="When <1>{{target}}</1> is requested, Bazarr can accept <2>{{source}}</2> and treat it as the target."
+                        values={{
+                          target: entry.targetLanguage.name,
+                          source: entry.sourceLanguage.name,
+                        }}
+                        components={{ 1: <strong />, 2: <strong /> }}
+                      />
                     </Text>
 
                     {!targetEnabled || legacyWarning ? (
                       <Alert color="warning" variant="light">
                         {!targetEnabled
-                          ? "The canonical target is no longer enabled. Edit this mapping to choose an enabled target."
+                          ? t(
+                              "The canonical target is no longer enabled. Edit this mapping to choose an enabled target.",
+                            )
                           : legacyWarning?.message}
                       </Alert>
                     ) : null}
@@ -533,7 +579,7 @@ const LanguageMappings: FunctionComponent = () => {
                         flip([{ index: entry.index, raw: entry.raw }])
                       }
                     >
-                      Swap Direction
+                      {t("Swap Direction")}
                     </Button>
                   </Stack>
                 </Card>
@@ -548,8 +594,8 @@ const LanguageMappings: FunctionComponent = () => {
             onClick={() => openEditor()}
           >
             {canAdd
-              ? "Add language mapping"
-              : "Enable a subtitle language first"}
+              ? t("Add language mapping")
+              : t("Enable a subtitle language first")}
           </Button>
         </>
       )}
@@ -565,36 +611,44 @@ const LanguageMappings: FunctionComponent = () => {
             icon={<FontAwesomeIcon icon={faInfoCircle} />}
             className={styles.helpControl}
           >
-            How language mappings work
+            {t("How language mappings work")}
           </Accordion.Control>
           <Accordion.Panel pl={0} className={styles.helpPanel}>
             <List size="sm" spacing="md">
               <List.Item>
-                <Text fw={600}>Are mappings bidirectional?</Text>
+                <Text fw={600}>{t("Are mappings bidirectional?")}</Text>
                 <Text c="dimmed">
-                  No. Source → target does not also make the target behave as
-                  the source.
+                  {t(
+                    "No. Source → target does not also make the target behave as the source.",
+                  )}
                 </Text>
               </List.Item>
               <List.Item>
-                <Text fw={600}>Does this translate subtitles?</Text>
+                <Text fw={600}>{t("Does this translate subtitles?")}</Text>
                 <Text c="dimmed">
-                  No. It only changes how Bazarr searches for and classifies the
-                  language.
+                  {t(
+                    "No. It only changes how Bazarr searches for and classifies the language.",
+                  )}
                 </Text>
               </List.Item>
               <List.Item>
-                <Text fw={600}>Does it affect subtitles I already have?</Text>
+                <Text fw={600}>
+                  {t("Does it affect subtitles I already have?")}
+                </Text>
                 <Text c="dimmed">
-                  Yes. Source subtitles may satisfy target profile requirements
-                  and cutoffs, including embedded tracks.
+                  {t(
+                    "Yes. Source subtitles may satisfy target profile requirements and cutoffs, including embedded tracks.",
+                  )}
                 </Text>
               </List.Item>
               <List.Item>
-                <Text fw={600}>Can I limit a mapping to one provider?</Text>
+                <Text fw={600}>
+                  {t("Can I limit a mapping to one provider?")}
+                </Text>
                 <Text c="dimmed">
-                  No. Mappings apply globally. Do not create one if both
-                  languages need to remain distinct.
+                  {t(
+                    "No. Mappings apply globally. Do not create one if both languages need to remain distinct.",
+                  )}
                 </Text>
               </List.Item>
             </List>

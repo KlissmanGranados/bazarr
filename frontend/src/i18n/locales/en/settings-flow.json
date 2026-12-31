@@ -1,0 +1,22 @@
+{
+  "You have {{count}} unsaved changes, are you sure you want to leave?_one": "You have {{count}} unsaved changes, are you sure you want to leave?",
+  "You have {{count}} unsaved changes, are you sure you want to leave?_other": "You have {{count}} unsaved changes, are you sure you want to leave?",
+  "Look for {{name}} on disk and in embedded subtitles, counting {{count}} language equivalences as the same language._one": "Look for {{name}} on disk and in embedded subtitles, counting {{count}} language equivalence as the same language.",
+  "Look for {{name}} on disk and in embedded subtitles, counting {{count}} language equivalences as the same language._other": "Look for {{name}} on disk and in embedded subtitles, counting {{count}} language equivalences as the same language.",
+  "Look for {{name}} on disk only, counting {{count}} language equivalences as the same language._one": "Look for {{name}} on disk only, counting {{count}} language equivalence as the same language.",
+  "Look for {{name}} on disk only, counting {{count}} language equivalences as the same language._other": "Look for {{name}} on disk only, counting {{count}} language equivalences as the same language.",
+  "Search {{count}} providers online for {{name}} (minimum score {{episodes}}% for episodes, {{movies}}% for movies)._one": "Search {{count}} provider online for {{name}} (minimum score {{episodes}}% for episodes, {{movies}}% for movies).",
+  "Search {{count}} providers online for {{name}} (minimum score {{episodes}}% for episodes, {{movies}}% for movies)._other": "Search {{count}} providers online for {{name}} (minimum score {{episodes}}% for episodes, {{movies}}% for movies).",
+  "Apply {{count}} modifications to the source subtitle._one": "Apply {{count}} modification to the source subtitle.",
+  "Apply {{count}} modifications to the source subtitle._other": "Apply {{count}} modifications to the source subtitle.",
+  "Apply {{count}} modifications to the translated file._one": "Apply {{count}} modification to the translated file.",
+  "Apply {{count}} modifications to the translated file._other": "Apply {{count}} modifications to the translated file.",
+  "Apply {{count}} modifications to the obtained subtitle._one": "Apply {{count}} modification to the obtained subtitle.",
+  "Apply {{count}} modifications to the obtained subtitle._other": "Apply {{count}} modifications to the obtained subtitle.",
+  "{{count}} providers, minimum score {{episodes}}% episodes, {{movies}}% movies_one": "{{count}} provider, minimum score {{episodes}}% episodes, {{movies}}% movies",
+  "{{count}} providers, minimum score {{episodes}}% episodes, {{movies}}% movies_other": "{{count}} providers, minimum score {{episodes}}% episodes, {{movies}}% movies",
+  "{{count}} modifications_one": "{{count}} modification",
+  "{{count}} modifications_other": "{{count}} modifications",
+  "{{count}} syncs_one": "{{count}} sync",
+  "{{count}} syncs_other": "{{count}} syncs"
+}

@@ -1,4 +1,5 @@
 import { FC } from "react";
+import { useTranslation } from "react-i18next";
 import { Badge, Card, Group, Stack, Text } from "@mantine/core";
 
 interface ConnectionsCardProps {
@@ -10,6 +11,7 @@ const ConnectionsCard: FC<ConnectionsCardProps> = ({
   servers,
   selectedServerId,
 }) => {
+  const { t } = useTranslation();
   const server = servers.find(
     (s: Plex.Server) => s.machineIdentifier === selectedServerId,
   );
@@ -19,7 +21,7 @@ const ConnectionsCard: FC<ConnectionsCardProps> = ({
   return (
     <Card withBorder p="md" radius="sm">
       <Text size="sm" fw={600} mb="xs">
-        Verified Connections:
+        {t("Verified Connections:")}
       </Text>
       <Stack gap="xs">
         {server.connections.map((conn: Plex.ServerConnection, idx: number) => (
@@ -29,7 +31,7 @@ const ConnectionsCard: FC<ConnectionsCardProps> = ({
             </Text>
             <Text size="sm">
               {conn.uri}
-              {conn.local && " (Local)"}
+              {conn.local && ` ${t("(Local)")}`}
             </Text>
             {conn.available && conn.latency && (
               <Badge size="sm" variant="light">

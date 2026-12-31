@@ -1,4 +1,5 @@
 import { FunctionComponent, useCallback, useMemo } from "react";
+import { Trans, useTranslation } from "react-i18next";
 import { Button, Code, List, Stack, Text } from "@mantine/core";
 import { faArrowCircleRight, faTrash } from "@fortawesome/free-solid-svg-icons";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
@@ -45,50 +46,57 @@ interface TableProps {
 }
 
 const PathMappingHelp: FunctionComponent<TableProps> = ({ type }) => {
+  const { t } = useTranslation();
   const support = capitalize(type);
-  const noun = type === "sonarr" ? "series" : "movies";
   const windowsPath = type === "sonarr" ? "D:\\TV" : "D:\\Movies";
   const bazarrPath = type === "sonarr" ? "/data/tv" : "/data/movies";
 
   return (
     <Stack gap="xs" data-testid="path-mapping-help">
       <Message>
-        Path mappings translate the file paths reported by {support} into paths
-        that Bazarr can access on this machine. Each row is a simple
-        substitution: when a path received from {support} contains the value in
-        the {support} column, that part is replaced by the value in the Bazarr
-        column.
+        {t(
+          "Path mappings translate the file paths reported by {{support}} into paths that Bazarr can access on this machine. Each row is a simple substitution: when a path received from {{support}} contains the value in the {{support}} column, that part is replaced by the value in the Bazarr column.",
+          { support },
+        )}
       </Message>
       <Text size="sm" fw={600}>
-        Use path mappings when
+        {t("Use path mappings when")}
       </Text>
       <List size="sm" c="dimmed" withPadding>
         <List.Item>
-          Bazarr and {support} run on different hosts, or in containers with
-          different volume mounts, so the same library is visible at different
-          paths.
+          {t(
+            "Bazarr and {{support}} run on different hosts, or in containers with different volume mounts, so the same library is visible at different paths.",
+            { support },
+          )}
         </List.Item>
         <List.Item>
-          A path reported by {support} points somewhere Bazarr cannot open — for
-          example {support} runs on Windows and reports{" "}
-          <Code>{windowsPath}</Code>, while Bazarr runs on Linux and the same
-          files live under <Code>{bazarrPath}</Code>.
+          <Trans
+            i18nKey="A path reported by {{support}} points somewhere Bazarr cannot open — for example {{support}} runs on Windows and reports <1>{{windowsPath}}</1>, while Bazarr runs on Linux and the same files live under <2>{{bazarrPath}}</2>."
+            values={{ support, windowsPath, bazarrPath }}
+            components={{ 1: <Code />, 2: <Code /> }}
+          />
         </List.Item>
       </List>
       <Text size="sm" fw={600}>
-        Don&rsquo;t use path mappings when
+        {t("Don’t use path mappings when")}
       </Text>
       <Message>
-        Bazarr and {support} already share the same filesystem and identical
-        paths. If Bazarr can open your {noun} using the paths reported by{" "}
-        {support}, leave this list empty — unnecessary mappings can prevent
-        Bazarr from finding your files.
+        {type === "sonarr"
+          ? t(
+              "Bazarr and {{support}} already share the same filesystem and identical paths. If Bazarr can open your series using the paths reported by {{support}}, leave this list empty — unnecessary mappings can prevent Bazarr from finding your files.",
+              { support },
+            )
+          : t(
+              "Bazarr and {{support}} already share the same filesystem and identical paths. If Bazarr can open your movies using the paths reported by {{support}}, leave this list empty — unnecessary mappings can prevent Bazarr from finding your files.",
+              { support },
+            )}
       </Message>
     </Stack>
   );
 };
 
 export const PathMappingTable: FunctionComponent<TableProps> = ({ type }) => {
+  const { t } = useTranslation();
   const key = getSupportKey(type);
   const items = useSettingValue<[string, string][]>(key);
 
@@ -163,11 +171,12 @@ export const PathMappingTable: FunctionComponent<TableProps> = ({ type }) => {
       },
       {
         id: "action",
+        header: "",
         accessorKey: "to",
         cell: ({ row: { index } }) => {
           return (
             <Action
-              label="Remove"
+              label={t("Remove")}
               icon={faTrash}
               onClick={() => action.remove(index)}
             ></Action>
@@ -175,7 +184,7 @@ export const PathMappingTable: FunctionComponent<TableProps> = ({ type }) => {
         },
       },
     ],
-    [action, type],
+    [action, type, t],
   );
 
   return (
@@ -184,17 +193,17 @@ export const PathMappingTable: FunctionComponent<TableProps> = ({ type }) => {
       {enabled ? (
         <>
           <SimpleTable
-            tableStyles={{ emptyText: "No mapping" }}
+            tableStyles={{ emptyText: t("No mapping") }}
             columns={columns}
             data={data}
           ></SimpleTable>
           <Button fullWidth onClick={addRow}>
-            Add
+            {t("Add")}
           </Button>
         </>
       ) : (
         <Message>
-          Path Mappings will be available after staged changes are saved
+          {t("Path Mappings will be available after staged changes are saved")}
         </Message>
       )}
     </Stack>

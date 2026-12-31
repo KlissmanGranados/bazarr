@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
+import { useTranslation } from "react-i18next";
 import {
   ActionIcon,
   Alert,
@@ -23,6 +24,8 @@ import { useFormActions } from "@/pages/Settings/utilities/FormValues";
 import ConnectionsCard from "./ConnectionsCard";
 
 const ServerSection = () => {
+  const { t } = useTranslation();
+
   // Internal state management
   const [selectedServer, setSelectedServer] = useState<Plex.Server | null>(
     null,
@@ -160,8 +163,8 @@ const ServerSection = () => {
   const refreshButton = (
     <ActionIcon
       onClick={() => refetchServers()}
-      title="Refresh server list"
-      aria-label="Refresh server list"
+      title={t("Refresh server list")}
+      aria-label={t("Refresh server list")}
     >
       <FontAwesomeIcon icon={faRefresh} size="sm" />
     </ActionIcon>
@@ -171,7 +174,9 @@ const ServerSection = () => {
     <Stack gap="xs">
       {serversError && (
         <Alert color="danger" variant="light">
-          Failed to load servers: {serversError.message}
+          {t("Failed to load servers: {{message}}", {
+            message: serversError.message,
+          })}
         </Alert>
       )}
 
@@ -179,18 +184,18 @@ const ServerSection = () => {
         <Group gap="xs">
           <Loader size="xs" />
           <Text size="sm" c="dimmed">
-            Testing server connections...
+            {t("Testing server connections...")}
           </Text>
         </Group>
       ) : servers.length === 0 ? (
         <Group gap="xs" justify="space-between">
-          <Message>No servers found.</Message>
+          <Message>{t("No servers found.")}</Message>
           <Button
             onClick={() => refetchServers()}
             variant="light"
             color="secondary"
           >
-            Refresh
+            {t("Refresh")}
           </Button>
         </Group>
       ) : servers.length === 1 ? (
@@ -204,11 +209,11 @@ const ServerSection = () => {
               </Text>
               {isSaved ? (
                 <Badge color="success" size="sm">
-                  Connected
+                  {t("Connected")}
                 </Badge>
               ) : !servers[0].bestConnection ? (
                 <Badge color="danger" size="sm">
-                  Unavailable
+                  {t("Unavailable")}
                 </Badge>
               ) : null}
             </Group>
@@ -226,11 +231,15 @@ const ServerSection = () => {
         <>
           <Group align="flex-end" wrap="nowrap">
             <Select
-              label="Select server"
-              placeholder="Choose a server..."
+              label={t("Select server")}
+              placeholder={t("Choose a server...")}
               data={servers.map((server: Plex.Server) => ({
                 value: server.machineIdentifier,
-                label: `${server.name} (${server.platform} - v${server.version})${!server.bestConnection ? " (Unavailable)" : ""}`,
+                label: server.bestConnection
+                  ? `${server.name} (${server.platform} - v${server.version})`
+                  : t("{{server}} (Unavailable)", {
+                      server: `${server.name} (${server.platform} - v${server.version})`,
+                    }),
                 disabled: !server.bestConnection,
               }))}
               value={selectedServer?.machineIdentifier || null}
@@ -250,21 +259,23 @@ const ServerSection = () => {
               loading={isSelecting}
               onClick={handleServerSelect}
             >
-              Select Server
+              {t("Select Server")}
             </Button>
             {refreshButton}
           </Group>
 
           {isSaved && selectedServer && (
             <Alert color="success" variant="light">
-              Server saved: "{selectedServer.name}" (v
-              {servers.find(
-                (s: Plex.Server) =>
-                  s.machineIdentifier === selectedServer.machineIdentifier,
-              )?.version ||
-                selectedServer.version ||
-                "Unknown"}
-              )
+              {t('Server saved: "{{name}}" (v{{version}})', {
+                name: selectedServer.name,
+                version:
+                  servers.find(
+                    (s: Plex.Server) =>
+                      s.machineIdentifier === selectedServer.machineIdentifier,
+                  )?.version ||
+                  selectedServer.version ||
+                  t("Unknown"),
+              })}
             </Alert>
           )}
 

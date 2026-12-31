@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { useTranslation } from "react-i18next";
 import {
   Alert,
   Avatar,
@@ -21,6 +22,8 @@ import { PLEX_AUTH_CONFIG } from "@/constants/plex";
 import { Message } from "@/pages/Settings/components";
 
 const AuthSection = () => {
+  const { t } = useTranslation();
+
   const {
     data: authData,
     isLoading: authIsLoading,
@@ -98,8 +101,8 @@ const AuthSection = () => {
     logout(undefined, {
       onSuccess: () => {
         notifications.show({
-          title: "Disconnected from Plex",
-          message: "All settings related to Plex were removed",
+          title: t("Disconnected from Plex"),
+          message: t("All settings related to Plex were removed"),
           color: "success",
         });
       },
@@ -121,7 +124,7 @@ const AuthSection = () => {
       <Group gap="xs">
         <Loader size="xs" />
         <Text size="sm" c="dimmed">
-          Loading authentication status...
+          {t("Loading authentication status...")}
         </Text>
       </Group>
     );
@@ -130,21 +133,23 @@ const AuthSection = () => {
   if (isPolling && !pinData?.authenticated) {
     return (
       <Stack gap="xs">
-        <Message>Complete the authentication in the opened window.</Message>
+        <Message>
+          {t("Complete the authentication in the opened window.")}
+        </Message>
         <Text>
-          PIN Code:{" "}
+          {t("PIN Code:")}{" "}
           <Text component="span" fw={700}>
             {pin?.code}
           </Text>
         </Text>
         {authError && (
           <Alert color="danger" variant="light">
-            {authError.message || "Authentication failed"}
+            {authError.message || t("Authentication failed")}
           </Alert>
         )}
         <Group>
           <Button onClick={handleCancelAuth} variant="light" color="secondary">
-            Cancel
+            {t("Cancel")}
           </Button>
         </Group>
       </Stack>
@@ -155,17 +160,17 @@ const AuthSection = () => {
     return (
       <Stack gap="xs">
         <Message>
-          Connect your Plex account to enable secure, automated integration with
-          Bazarr. Manual configuration is available via config.yaml if OAuth is
-          not suitable.
+          {t(
+            "Connect your Plex account to enable secure, automated integration with Bazarr. Manual configuration is available via config.yaml if OAuth is not suitable.",
+          )}
         </Message>
         {authError && (
           <Alert color="danger" variant="light">
-            {authError.message || "Authentication failed"}
+            {authError.message || t("Authentication failed")}
           </Alert>
         )}
         <Group>
-          <Button onClick={handleAuth}>Connect to Plex</Button>
+          <Button onClick={handleAuth}>{t("Connect to Plex")}</Button>
         </Group>
       </Stack>
     );
@@ -195,7 +200,7 @@ const AuthSection = () => {
         loading={isLoggingOut}
         disabled={isLoggingOut}
       >
-        Disconnect from Plex
+        {t("Disconnect from Plex")}
       </Button>
     </Group>
   );

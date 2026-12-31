@@ -1,4 +1,5 @@
 import { FunctionComponent } from "react";
+import { useTranslation } from "react-i18next";
 import { MultiSelect, Stack } from "@mantine/core";
 import { useJellyfinLibrariesQuery } from "@/apis/hooks/jellyfin";
 import { Message } from "@/pages/Settings/components";
@@ -17,6 +18,8 @@ export type LibrarySelectorProps = BaseInput<string[]> & {
 };
 
 const LibrarySelector: FunctionComponent<LibrarySelectorProps> = (props) => {
+  const { t } = useTranslation();
+
   const { libraryType, description, label, settingKeyIds, ...baseProps } =
     props;
   const { value, update, rest } = useBaseInput(baseProps);
@@ -55,7 +58,7 @@ const LibrarySelector: FunctionComponent<LibrarySelectorProps> = (props) => {
     })),
     ...staleLibraries.map((name) => ({
       value: name,
-      label: `${name} (unavailable)`,
+      label: t("{{name}} (unavailable)", { name }),
     })),
   ];
 
@@ -73,7 +76,7 @@ const LibrarySelector: FunctionComponent<LibrarySelectorProps> = (props) => {
   if (!isConfigured) {
     return (
       <Message type="warning">
-        Configure Jellyfin URL and API Key above to discover libraries.
+        {t("Configure Jellyfin URL and API Key above to discover libraries.")}
       </Message>
     );
   }
@@ -91,15 +94,19 @@ const LibrarySelector: FunctionComponent<LibrarySelectorProps> = (props) => {
           searchable
           clearable
         />
-        {isLoading && <Message>Fetching libraries from Jellyfin...</Message>}
+        {isLoading && (
+          <Message>{t("Fetching libraries from Jellyfin...")}</Message>
+        )}
         {error && !isLoading && (
           <Message type="warning">
-            Failed to load libraries from Jellyfin.
+            {t("Failed to load libraries from Jellyfin.")}
           </Message>
         )}
         {!error && !isLoading && selectData.length === 0 && (
           <Message>
-            No {libraryType === "movies" ? "movie" : "TV show"} libraries found.
+            {libraryType === "movies"
+              ? t("No movie libraries found.")
+              : t("No TV show libraries found.")}
           </Message>
         )}
       </Stack>

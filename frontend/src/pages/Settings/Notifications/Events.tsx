@@ -1,4 +1,5 @@
 import { FunctionComponent, useState } from "react";
+import { useTranslation } from "react-i18next";
 import {
   Alert,
   Button,
@@ -20,6 +21,8 @@ import Preview from "./Preview";
 import styles from "./Notifications.module.scss";
 
 const Events: FunctionComponent = () => {
+  const { t } = useTranslation();
+
   const { data: catalog, isError } = useDestinationEvents();
   const { data: destinations = [] } = useDestinations();
   const update = useUpdateDestination();
@@ -43,12 +46,13 @@ const Events: FunctionComponent = () => {
 
   return (
     <Stack my="lg" gap="sm">
-      <Title order={4}>Events</Title>
-      {isError && <Alert color="red">Could not load the events.</Alert>}
+      <Title order={4}>{t("Events")}</Title>
+      {isError && <Alert color="red">{t("Could not load the events.")}</Alert>}
       {destinations.length === 0 && (
         <Text size="sm" c="dimmed">
-          These are the events that can be sent. A destination will appear next
-          to each event once you add one.
+          {t(
+            "These are the events that can be sent. A destination will appear next to each event once you add one.",
+          )}
         </Text>
       )}
       {catalog && current && (
@@ -69,9 +73,9 @@ const Events: FunctionComponent = () => {
                     aria-pressed={event.id === current.id}
                     onClick={() => setSelected(event.id)}
                   >
-                    <Text fw={600}>{event.label}</Text>
+                    <Text fw={600}>{t(event.label)}</Text>
                     <Text size="sm" c="dimmed">
-                      {event.description}
+                      {t(event.description)}
                     </Text>
                   </UnstyledButton>
                   <Group gap="xs" className={styles.toggles}>
@@ -84,7 +88,10 @@ const Events: FunctionComponent = () => {
                           className={styles.button}
                           disabled={!destination.enabled}
                           aria-pressed={on}
-                          aria-label={`Send ${event.label} to ${destination.name}`}
+                          aria-label={t("Send {{event}} to {{name}}", {
+                            event: t(event.label),
+                            name: destination.name,
+                          })}
                           leftSection={on && <FontAwesomeIcon icon={faCheck} />}
                           onClick={() => toggle(destination, event.id)}
                         >
@@ -94,7 +101,7 @@ const Events: FunctionComponent = () => {
                     })}
                     {destinations.length > 0 && able.length === 0 && (
                       <Text size="sm" c="dimmed">
-                        None of your destinations can receive this event.
+                        {t("None of your destinations can receive this event.")}
                       </Text>
                     )}
                   </Group>

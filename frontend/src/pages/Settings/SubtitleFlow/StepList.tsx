@@ -1,4 +1,5 @@
 import { FunctionComponent } from "react";
+import { useTranslation } from "react-i18next";
 import {
   Badge,
   Button,
@@ -12,6 +13,7 @@ import {
 } from "@mantine/core";
 import { faTriangleExclamation } from "@fortawesome/free-solid-svg-icons";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
+import { msg } from "@/i18n";
 import {
   FlowGroup,
   FlowStep,
@@ -29,8 +31,8 @@ import { useFlowSettings } from "./useFlowSettings";
 import styles from "./SubtitleFlow.module.scss";
 
 const groupNotes: Record<FlowGroup, string> = {
-  obtain: "Ends at the first step that gets a subtitle.",
-  process: "Takes that subtitle and runs every step that is on, in order.",
+  obtain: msg("Ends at the first step that gets a subtitle."),
+  process: msg("Takes that subtitle and runs every step that is on, in order."),
 };
 
 interface Props {
@@ -40,12 +42,13 @@ interface Props {
 }
 
 const StepControls: FunctionComponent<{ step: FlowStep }> = ({ step }) => {
+  const { t } = useTranslation();
   const config = useFlowConfig();
   const { order, setEnabled } = useFlowSettings();
   const group = groupOf(step);
   const steps = config.order[group];
   const index = steps.indexOf(step);
-  const name = partNames[step];
+  const name = t(partNames[step]);
 
   const move = (delta: -1 | 1) => {
     const next = [...steps];
@@ -65,27 +68,27 @@ const StepControls: FunctionComponent<{ step: FlowStep }> = ({ step }) => {
           size="xs"
           variant="default"
           className={styles.move}
-          aria-label={`Move ${name} up`}
+          aria-label={t("Move {{name}} up", { name })}
           disabled={index === 0}
           onClick={() => move(-1)}
         >
-          Move up
+          {t("Move up")}
         </Button>
         <Button
           type="button"
           size="xs"
           variant="default"
           className={styles.move}
-          aria-label={`Move ${name} down`}
+          aria-label={t("Move {{name}} down", { name })}
           disabled={index === steps.length - 1}
           onClick={() => move(1)}
         >
-          Move down
+          {t("Move down")}
         </Button>
         <Switch
           className={styles.toggle}
-          aria-label={`Use ${name}`}
-          label={config.enabled[step] ? "On" : "Off"}
+          aria-label={t("Use {{name}}", { name })}
+          label={config.enabled[step] ? t("On") : t("Off")}
           checked={config.enabled[step]}
           onChange={(e) => setEnabled(step, e.currentTarget.checked)}
         />
@@ -107,6 +110,7 @@ const StepCard: FunctionComponent<CardProps> = ({
   warnings,
   onSelect,
 }) => {
+  const { t } = useTranslation();
   const config = useFlowConfig();
   const marks = warnings.filter((warning) => warning.parts.includes(part));
 
@@ -122,7 +126,7 @@ const StepCard: FunctionComponent<CardProps> = ({
         <UnstyledButton
           type="button"
           className={styles.pick}
-          aria-label={`Edit ${partNames[part]}`}
+          aria-label={t("Edit {{name}}", { name: t(partNames[part]) })}
           aria-current={part === selected ? "step" : undefined}
           onClick={() => onSelect(part)}
         >
@@ -133,7 +137,7 @@ const StepCard: FunctionComponent<CardProps> = ({
               </Badge>
             )}
             <Stack gap={0}>
-              <Text fw={500}>{partNames[part]}</Text>
+              <Text fw={500}>{t(partNames[part])}</Text>
               <Text size="sm" c="dimmed">
                 {partSummary(config, part)}
               </Text>
@@ -166,6 +170,7 @@ const StepCard: FunctionComponent<CardProps> = ({
 
 /** Everything the flow is made of, its two groups boxed and numbered. */
 export const StepList: FunctionComponent<Props> = (props) => {
+  const { t } = useTranslation();
   const config = useFlowConfig();
 
   return (
@@ -175,7 +180,7 @@ export const StepList: FunctionComponent<Props> = (props) => {
         <Card
           key={group}
           component="section"
-          aria-label={groupNames[group]}
+          aria-label={t(groupNames[group])}
           withBorder
           padding="xs"
           className={styles.group}
@@ -183,10 +188,10 @@ export const StepList: FunctionComponent<Props> = (props) => {
           <Stack gap="xs">
             <Stack gap={0}>
               <Title order={3} size="h5">
-                {groupNames[group]}
+                {t(groupNames[group])}
               </Title>
               <Text size="xs" c="dimmed">
-                {groupNotes[group]}
+                {t(groupNotes[group])}
               </Text>
             </Stack>
             {config.order[group].map((step, index) => (

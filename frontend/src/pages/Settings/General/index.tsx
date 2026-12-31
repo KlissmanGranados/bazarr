@@ -1,4 +1,5 @@
 import { FunctionComponent, useState } from "react";
+import { useTranslation } from "react-i18next";
 import { Group as MantineGroup } from "@mantine/core";
 import { useClipboard } from "@mantine/hooks";
 import {
@@ -8,6 +9,7 @@ import {
 } from "@fortawesome/free-solid-svg-icons";
 import { range } from "lodash";
 import { useSystemStatus } from "@/apis/hooks";
+import { useTranslatedOptions } from "@/i18n";
 import {
   Action,
   Check,
@@ -35,22 +37,26 @@ const generateApiKey = () => {
 };
 
 const SettingsGeneralView: FunctionComponent = () => {
+  const { t } = useTranslation();
+
   const { data: status } = useSystemStatus();
   const [copied, setCopy] = useState(false);
 
   const clipboard = useClipboard();
+  const security = useTranslatedOptions(securityOptions);
+  const proxies = useTranslatedOptions(proxyOptions);
 
   return (
-    <Layout name="General">
-      <Section header="Host">
+    <Layout name={t("General")}>
+      <Section header={t("Host")}>
         <Text
-          label="Address"
+          label={t("Address")}
           placeholder="*"
           settingKey="settings-general-ip"
         ></Text>
-        <Message>Valid IP address or '*' for all interfaces</Message>
+        <Message>{t("Valid IP address or '*' for all interfaces")}</Message>
         <Chips
-          label="Allowed hosts"
+          label={t("Allowed hosts")}
           settingKey="settings-general-allowed_hosts"
           sanitizeFn={(values: string[] | null) =>
             values
@@ -59,18 +65,17 @@ const SettingsGeneralView: FunctionComponent = () => {
           }
         ></Chips>
         <Message>
-          Host names Bazarr answers to, for example bazarr.lan or .example.lan
-          for a domain and its subdomains. Requests for other host names get 400
-          Bad Request. The listen address is always included. An empty list
-          accepts any host name, which leaves Bazarr open to DNS rebinding.
+          {t(
+            "Host names Bazarr answers to, for example bazarr.lan or .example.lan for a domain and its subdomains. Requests for other host names get 400 Bad Request. The listen address is always included. An empty list accepts any host name, which leaves Bazarr open to DNS rebinding.",
+          )}
         </Message>
         <Number
-          label="Port"
+          label={t("Port")}
           placeholder="6767"
           settingKey="settings-general-port"
         ></Number>
         <Text
-          label="Base URL"
+          label={t("Base URL")}
           leftSection="/"
           settingKey="settings-general-base_url"
           settingOptions={{
@@ -78,44 +83,52 @@ const SettingsGeneralView: FunctionComponent = () => {
             onSubmit: (v) => "/" + v,
           }}
         ></Text>
-        <Message>Reverse proxy support</Message>
+        <Message>{t("Reverse proxy support")}</Message>
         <Text
-          label="Instance Name"
+          label={t("Instance Name")}
           settingKey="settings-general-instance_name"
         ></Text>
-        <Message>Have a custom instance name as browser's tab title</Message>
-        <Text label="Hostname" settingKey="settings-general-hostname"></Text>
         <Message>
-          Hostname or IP address to access Bazarr (ie: bazarr.mydomain.local or
-          192.168.0.100). Required for webhook security.
+          {t("Have a custom instance name as browser's tab title")}
+        </Message>
+        <Text
+          label={t("Hostname")}
+          settingKey="settings-general-hostname"
+        ></Text>
+        <Message>
+          {t(
+            "Hostname or IP address to access Bazarr (ie: bazarr.mydomain.local or 192.168.0.100). Required for webhook security.",
+          )}
         </Message>
       </Section>
-      <Section header="Security">
+      <Section header={t("Security")}>
         <Selector
-          label="Authentication"
+          label={t("Authentication")}
           clearable
-          options={securityOptions}
-          placeholder="No Authentication"
+          options={security}
+          placeholder={t("No Authentication")}
           settingKey="settings-auth-type"
         ></Selector>
         <CollapseBox
           settingKey="settings-auth-type"
           on={(value) => value === "basic" || value === "form"}
         >
-          <Text label="Username" settingKey="settings-auth-username"></Text>
+          <Text
+            label={t("Username")}
+            settingKey="settings-auth-username"
+          ></Text>
           <Password
-            label="Password"
+            label={t("Password")}
             settingKey="settings-auth-password"
           ></Password>
           <Check
-            label="Allow iframe embedding"
+            label={t("Allow iframe embedding")}
             settingKey="settings-auth-allow_iframe_embedding"
           ></Check>
           <Message>
-            Keep the login working when Bazarr is embedded in another site (e.g.
-            Home Assistant, Organizr). Only takes effect over HTTPS. Leave
-            disabled unless needed: it weakens protection against cross-site
-            request forgery.
+            {t(
+              "Keep the login working when Bazarr is embedded in another site (e.g. Home Assistant, Organizr). Only takes effect over HTTPS. Leave disabled unless needed: it weakens protection against cross-site request forgery.",
+            )}
           </Message>
         </CollapseBox>
         <CollapseBox
@@ -123,41 +136,51 @@ const SettingsGeneralView: FunctionComponent = () => {
           on={(value) => value === "oidc"}
         >
           <Message>
-            OIDC disables local password login. API keys continue to work.
+            {t(
+              "OIDC disables local password login. API keys continue to work.",
+            )}
           </Message>
-          <Text label="Issuer URL" settingKey="settings-auth-oidc_issuer" />
-          <Message>HTTPS issuer URL from your OpenID Connect provider.</Message>
-          <Text label="Client ID" settingKey="settings-auth-oidc_client_id" />
           <Text
-            label="Redirect URI"
+            label={t("Issuer URL")}
+            settingKey="settings-auth-oidc_issuer"
+          />
+          <Message>
+            {t("HTTPS issuer URL from your OpenID Connect provider.")}
+          </Message>
+          <Text
+            label={t("Client ID")}
+            settingKey="settings-auth-oidc_client_id"
+          />
+          <Text
+            label={t("Redirect URI")}
             settingKey="settings-auth-oidc_redirect_uri"
           />
           <Message>
-            Your public HTTPS Bazarr URL followed by /auth/oidc/callback.
-            Include the base URL, if configured, and register this exact URI
-            with your provider. The client must support PKCE with S256.
+            {t(
+              "Your public HTTPS Bazarr URL followed by /auth/oidc/callback. Include the base URL, if configured, and register this exact URI with your provider. The client must support PKCE with S256.",
+            )}
           </Message>
           <Chips
-            label="Allowed subjects"
+            label={t("Allowed subjects")}
             settingKey="settings-auth-oidc_allowed_subjects"
           />
           <Message>
-            Required: exact subject (sub) values from your provider. Each
-            allowed account has full administrator access. Usernames and email
-            addresses are not subject identifiers.
+            {t(
+              "Required: exact subject (sub) values from your provider. Each allowed account has full administrator access. Usernames and email addresses are not subject identifiers.",
+            )}
           </Message>
           <Text
-            label="Client secret file (optional)"
+            label={t("Client secret file (optional)")}
             settingKey="settings-auth-oidc_client_secret_file"
           />
           <Message>
-            Leave blank for a public client. For a confidential client, supply
-            the secret through this file or the BAZARR_OIDC_CLIENT_SECRET
-            environment variable.
+            {t(
+              "Leave blank for a public client. For a confidential client, supply the secret through this file or the BAZARR_OIDC_CLIENT_SECRET environment variable.",
+            )}
           </Message>
         </CollapseBox>
         <Text
-          label="API Key"
+          label={t("API Key")}
           // User can copy through the clipboard button
           disabled={window.isSecureContext}
           // Enable user to at least copy when not in secure context
@@ -170,7 +193,7 @@ const SettingsGeneralView: FunctionComponent = () => {
                 // Clipboard API is only available in secure contexts See: https://developer.mozilla.org/en-US/docs/Web/API/Clipboard_API#interfaces
                 window.isSecureContext && (
                   <Action
-                    label="Copy API Key"
+                    label={t("Copy API Key")}
                     settingKey={settingApiKey}
                     c={copied ? "success" : undefined}
                     icon={copied ? faCheck : faClipboard}
@@ -184,7 +207,7 @@ const SettingsGeneralView: FunctionComponent = () => {
                 )
               }
               <Action
-                label="Regenerate"
+                label={t("Regenerate")}
                 settingKey={settingApiKey}
                 c="danger"
                 icon={faSync}
@@ -197,97 +220,94 @@ const SettingsGeneralView: FunctionComponent = () => {
           settingKey={settingApiKey}
         ></Text>
         <Check
-          label="Enable CORS headers"
+          label={t("Enable CORS headers")}
           settingKey="settings-cors-enabled"
         ></Check>
         <Message>
-          Allow third parties to make requests towards your Bazarr installation.
-          Requires a restart of Bazarr when changed
+          {t(
+            "Allow third parties to make requests towards your Bazarr installation. Requires a restart of Bazarr when changed",
+          )}
         </Message>
         <Chips
-          label="Trusted Networks"
+          label={t("Trusted Networks")}
           settingKey="settings-general-trusted_proxy"
           sanitizeFn={(values: string[] | null) =>
             values?.map((item) => item.trim()).filter((item) => item !== "")
           }
         ></Chips>
         <Message>
-          IP addresses or CIDR networks of your reverse proxies, for example
-          172.17.0.0/16 for the Docker bridge network or 192.168.1.10 for a
-          single host. Use this when a proxy such as Caddy or Nginx terminates
-          HTTPS in front of Bazarr. Trusted Networks can set X-Forwarded-Proto,
-          which makes HTTPS work, and X-Forwarded-For, so login attempts are
-          throttled per real client. Requests from other addresses have their
-          forwarded headers ignored. Enter * only if the proxy address cannot be
-          pinned, since any client can then set its own X-Forwarded-For and
-          bypass login throttling. Leave empty if you do not use a reverse
-          proxy: Bazarr then accepts X-Forwarded-Proto from any client and logs
-          a warning. Changes apply without a restart.
+          {t(
+            "IP addresses or CIDR networks of your reverse proxies, for example 172.17.0.0/16 for the Docker bridge network or 192.168.1.10 for a single host. Use this when a proxy such as Caddy or Nginx terminates HTTPS in front of Bazarr. Trusted Networks can set X-Forwarded-Proto, which makes HTTPS work, and X-Forwarded-For, so login attempts are throttled per real client. Requests from other addresses have their forwarded headers ignored. Enter * only if the proxy address cannot be pinned, since any client can then set its own X-Forwarded-For and bypass login throttling. Leave empty if you do not use a reverse proxy: Bazarr then accepts X-Forwarded-Proto from any client and logs a warning. Changes apply without a restart.",
+          )}
         </Message>
       </Section>
-      <Section header="Jobs Manager">
+      <Section header={t("Jobs Manager")}>
         <Selector
-          label="Concurrent Jobs"
+          label={t("Concurrent Jobs")}
           options={range(1, (status?.cpu_cores ?? 3) + 1).map((opt) => ({
-            label: `${opt.toString()} ${opt === 1 ? "job" : "jobs"}`,
+            label: t("{{count}} jobs", { count: opt }),
             value: opt,
           }))}
           settingKey="settings-general-concurrent_jobs"
         />
         <Message>
-          Number of concurrent jobs allowed in the jobs manager.
+          {t("Number of concurrent jobs allowed in the jobs manager.")}
           <br />
-          This is useful to adjust the number of jobs that can be executed
-          simultaneously. Exceeding jobs will be kept in pending queue until a
-          slot becomes available.
+          {t(
+            "This is useful to adjust the number of jobs that can be executed simultaneously. Exceeding jobs will be kept in pending queue until a slot becomes available.",
+          )}
           <br />
-          Too much concurrent jobs can cause performance issues and affect
-          system responsiveness. Setting too low can cause jobs to be queued for
-          too long.
+          {t(
+            "Too much concurrent jobs can cause performance issues and affect system responsiveness. Setting too low can cause jobs to be queued for too long.",
+          )}
         </Message>
       </Section>
-      <Section header="Proxy">
+      <Section header={t("Proxy")}>
         <Selector
           clearable
           settingKey="settings-proxy-type"
-          placeholder="No Proxy"
-          options={proxyOptions}
+          placeholder={t("No Proxy")}
+          options={proxies}
         ></Selector>
         <CollapseBox
           settingKey="settings-proxy-type"
           on={(k) => k !== null && k !== "None"}
         >
-          <Text label="Host" settingKey="settings-proxy-url"></Text>
-          <Number label="Port" settingKey="settings-proxy-port"></Number>
-          <Text label="Username" settingKey="settings-proxy-username"></Text>
+          <Text label={t("Host")} settingKey="settings-proxy-url"></Text>
+          <Number label={t("Port")} settingKey="settings-proxy-port"></Number>
+          <Text
+            label={t("Username")}
+            settingKey="settings-proxy-username"
+          ></Text>
           <Password
-            label="Password"
+            label={t("Password")}
             settingKey="settings-proxy-password"
           ></Password>
           <Message>
-            You only need to enter a username and password if one is required.
-            Leave them blank otherwise
+            {t(
+              "You only need to enter a username and password if one is required. Leave them blank otherwise",
+            )}
           </Message>
           <Chips
-            label="Ignored Addresses"
+            label={t("Ignored Addresses")}
             settingKey="settings-proxy-exclude"
           ></Chips>
           <Message>
-            List of excluded domains or IP addresses. Asterisk(wildcard), regex
-            and CIDR are unsupported. You can use '.domain.com' to include all
-            subdomains.
+            {t(
+              "List of excluded domains or IP addresses. Asterisk(wildcard), regex and CIDR are unsupported. You can use '.domain.com' to include all subdomains.",
+            )}
           </Message>
         </CollapseBox>
       </Section>
-      <Section header="Analytics">
-        <Check label="Enable" settingKey="settings-analytics-enabled"></Check>
+      <Section header={t("Analytics")}>
+        <Check
+          label={t("Enable")}
+          settingKey="settings-analytics-enabled"
+        ></Check>
         <Message>
-          Send anonymous usage information, nothing that can identify you. This
-          includes information on which providers you use, what languages you
-          search for, Bazarr, Python, Sonarr, Radarr and what OS version you are
-          using. We will use this information to prioritize features and bug
-          fixes. Please, keep this enabled as this is the only way we have to
-          better understand how you use Bazarr.
+          {t(
+            "Send anonymous usage information, nothing that can identify you. This includes information on which providers you use, what languages you search for, Bazarr, Python, Sonarr, Radarr and what OS version you are using. We will use this information to prioritize features and bug fixes. Please, keep this enabled as this is the only way we have to better understand how you use Bazarr.",
+          )}
         </Message>
       </Section>
     </Layout>

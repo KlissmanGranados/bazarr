@@ -1,4 +1,5 @@
 import { FunctionComponent } from "react";
+import { useTranslation } from "react-i18next";
 import { useNavigate } from "react-router";
 import {
   Alert,
@@ -26,6 +27,8 @@ import styles from "./Notifications.module.scss";
 const DestinationCard: FunctionComponent<{
   destination: Destination.Item;
 }> = ({ destination }) => {
+  const { t } = useTranslation();
+
   const update = useUpdateDestination();
   const remove = useDeleteDestination();
   const test = useTestDestination();
@@ -39,15 +42,17 @@ const DestinationCard: FunctionComponent<{
 
   const confirmRemove = () =>
     modals.openConfirmModal({
-      title: `Remove ${name}?`,
+      title: t("Remove {{name}}?", { name }),
       children: (
         <Text size="sm">
           {server
-            ? "It stops receiving events. The server stays connected."
-            : "It stops receiving events and its connection data is deleted."}
+            ? t("It stops receiving events. The server stays connected.")
+            : t(
+                "It stops receiving events and its connection data is deleted.",
+              )}
         </Text>
       ),
-      labels: { confirm: "Remove", cancel: "Cancel" },
+      labels: { confirm: t("Remove"), cancel: t("Cancel") },
       confirmProps: { color: "red", className: styles.button },
       cancelProps: { className: styles.button },
       onConfirm: () => remove.mutate(id),
@@ -59,14 +64,14 @@ const DestinationCard: FunctionComponent<{
       : modals.openContextModal(
           DestinationModal,
           { destination },
-          { title: `Configure ${name}` },
+          { title: t("Configure {{name}}", { name }) },
         );
 
   return (
     <Card
       withBorder
       role="group"
-      aria-label={`Destination ${name}`}
+      aria-label={t("Destination {{name}}", { name })}
       className={enabled ? undefined : styles.empty}
     >
       <Stack gap="xs" h="100%">
@@ -76,8 +81,8 @@ const DestinationCard: FunctionComponent<{
           </Text>
           <Switch
             className={styles.switch}
-            aria-label={`Use ${name}`}
-            label={enabled ? "On" : "Off"}
+            aria-label={t("Use {{name}}", { name })}
+            label={enabled ? t("On") : t("Off")}
             checked={enabled}
             onChange={(event) =>
               update.mutate({
@@ -88,7 +93,7 @@ const DestinationCard: FunctionComponent<{
           />
         </Group>
         <Text size="sm" c="dimmed">
-          {definition?.label ?? kind}
+          {definition ? t(definition.label) : kind}
         </Text>
         {server ? (
           <ServerState setting={server.usedSetting} />
@@ -99,16 +104,16 @@ const DestinationCard: FunctionComponent<{
         )}
         {count === 0 ? (
           <Text size="sm" c="warning">
-            Receives no events. Nothing is sent to it.
+            {t("Receives no events. Nothing is sent to it.")}
           </Text>
         ) : (
-          <Text size="sm">
-            Receives {count} {count === 1 ? "event" : "events"}
-          </Text>
+          <Text size="sm">{t("Receives {{count}} events", { count })}</Text>
         )}
-        {test.isSuccess && <Alert color="green">Connection works.</Alert>}
+        {test.isSuccess && (
+          <Alert color="green">{t("Connection works.")}</Alert>
+        )}
         {test.isError && (
-          <Alert color="red" title="Test failed" className={styles.wrap}>
+          <Alert color="red" title={t("Test failed")} className={styles.wrap}>
             {test.error.message}
           </Alert>
         )}
@@ -116,29 +121,29 @@ const DestinationCard: FunctionComponent<{
           <Button
             variant="default"
             className={styles.button}
-            aria-label={`Configure ${name}`}
+            aria-label={t("Configure {{name}}", { name })}
             onClick={configure}
           >
-            Configure
+            {t("Configure")}
           </Button>
           {server && (
             <Button
               variant="default"
               className={styles.button}
-              aria-label={`Test ${name}`}
+              aria-label={t("Test {{name}}", { name })}
               loading={test.isPending}
               onClick={() => test.mutate({ kind, config: {} })}
             >
-              Test
+              {t("Test")}
             </Button>
           )}
           <Button
             variant="default"
             className={styles.button}
-            aria-label={`Remove ${name}`}
+            aria-label={t("Remove {{name}}", { name })}
             onClick={confirmRemove}
           >
-            Remove
+            {t("Remove")}
           </Button>
         </Group>
       </Stack>
@@ -150,32 +155,35 @@ const Destinations: FunctionComponent = () => {
   const { data: destinations, isError } = useDestinations();
   const modals = useModals();
   const navigate = useNavigate();
+  const { t } = useTranslation();
 
   return (
     <Stack my="lg" gap="sm">
       <Group justify="space-between">
-        <Title order={4}>Destinations</Title>
+        <Title order={4}>{t("Destinations")}</Title>
         <Button
           className={styles.button}
           onClick={() =>
             modals.openContextModal(
               DestinationModal,
               { onServerAdded: (path: string) => navigate(path) },
-              { title: "New destination" },
+              { title: t("New destination") },
             )
           }
         >
-          Add destination
+          {t("Add destination")}
         </Button>
       </Group>
-      {isError && <Alert color="red">Could not load the destinations.</Alert>}
+      {isError && (
+        <Alert color="red">{t("Could not load the destinations.")}</Alert>
+      )}
       {destinations?.length === 0 && (
         <Card withBorder className={styles.empty}>
-          <Text fw={600}>No destinations yet</Text>
+          <Text fw={600}>{t("No destinations yet")}</Text>
           <Text size="sm" c="dimmed">
-            Add the places that should hear about your subtitles. Only the ones
-            you add and configure appear here, and until then no events are
-            sent.
+            {t(
+              "Add the places that should hear about your subtitles. Only the ones you add and configure appear here, and until then no events are sent.",
+            )}
           </Text>
         </Card>
       )}

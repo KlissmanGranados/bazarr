@@ -4,6 +4,7 @@
  * editor pane and the guided setup render it through `PartEditor`.
  */
 import { FunctionComponent, PropsWithChildren } from "react";
+import { Trans, useTranslation } from "react-i18next";
 import { Link } from "react-router";
 import {
   Badge,
@@ -16,6 +17,7 @@ import {
 } from "@mantine/core";
 import { useLanguages } from "@/apis/hooks";
 import { SelectorOption } from "@/components";
+import { msg, useTranslatedOptions } from "@/i18n";
 import {
   Check,
   CollapseBox,
@@ -93,6 +95,7 @@ const FlowLink: FunctionComponent<PropsWithChildren<{ to: string }>> = ({
 );
 
 const WantedEditor: FunctionComponent = () => {
+  const { t } = useTranslation();
   const profiles = useLatestProfiles();
   const { data: languages } = useLanguages();
   const serieEnabled = useSettingValue<boolean>(
@@ -115,11 +118,12 @@ const WantedEditor: FunctionComponent = () => {
   return (
     <>
       <Message>
-        Language profiles say which subtitles each series and movie should have.
-        Profiles are edited in Languages.
+        {t(
+          "Language profiles say which subtitles each series and movie should have. Profiles are edited in Languages.",
+        )}
       </Message>
       {profiles.length === 0 ? (
-        <Message>No language profiles yet.</Message>
+        <Message>{t("No language profiles yet.")}</Message>
       ) : (
         <List size="sm" spacing={4}>
           {profiles.map((profile) => {
@@ -137,8 +141,12 @@ const WantedEditor: FunctionComponent = () => {
                   <MantineText size="sm" c="dimmed" span>
                     {codes.map(nameOf).join(", ")}
                   </MantineText>
-                  {isSeries && <Badge size="xs">Default for new series</Badge>}
-                  {isMovie && <Badge size="xs">Default for new movies</Badge>}
+                  {isSeries && (
+                    <Badge size="xs">{t("Default for new series")}</Badge>
+                  )}
+                  {isMovie && (
+                    <Badge size="xs">{t("Default for new movies")}</Badge>
+                  )}
                 </Group>
               </List.Item>
             );
@@ -146,83 +154,93 @@ const WantedEditor: FunctionComponent = () => {
         </List>
       )}
       <FlowLink to="/settings/languages/profiles">
-        Edit language profiles
+        {t("Edit language profiles")}
       </FlowLink>
     </>
   );
 };
 
-const ExistingEditor: FunctionComponent = () => (
-  <>
-    <Check
-      label="Count embedded subtitles"
-      settingKey="settings-general-use_embedded_subs"
-    ></Check>
-    <Message>
-      Treat embedded subtitles in media files as already downloaded when
-      determining missing ones.
-    </Message>
-    <EmbeddedSubtitleOptions />
-    <Section header="More settings" collapsible defaultCollapsed>
-      <EmbeddedSubtitleAdvancedOptions />
-      <MantineText size="sm" fw={500}>
-        Treat as the same language
-      </MantineText>
-      <MappingsEditor />
-    </Section>
-  </>
-);
+const ExistingEditor: FunctionComponent = () => {
+  const { t } = useTranslation();
+
+  return (
+    <>
+      <Check
+        label={t("Count embedded subtitles")}
+        settingKey="settings-general-use_embedded_subs"
+      ></Check>
+      <Message>
+        {t(
+          "Treat embedded subtitles in media files as already downloaded when determining missing ones.",
+        )}
+      </Message>
+      <EmbeddedSubtitleOptions />
+      <Section header={t("More settings")} collapsible defaultCollapsed>
+        <EmbeddedSubtitleAdvancedOptions />
+        <MantineText size="sm" fw={500}>
+          {t("Treat as the same language")}
+        </MantineText>
+        <MappingsEditor />
+      </Section>
+    </>
+  );
+};
 
 const SearchEditor: FunctionComponent = () => {
+  const { t } = useTranslation();
+  const delays = useTranslatedOptions(adaptiveSearchingDelayOption);
+  const deltas = useTranslatedOptions(adaptiveSearchingDeltaOption);
   return (
     <>
       <EnabledProvidersSection />
 
       <Slider
-        label="Minimum score for episodes"
+        label={t("Minimum score for episodes")}
         suffix="%"
         settingKey="settings-general-minimum_score"
       ></Slider>
       <Slider
-        label="Minimum score for movies"
+        label={t("Minimum score for movies")}
         suffix="%"
         settingKey="settings-general-minimum_score_movie"
       ></Slider>
       <Message>
-        Subtitles with a score below the minimum are not downloaded
-        automatically. Generating from audio is the exception: when it is on, it
-        makes a subtitle if no provider reaches the minimum.
+        {t(
+          "Subtitles with a score below the minimum are not downloaded automatically. Generating from audio is the exception: when it is on, it makes a subtitle if no provider reaches the minimum.",
+        )}
       </Message>
 
-      <Section header="More settings" collapsible defaultCollapsed>
+      <Section header={t("More settings")} collapsible defaultCollapsed>
         <Check
-          label="Adaptive searching"
+          label={t("Adaptive searching")}
           settingKey="settings-general-adaptive_searching"
         ></Check>
         <Message>
-          When enabled, Bazarr skips searching providers for subtitles which
-          have been searched recently.
+          {t(
+            "When enabled, Bazarr skips searching providers for subtitles which have been searched recently.",
+          )}
         </Message>
         <Selector
-          label="Start skipping searches after"
+          label={t("Start skipping searches after")}
           settingKey="settings-general-adaptive_searching_delay"
           settingOptions={{ onSaved: (v) => (v === undefined ? "3w" : v) }}
-          options={adaptiveSearchingDelayOption}
+          options={delays}
         ></Selector>
         <Message>
-          The delay from the first search to adaptive searching taking effect.
-          During this time window Bazarr continues to search for subtitles, even
-          if they have been searched for recently.
+          {t(
+            "The delay from the first search to adaptive searching taking effect. During this time window Bazarr continues to search for subtitles, even if they have been searched for recently.",
+          )}
         </Message>
         <Selector
-          label="Search again after"
+          label={t("Search again after")}
           settingKey="settings-general-adaptive_searching_delta"
           settingOptions={{ onSaved: (v) => (v === undefined ? "1w" : v) }}
-          options={adaptiveSearchingDeltaOption}
+          options={deltas}
         ></Selector>
         <Message>
-          The delay between searches in adaptive mode. If the media has been
-          searched more recently than this value, Bazarr skips the search.
+          {t(
+            "The delay between searches in adaptive mode. If the media has been searched more recently than this value, Bazarr skips the search.",
+          )}
         </Message>
         <PerformanceOptions />
         <AntiCaptchaSection />
@@ -234,131 +252,157 @@ const SearchEditor: FunctionComponent = () => {
 };
 
 const whisperEngineOptions: SelectorOption<string>[] = [
-  { label: "Local Whisper", value: "local" },
-  { label: "Groq (cloud)", value: "groq" },
-  { label: "Antigravity (cloud)", value: "antigravity" },
+  { label: msg("Local Whisper"), value: "local" },
+  { label: msg("Groq (cloud)"), value: "groq" },
+  { label: msg("Antigravity (cloud)"), value: "antigravity" },
 ];
 
 const groqModelOptions: SelectorOption<string>[] = [
   {
-    label: "whisper-large-v3-turbo (faster, cheaper)",
+    label: msg("whisper-large-v3-turbo (faster, cheaper)"),
     value: "whisper-large-v3-turbo",
   },
-  { label: "whisper-large-v3 (most accurate)", value: "whisper-large-v3" },
+  { label: msg("whisper-large-v3 (most accurate)"), value: "whisper-large-v3" },
 ];
 
-const AudioEditor: FunctionComponent = () => (
-  <>
-    <Message>
-      Series and movies share one audio queue. The engine writes what is spoken,
-      in the audio&apos;s language; the translators then translate it.
-    </Message>
-    <Message>Whisper is not a search provider.</Message>
-    <Selector
-      label="Engine"
-      settingKey="settings-whisperai-engine"
-      options={whisperEngineOptions}
-    ></Selector>
-    <Message>
-      With Groq or Antigravity, a failed or rate-limited request falls back to
-      the local Whisper endpoint when one is set.
-    </Message>
-    <CollapseBox
-      settingKey="settings-whisperai-engine"
-      on={(value) => value === "groq"}
-    >
-      <Password
-        label="Groq API key"
-        settingKey="settings-whisperai-groq_api_key"
-      ></Password>
-      <Message>Create one at console.groq.com. Audio is sent to Groq.</Message>
-      <Selector
-        label="Groq model"
-        settingKey="settings-whisperai-groq_model"
-        options={groqModelOptions}
-      ></Selector>
-    </CollapseBox>
-    <CollapseBox
-      settingKey="settings-whisperai-engine"
-      on={(value) => value === "antigravity"}
-    >
-      <Selector
-        label="Antigravity model"
-        settingKey="settings-whisperai-antigravity_model"
-        options={antigravityModelOptions}
-      ></Selector>
-      <Message>
-        Audio is sent to Google and uses the quota of your Antigravity account.
-        Sign in once with: docker exec -it bazarr agy login --no-browser
-      </Message>
-    </CollapseBox>
-    <Text label="Endpoint" settingKey="settings-whisperai-endpoint"></Text>
-    <Group>
-      <ProviderTestButton category="whisperai"></ProviderTestButton>
-    </Group>
-    <Number
-      label="Connect timeout"
-      settingKey="settings-whisperai-response"
-      min={1}
-      rightSection={<UnitSuffix unit="s" />}
-    ></Number>
-    <Number
-      label="Transcription timeout"
-      settingKey="settings-whisperai-timeout"
-      min={1}
-      rightSection={<UnitSuffix unit="s" />}
-    ></Number>
-    <Message>
-      You are responsible for making sure only one local Whisper job runs at a
-      time, unless your hardware can handle more.
-    </Message>
-    <Section header="Advanced" collapsible defaultCollapsed>
-      <Selector
-        label="Log level"
-        settingKey="settings-whisperai-loglevel"
-        options={logLevelOptions}
-      ></Selector>
-      <Check
-        label="Send file name to Whisper"
-        settingKey="settings-whisperai-pass_video_name"
-      ></Check>
-      <Message>Only used for Whisper&apos;s own logging.</Message>
-    </Section>
-  </>
-);
-
-const SyncEditor: FunctionComponent = () => {
-  const config = useFlowConfig();
-  const all =
-    config.syncThreshold === null && config.syncMovieThreshold === null;
-  const synced = all
-    ? "Every download is synced"
-    : `Synced: ${syncedText(config)}`;
+const AudioEditor: FunctionComponent = () => {
+  const { t } = useTranslation();
+  const engines = useTranslatedOptions(whisperEngineOptions);
+  const groqModels = useTranslatedOptions(groqModelOptions);
 
   return (
     <>
       <Message>
-        {`${synced}, and subtitles generated from audio are always synced, whatever the threshold. Embedded and already existing subtitles are not synced.`}
+        {t(
+          "Series and movies share one audio queue. The engine writes what is spoken, in the audio's language; the translators then translate it.",
+        )}
+      </Message>
+      <Message>{t("Whisper is not a search provider.")}</Message>
+      <Selector
+        label={t("Engine")}
+        settingKey="settings-whisperai-engine"
+        options={engines}
+      ></Selector>
+      <Message>
+        {t(
+          "With Groq or Antigravity, a failed or rate-limited request falls back to the local Whisper endpoint when one is set.",
+        )}
+      </Message>
+      <CollapseBox
+        settingKey="settings-whisperai-engine"
+        on={(value) => value === "groq"}
+      >
+        <Password
+          label={t("Groq API key")}
+          settingKey="settings-whisperai-groq_api_key"
+        ></Password>
+        <Message>
+          {t("Create one at console.groq.com. Audio is sent to Groq.")}
+        </Message>
+        <Selector
+          label={t("Groq model")}
+          settingKey="settings-whisperai-groq_model"
+          options={groqModels}
+        ></Selector>
+      </CollapseBox>
+      <CollapseBox
+        settingKey="settings-whisperai-engine"
+        on={(value) => value === "antigravity"}
+      >
+        <Selector
+          label={t("Antigravity model")}
+          settingKey="settings-whisperai-antigravity_model"
+          options={antigravityModelOptions}
+        ></Selector>
+        <Message>
+          {t(
+            "Audio is sent to Google and uses the quota of your Antigravity account. Sign in once with: docker exec -it bazarr agy login --no-browser",
+          )}
+        </Message>
+      </CollapseBox>
+      <Text
+        label={t("Endpoint")}
+        settingKey="settings-whisperai-endpoint"
+      ></Text>
+      <Group>
+        <ProviderTestButton category="whisperai"></ProviderTestButton>
+      </Group>
+      <Number
+        label={t("Connect timeout")}
+        settingKey="settings-whisperai-response"
+        min={1}
+        rightSection={<UnitSuffix unit="s" />}
+      ></Number>
+      <Number
+        label={t("Transcription timeout")}
+        settingKey="settings-whisperai-timeout"
+        min={1}
+        rightSection={<UnitSuffix unit="s" />}
+      ></Number>
+      <Message>
+        {t(
+          "You are responsible for making sure only one local Whisper job runs at a time, unless your hardware can handle more.",
+        )}
+      </Message>
+      <Section header={t("Advanced")} collapsible defaultCollapsed>
+        <Selector
+          label={t("Log level")}
+          settingKey="settings-whisperai-loglevel"
+          options={logLevelOptions}
+        ></Selector>
+        <Check
+          label={t("Send file name to Whisper")}
+          settingKey="settings-whisperai-pass_video_name"
+        ></Check>
+        <Message>{t("Only used for Whisper's own logging.")}</Message>
+      </Section>
+    </>
+  );
+};
+
+const SyncEditor: FunctionComponent = () => {
+  const { t } = useTranslation();
+  const config = useFlowConfig();
+  const all =
+    config.syncThreshold === null && config.syncMovieThreshold === null;
+
+  return (
+    <>
+      <Message>
+        {all
+          ? t(
+              "Every download is synced, and subtitles generated from audio are always synced, whatever the threshold. Embedded and already existing subtitles are not synced.",
+            )
+          : t(
+              "Synced: {{synced}}, and subtitles generated from audio are always synced, whatever the threshold. Embedded and already existing subtitles are not synced.",
+              { synced: syncedText(config) },
+            )}
       </Message>
       <Message>
-        Placed before Translate, it adjusts the source subtitle; placed after
-        it, the translated file.
+        {t(
+          "Placed before Translate, it adjusts the source subtitle; placed after it, the translated file.",
+        )}
       </Message>
       <TimingSync />
     </>
   );
 };
 
-const FixesEditor: FunctionComponent = () => (
-  <>
-    <Message>
-      The order of the Process group decides which subtitle is fixed.
-    </Message>
-    <SubtitleModifications />
-  </>
-);
+const FixesEditor: FunctionComponent = () => {
+  const { t } = useTranslation();
+
+  return (
+    <>
+      <Message>
+        {t("The order of the Process group decides which subtitle is fixed.")}
+      </Message>
+      <SubtitleModifications />
+    </>
+  );
+};
 
 const AfterEditor: FunctionComponent = () => {
+  const { t } = useTranslation();
   const config = useFlowConfig();
 
   return (
@@ -366,7 +410,7 @@ const AfterEditor: FunctionComponent = () => {
       <MantineText size="sm">{afterText(config)}</MantineText>
       <SubtitleFileOptions />
       <CustomPostProcessing />
-      <Section header="More settings" collapsible defaultCollapsed>
+      <Section header={t("More settings")} collapsible defaultCollapsed>
         <SubtitleFormatOptions />
       </Section>
     </>
@@ -374,31 +418,36 @@ const AfterEditor: FunctionComponent = () => {
 };
 
 const WhenEditor: FunctionComponent = () => {
+  const { t } = useTranslation();
   const config = useFlowConfig();
 
   return (
     <>
       <Stack gap={4}>
         <Check
-          label="Run on import"
+          label={t("Run on import")}
           settingKey="settings-flow-run_on_import"
         ></Check>
         <Message>
-          When Bazarr indexes a newly imported episode or movie, it runs the
-          subtitle flow for the missing subtitles: it obtains one (on disk,
-          online or from audio) and then processes it.
+          {t(
+            "When Bazarr indexes a newly imported episode or movie, it runs the subtitle flow for the missing subtitles: it obtains one (on disk, online or from audio) and then processes it.",
+          )}
         </Message>
       </Stack>
       <MantineText size="sm">{whenText(config)}</MantineText>
       <List size="sm" spacing={4}>
         <List.Item>
-          Scheduled search for missing subtitles, and upgrading, run at the
-          intervals set in{" "}
-          <FlowLink to="/settings/application/scheduler">Scheduler</FlowLink>.
+          <Trans
+            i18nKey="Scheduled search for missing subtitles, and upgrading, run at the intervals set in <1>Scheduler</1>."
+            components={{
+              1: <FlowLink to="/settings/application/scheduler" />,
+            }}
+          />
         </List.Item>
         <List.Item>
-          The Search button on a series, a movie or the Wanted page runs the
-          same flow on demand.
+          {t(
+            "The Search button on a series, a movie or the Wanted page runs the same flow on demand.",
+          )}
         </List.Item>
       </List>
       <PlaybackTrigger />
@@ -408,6 +457,7 @@ const WhenEditor: FunctionComponent = () => {
 };
 
 const WaitForOptions: FunctionComponent<{ step: FlowStep }> = ({ step }) => {
+  const { t } = useTranslation();
   const config = useFlowConfig();
   const { waitFor } = useFlowSettings();
   const group = groupOf(step);
@@ -418,8 +468,10 @@ const WaitForOptions: FunctionComponent<{ step: FlowStep }> = ({ step }) => {
 
   return (
     <Checkbox.Group
-      label="Do not start until these have finished"
-      description="Only steps of the same group can be waited for. It applies to each subtitle: it waits only when that step is running or about to run for it. With none selected, the step follows the order."
+      label={t("Do not start until these have finished")}
+      description={t(
+        "Only steps of the same group can be waited for. It applies to each subtitle: it waits only when that step is running or about to run for it. With none selected, the step follows the order.",
+      )}
       value={config.waitFor[step]}
       onChange={(values) =>
         waitFor[step].update(normalizeDependencies(values, flowGroups[group]))
@@ -429,7 +481,7 @@ const WaitForOptions: FunctionComponent<{ step: FlowStep }> = ({ step }) => {
         {config.order[group]
           .filter((id) => id !== step)
           .map((id) => (
-            <Checkbox key={id} value={id} label={partNames[id]} />
+            <Checkbox key={id} value={id} label={t(partNames[id])} />
           ))}
       </Stack>
     </Checkbox.Group>
@@ -441,17 +493,18 @@ const StepEditor: FunctionComponent<PropsWithChildren<{ step: FlowStep }>> = ({
   step,
   children,
 }) => {
+  const { t } = useTranslation();
   const config = useFlowConfig();
   const { setEnabled } = useFlowSettings();
 
   return (
     <>
       <Switch
-        label="Use this step"
+        label={t("Use this step")}
         checked={config.enabled[step]}
         onChange={(e) => setEnabled(step, e.currentTarget.checked)}
       />
-      <Message>When it is off, the flow skips it.</Message>
+      <Message>{t("When it is off, the flow skips it.")}</Message>
       {children}
       <WaitForOptions step={step} />
     </>

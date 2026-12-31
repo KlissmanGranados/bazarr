@@ -2,6 +2,7 @@ import { fireEvent, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { Mock, vi, vitest } from "vitest";
 import { useSettingsMutation, useSystemSettings } from "@/apis/hooks/system";
+import { changeLanguage } from "@/i18n";
 import { Layout } from "@/pages/Settings/components";
 import { customRender, screen } from "@/tests";
 import { ProviderList } from "./list";
@@ -55,6 +56,28 @@ const renderPage = (overrides?: Partial<typeof baseSettings>) => {
 describe("EnabledProvidersSection", () => {
   beforeEach(() => {
     vitest.clearAllMocks();
+  });
+
+  afterEach(async () => {
+    await changeLanguage("en");
+  });
+
+  it("shows the section and provider cards in Spanish", async () => {
+    await changeLanguage("es");
+    renderPage({
+      general: {
+        ...baseSettings.general,
+        enabled_providers: ["subtis"],
+      },
+    });
+
+    expect(
+      screen.getByRole("heading", { name: "Proveedores activados" }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText("Proveedor de subtítulos en español para películas"),
+    ).toBeInTheDocument();
+    expect(screen.getByText("Subtis")).toBeInTheDocument();
   });
 
   it("should render the enabled providers section", () => {

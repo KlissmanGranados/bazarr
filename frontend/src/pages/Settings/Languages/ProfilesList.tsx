@@ -1,4 +1,5 @@
 import { FunctionComponent, useCallback, useMemo } from "react";
+import { useTranslation } from "react-i18next";
 import { Alert, Badge, Button, Card, Group, Stack, Text } from "@mantine/core";
 import { modals } from "@mantine/modals";
 import { faLayerGroup, faPlus } from "@fortawesome/free-solid-svg-icons";
@@ -26,33 +27,39 @@ const ProfilesList: FunctionComponent<ProfilesListProps> = ({
   onRemove,
   profiles,
 }) => {
+  const { t } = useTranslation();
   const resolveLanguageName = useMemo(
     () => createLanguageNameResolver(languages),
     [languages],
   );
 
-  const summaries = useMemo(
-    () =>
-      profiles.map((profile) => summarizeProfile(profile, resolveLanguageName)),
-    [profiles, resolveLanguageName],
+  // Not memoized: the summary texts follow the interface language.
+  const summaries = profiles.map((profile) =>
+    summarizeProfile(profile, resolveLanguageName),
   );
 
   const requestDelete = useCallback(
     (profile: Language.Profile, index: number) => {
       modals.openConfirmModal({
-        title: "Delete profile?",
+        title: t("Delete profile?"),
         children: (
           <Text size="sm">
-            Delete “{profile.name || "this profile"}”? It is removed only when
-            you click Save.
+            {profile.name
+              ? t(
+                  "Delete “{{name}}”? It is removed only when you click Save.",
+                  { name: profile.name },
+                )
+              : t(
+                  "Delete “this profile”? It is removed only when you click Save.",
+                )}
           </Text>
         ),
-        labels: { confirm: "Delete", cancel: "Cancel" },
+        labels: { confirm: t("Delete"), cancel: t("Cancel") },
         confirmProps: { color: "red" },
         onConfirm: () => onRemove(index),
       });
     },
-    [onRemove],
+    [onRemove, t],
   );
 
   if (profiles.length === 0) {
@@ -60,9 +67,11 @@ const ProfilesList: FunctionComponent<ProfilesListProps> = ({
       <Card withBorder padding="lg" className={styles.emptyState}>
         <Stack align="center" gap="xs">
           <FontAwesomeIcon icon={faLayerGroup} size="2x" />
-          <Text fw={600}>No language profiles yet</Text>
+          <Text fw={600}>{t("No language profiles yet")}</Text>
           <Text size="sm" c="dimmed" ta="center">
-            Create a profile to describe the subtitles you want for your media.
+            {t(
+              "Create a profile to describe the subtitles you want for your media.",
+            )}
           </Text>
           <Button
             id="profile-create-action"
@@ -70,7 +79,7 @@ const ProfilesList: FunctionComponent<ProfilesListProps> = ({
             onClick={onCreate}
             leftSection={<FontAwesomeIcon icon={faPlus} />}
           >
-            Create profile
+            {t("Create profile")}
           </Button>
         </Stack>
       </Card>
@@ -81,13 +90,13 @@ const ProfilesList: FunctionComponent<ProfilesListProps> = ({
     <Stack gap="md">
       {isSaveRequired && (
         <Alert variant="light" role="status">
-          You have unsaved profile changes. Click Save to apply them.
+          {t("You have unsaved profile changes. Click Save to apply them.")}
         </Alert>
       )}
 
       <Group justify="space-between" align="center" wrap="wrap">
         <Text size="sm" c="dimmed">
-          {profiles.length} profile{profiles.length === 1 ? "" : "s"} configured
+          {t("{{count}} profiles configured", { count: profiles.length })}
         </Text>
         <Button
           id="profile-create-action"
@@ -95,7 +104,7 @@ const ProfilesList: FunctionComponent<ProfilesListProps> = ({
           onClick={onCreate}
           leftSection={<FontAwesomeIcon icon={faPlus} />}
         >
-          Create profile
+          {t("Create profile")}
         </Button>
       </Group>
 
@@ -118,10 +127,12 @@ const ProfilesList: FunctionComponent<ProfilesListProps> = ({
                   gap="xs"
                 >
                   <Group gap="xs" align="center" wrap="wrap">
-                    <Text fw={600}>{profile.name || "Untitled profile"}</Text>
+                    <Text fw={600}>
+                      {profile.name || t("Untitled profile")}
+                    </Text>
                     {profile.profileType === "enhanced" && (
                       <Badge size="xs" variant="light" color="brand">
-                        Enhanced
+                        {t("Enhanced")}
                       </Badge>
                     )}
                     {profile.tag && (
@@ -130,8 +141,9 @@ const ProfilesList: FunctionComponent<ProfilesListProps> = ({
                       </Badge>
                     )}
                     <Badge size="xs" variant="default">
-                      {summary.requirements.length} requirement
-                      {summary.requirements.length === 1 ? "" : "s"}
+                      {t("{{count}} requirements", {
+                        count: summary.requirements.length,
+                      })}
                     </Badge>
                   </Group>
                   <Group gap="xs">
@@ -141,7 +153,7 @@ const ProfilesList: FunctionComponent<ProfilesListProps> = ({
                       variant="default"
                       onClick={() => onEdit(profile)}
                     >
-                      Edit
+                      {t("Edit")}
                     </Button>
                     <Button
                       size="xs"
@@ -149,7 +161,7 @@ const ProfilesList: FunctionComponent<ProfilesListProps> = ({
                       color="danger"
                       onClick={() => requestDelete(profile, index)}
                     >
-                      Delete
+                      {t("Delete")}
                     </Button>
                   </Group>
                 </Group>

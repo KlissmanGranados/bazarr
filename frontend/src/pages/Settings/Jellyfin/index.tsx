@@ -5,6 +5,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { useTranslation } from "react-i18next";
 import {
   Badge,
   Button,
@@ -16,6 +17,7 @@ import {
 import { get } from "lodash";
 import { useJellyfinTestConnectionMutation } from "@/apis/hooks/jellyfin";
 import { JellyfinTestResult } from "@/apis/raw/jellyfin";
+import { msg, useTranslatedOptions } from "@/i18n";
 import {
   Check,
   CollapseBox,
@@ -38,23 +40,28 @@ import LibrarySelector from "./LibrarySelector";
 const refreshMethodOptions = [
   {
     value: "immediate",
-    label: "Immediate",
-    description:
+    label: msg("Immediate"),
+    description: msg(
       "Re-read item metadata right away without contacting external providers. Recommended for most setups.",
+    ),
   },
   {
     value: "async",
-    label: "Async",
-    description:
+    label: msg("Async"),
+    description: msg(
       "Notify Jellyfin of a filesystem change. Jellyfin picks it up in the background after ~30-60 seconds.",
+    ),
   },
 ];
 
 const RefreshMethodSelector: FunctionComponent = () => {
+  const { t } = useTranslation();
+
   const { value, update } = useBaseInput<BaseInput<string>, string>({
     settingKey: "settings-jellyfin-refresh_method",
   });
 
+  const options = useTranslatedOptions(refreshMethodOptions);
   const selected =
     refreshMethodOptions.find((o) => o.value === value) ??
     refreshMethodOptions[0];
@@ -62,27 +69,25 @@ const RefreshMethodSelector: FunctionComponent = () => {
   return (
     <>
       <Select
-        label="How to notify Jellyfin after subtitle changes"
-        data={refreshMethodOptions}
+        label={t("How to notify Jellyfin after subtitle changes")}
+        data={options}
         value={value ?? "immediate"}
         onChange={(v) => update(v)}
         renderOption={({ option }) => {
-          const item = refreshMethodOptions.find(
-            (o) => o.value === option.value,
-          );
+          const item = options.find((o) => o.value === option.value);
           return (
             <Stack gap={1}>
               <MantineText size="sm" fw={500}>
                 {item?.label}
               </MantineText>
               <MantineText size="xs" c="dimmed">
-                {item?.description}
+                {item && t(item.description)}
               </MantineText>
             </Stack>
           );
         }}
       />
-      {selected && <Message>{selected.description}</Message>}
+      {selected && <Message>{t(selected.description)}</Message>}
     </>
   );
 };
@@ -122,7 +127,8 @@ const useJellyfinConnectionStatus = (): ConnectionStatus => {
           onError: () =>
             setTested({
               key: `${url}|${apikey}`,
-              result: { success: false, error: "Connection failed" },
+              // The screen shows its own text for a failure without a message.
+              result: { success: false, error: "" },
             }),
         },
       );
@@ -166,27 +172,32 @@ const useJellyfinConnectionStatus = (): ConnectionStatus => {
 const SettingsJellyfinContent: FunctionComponent = () => {
   const { result, isConfigured, isConnected, isTesting, testConnection } =
     useJellyfinConnectionStatus();
+  const { t } = useTranslation();
 
   return (
     <>
-      <Section header="Use Jellyfin Media Server">
-        <Check label="Enabled" settingKey={jellyfinEnabledKey} />
+      <Section header={t("Use Jellyfin Media Server")}>
+        <Check label={t("Enabled")} settingKey={jellyfinEnabledKey} />
       </Section>
 
       <CollapseBox settingKey={jellyfinEnabledKey}>
-        <Section header="Connection">
+        <Section header={t("Connection")}>
           <Stack gap="xs">
             <Text
-              label="Server URL"
+              label={t("Server URL")}
               settingKey="settings-jellyfin-url"
               placeholder="http://localhost:8096"
-              description="Full URL of your Jellyfin server (e.g., http://192.168.1.100:8096)"
+              description={t(
+                "Full URL of your Jellyfin server (e.g., http://192.168.1.100:8096)",
+              )}
             />
             <Password
-              label="API Key"
+              label={t("API Key")}
               settingKey="settings-jellyfin-apikey"
-              placeholder="Enter your Jellyfin API key"
-              description="Generate an API key in Jellyfin Dashboard > API Keys"
+              placeholder={t("Enter your Jellyfin API key")}
+              description={t(
+                "Generate an API key in Jellyfin Dashboard > API Keys",
+              )}
             />
             <RefreshMethodSelector />
             <Group gap="xs" align="center" wrap="wrap">
@@ -197,14 +208,14 @@ const SettingsJellyfinContent: FunctionComponent = () => {
                 disabled={!isConfigured}
                 onClick={testConnection}
               >
-                Test Connection
+                {t("Test Connection")}
               </Button>
               {result && !isTesting && (
                 <>
                   {result.success ? (
                     <>
                       <Badge color="success" size="sm">
-                        Connected
+                        {t("Connected")}
                       </Badge>
                       <MantineText size="sm" c="dimmed">
                         {result.serverName} (v{result.version})
@@ -212,7 +223,7 @@ const SettingsJellyfinContent: FunctionComponent = () => {
                     </>
                   ) : (
                     <MantineText size="sm" c="danger">
-                      {result.error || "Connection failed"}
+                      {result.error || t("Connection failed")}
                     </MantineText>
                   )}
                 </>
@@ -220,8 +231,9 @@ const SettingsJellyfinContent: FunctionComponent = () => {
             </Group>
             {!isConfigured && (
               <Message type="warning">
-                Enter your Jellyfin server URL and API key to test the
-                connection.
+                {t(
+                  "Enter your Jellyfin server URL and API key to test the connection.",
+                )}
               </Message>
             )}
           </Stack>
@@ -229,30 +241,30 @@ const SettingsJellyfinContent: FunctionComponent = () => {
 
         {isConnected && (
           <>
-            <Section header="Movie Library">
+            <Section header={t("Movie Library")}>
               <LibrarySelector
-                label="Library Name"
+                label={t("Library Name")}
                 settingKey="settings-jellyfin-movie_library"
                 settingKeyIds="settings-jellyfin-movie_library_ids"
                 libraryType="movies"
-                description="Select your movie library from Jellyfin"
+                description={t("Select your movie library from Jellyfin")}
               />
               <Check
-                label="Refresh movie metadata after downloading subtitles"
+                label={t("Refresh movie metadata after downloading subtitles")}
                 settingKey="settings-jellyfin-update_movie_library"
               />
             </Section>
 
-            <Section header="Series Library">
+            <Section header={t("Series Library")}>
               <LibrarySelector
-                label="Library Name"
+                label={t("Library Name")}
                 settingKey="settings-jellyfin-series_library"
                 settingKeyIds="settings-jellyfin-series_library_ids"
                 libraryType="tvshows"
-                description="Select your TV show library from Jellyfin"
+                description={t("Select your TV show library from Jellyfin")}
               />
               <Check
-                label="Refresh series metadata after downloading subtitles"
+                label={t("Refresh series metadata after downloading subtitles")}
                 settingKey="settings-jellyfin-update_series_library"
               />
             </Section>

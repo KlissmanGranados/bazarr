@@ -1,27 +1,28 @@
 import { SelectorOption } from "@/components";
+import { msg } from "@/i18n";
 
 export const securityOptions: SelectorOption<string>[] = [
   {
-    label: "Basic",
+    label: msg("Basic"),
     value: "basic",
   },
   {
-    label: "Form",
+    label: msg("Form"),
     value: "form",
   },
   {
-    label: "OpenID Connect (OIDC)",
+    label: msg("OpenID Connect (OIDC)"),
     value: "oidc",
   },
 ];
 
 export const proxyOptions: SelectorOption<string>[] = [
   {
-    label: "Socks5 (local DNS)",
+    label: msg("Socks5 (local DNS)"),
     value: "socks5",
   },
   {
-    label: "Socks5h (remote DNS)",
+    label: msg("Socks5h (remote DNS)"),
     value: "socks5h",
   },
   {

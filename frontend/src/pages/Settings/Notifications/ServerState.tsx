@@ -1,4 +1,5 @@
 import { FunctionComponent } from "react";
+import { useTranslation } from "react-i18next";
 import { Text } from "@mantine/core";
 import { useQuery } from "@tanstack/react-query";
 import { get } from "lodash";
@@ -14,13 +15,17 @@ import api from "@/apis/raw";
 const State: FunctionComponent<{ connected: boolean | undefined }> = ({
   connected,
 }) => {
+  const { t } = useTranslation();
+
   if (connected === undefined) {
-    return <Text size="sm">Checking the connection…</Text>;
+    return <Text size="sm">{t("Checking the connection…")}</Text>;
   }
 
   return (
     <Text size="sm">
-      {connected ? "Connected" : "Not connected. Press Configure to set it up."}
+      {connected
+        ? t("Connected")
+        : t("Not connected. Press Configure to set it up.")}
     </Text>
   );
 };

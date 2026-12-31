@@ -1,4 +1,5 @@
 import { SelectorOption } from "@/components";
+import { msg } from "@/i18n";
 
 export const translatorOption: SelectorOption<string>[] = [
   {
@@ -14,7 +15,7 @@ export const translatorOption: SelectorOption<string>[] = [
     value: "lingarr",
   },
   {
-    label: "OpenAI-compatible API",
+    label: msg("OpenAI-compatible API"),
     value: "openai_compatible",
   },
   {
@@ -28,22 +29,25 @@ export const translatorOption: SelectorOption<string>[] = [
 ];
 
 export const antigravityModelOptions: SelectorOption<string>[] = [
-  { label: "Gemini Helium (Low)", value: "gemini-helium-low" },
-  { label: "Gemini Helium (Medium)", value: "gemini-helium-medium" },
-  { label: "Gemini Helium (High)", value: "gemini-helium-high" },
-  { label: "Gemini Helium (XHigh)", value: "gemini-helium-xhigh" },
+  { label: "Gemini Helium (Low)", value: "gemini-helium-low" }, // i18n-ignore: model name
+  { label: "Gemini Helium (Medium)", value: "gemini-helium-medium" }, // i18n-ignore: model name
+  { label: "Gemini Helium (High)", value: "gemini-helium-high" }, // i18n-ignore: model name
+  { label: "Gemini Helium (XHigh)", value: "gemini-helium-xhigh" }, // i18n-ignore: model name
 ];
 
 export const antiCaptchaOption: SelectorOption<string>[] = [
   {
+    // i18n-ignore: service name
     label: "Anti-Captcha",
     value: "anti-captcha",
   },
   {
+    // i18n-ignore: service name
     label: "Death by Captcha",
     value: "death-by-captcha",
   },
   {
+    // i18n-ignore: service name
     label: "CaptchaAI",
     value: "captchaai",
   },
@@ -72,11 +76,11 @@ export const normalizeTranslatorKey = (value?: string | null): string => {
 
 export const postTranslationModeOptions: SelectorOption<string>[] = [
   {
-    label: "Reuse Global Custom Post-Processing Command",
+    label: msg("Reuse Global Custom Post-Processing Command"),
     value: "global",
   },
   {
-    label: "Use Custom Post-Translation Command",
+    label: msg("Use Custom Post-Translation Command"),
     value: "custom",
   },
 ];

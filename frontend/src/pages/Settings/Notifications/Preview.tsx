@@ -1,5 +1,7 @@
 import { FunctionComponent } from "react";
+import { useTranslation } from "react-i18next";
 import { Card, Code, Stack, Text, Title } from "@mantine/core";
+import { msg } from "@/i18n";
 import { samplePayload } from "./samples";
 import styles from "./Notifications.module.scss";
 
@@ -14,6 +16,8 @@ const Preview: FunctionComponent<Props> = ({
   destinations,
   catalog,
 }) => {
+  const { t } = useTranslation();
+
   const payload = samplePayload(event.id);
   const autoscans = destinations.filter((item) => item.kind === "autoscan");
   const scanned =
@@ -23,20 +27,22 @@ const Preview: FunctionComponent<Props> = ({
       ?.events.includes(event.id);
 
   const paths = [
-    ["Directory", payload.directory],
-    ["Video", payload.video_path],
-    ["Subtitle", payload.subtitle_path],
+    [msg("Directory"), payload.directory],
+    [msg("Video"), payload.video_path],
+    [msg("Subtitle"), payload.subtitle_path],
   ].filter(([, path]) => path !== null);
 
   return (
-    <Card withBorder component="section" aria-label="Preview">
+    <Card withBorder component="section" aria-label={t("Preview")}>
       <Stack gap="sm">
-        <Title order={5}>Preview: {event.label}</Title>
+        <Title order={5}>
+          {t("Preview: {{event}}", { event: t(event.label) })}
+        </Title>
         <Text>{payload.message}</Text>
         {paths.map(([label, path]) => (
           <div key={label}>
             <Text size="sm" c="dimmed">
-              {label}
+              {label && t(label)}
             </Text>
             <Code className={styles.wrap}>{path}</Code>
           </div>
@@ -44,29 +50,32 @@ const Preview: FunctionComponent<Props> = ({
         {autoscans.length > 0 && (
           <div>
             <Text size="sm" c="dimmed">
-              Request Autoscan receives
+              {t("Request Autoscan receives")}
             </Text>
             {scanned ? (
               autoscans.map(({ id, config }) => (
                 <Code block key={id} className={styles.wrap}>
+                  {/* i18n-ignore: the request as it is sent */}
                   {`POST ${config.url?.replace(/\/+$/, "")}/triggers/manual?dir=${payload.directory}`}
                 </Code>
               ))
             ) : (
-              <Text size="sm">Autoscan does not receive this event.</Text>
+              <Text size="sm">
+                {t("Autoscan does not receive this event.")}
+              </Text>
             )}
           </div>
         )}
         <div>
           <Text size="sm" c="dimmed">
-            Event data, as a custom webhook receives it
+            {t("Event data, as a custom webhook receives it")}
           </Text>
           <Code block className={styles.wrap} data-testid="preview-json">
             {JSON.stringify(payload, null, 2)}
           </Code>
         </div>
         <Text size="sm" c="dimmed">
-          Sample values. Select an event in the list to see its preview.
+          {t("Sample values. Select an event in the list to see its preview.")}
         </Text>
       </Stack>
     </Card>

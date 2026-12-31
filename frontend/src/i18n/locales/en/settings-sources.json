@@ -1,0 +1,6 @@
+{
+  "{{count}} profiles configured_one": "{{count}} profile configured",
+  "{{count}} profiles configured_other": "{{count}} profiles configured",
+  "{{count}} requirements_one": "{{count}} requirement",
+  "{{count}} requirements_other": "{{count}} requirements"
+}

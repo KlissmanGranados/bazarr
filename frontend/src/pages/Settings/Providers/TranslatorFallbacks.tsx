@@ -1,4 +1,5 @@
 import { FunctionComponent, useCallback, useMemo, useState } from "react";
+import { useTranslation } from "react-i18next";
 import {
   ActionIcon,
   Badge,
@@ -24,6 +25,7 @@ const translatorTypeKey = "settings-translator-translator_type";
 const fallbackTranslatorsKey = "settings-translator-fallback_translators";
 
 const TranslatorFallbacks: FunctionComponent = () => {
+  const { t } = useTranslation();
   const configuredPrimary = useSettingValue<string>(translatorTypeKey, {
     defaultValue: "google_translate",
   });
@@ -42,10 +44,10 @@ const TranslatorFallbacks: FunctionComponent = () => {
   const labelMap = useMemo(() => {
     const map = new Map<string, string>();
     translatorOption.forEach((option) => {
-      map.set(option.value, option.label);
+      map.set(option.value, t(option.label));
     });
     return map;
-  }, []);
+  }, [t]);
 
   const fallbacks = useMemo(() => {
     const result: string[] = [];
@@ -67,9 +69,9 @@ const TranslatorFallbacks: FunctionComponent = () => {
       .filter((opt) => opt.value !== primary && !fallbacks.includes(opt.value))
       .map((opt) => ({
         value: opt.value,
-        label: opt.label,
+        label: t(opt.label),
       }));
-  }, [primary, fallbacks]);
+  }, [primary, fallbacks, t]);
 
   const candidate = normalizeTranslatorKey(selectedFallback);
   const canAdd =
@@ -112,12 +114,12 @@ const TranslatorFallbacks: FunctionComponent = () => {
   return (
     <Stack gap="xs" mt="xs">
       <Text size="sm" fw={500}>
-        Fallback translators, in order
+        {t("Fallback translators, in order")}
       </Text>
       <Group align="flex-end" wrap="wrap">
         <Select
-          label="Fallback translator"
-          placeholder="Select fallback translator"
+          label={t("Fallback translator")}
+          placeholder={t("Select fallback translator")}
           clearable
           data={availableOptions}
           value={selectedFallback}
@@ -129,15 +131,15 @@ const TranslatorFallbacks: FunctionComponent = () => {
           disabled={!canAdd}
           onClick={handleAdd}
         >
-          Add fallback translator
+          {t("Add fallback translator")}
         </Button>
       </Group>
 
       {fallbacks.length === 0 ? (
         <Text size="xs" c="dimmed">
-          No fallback translators configured. If the primary translator fails or
-          does not support a language pair, configured fallbacks will be tried
-          in order.
+          {t(
+            "No fallback translators configured. If the primary translator fails or does not support a language pair, configured fallbacks will be tried in order.",
+          )}
         </Text>
       ) : (
         <Stack gap="xs">
@@ -153,7 +155,7 @@ const TranslatorFallbacks: FunctionComponent = () => {
                   <Group gap="xs">
                     <ActionIcon
                       variant="subtle"
-                      aria-label={`Move ${label} up`}
+                      aria-label={t("Move {{label}} up", { label })}
                       disabled={index === 0}
                       onClick={() => handleMove(index, -1)}
                     >
@@ -161,7 +163,7 @@ const TranslatorFallbacks: FunctionComponent = () => {
                     </ActionIcon>
                     <ActionIcon
                       variant="subtle"
-                      aria-label={`Move ${label} down`}
+                      aria-label={t("Move {{label}} down", { label })}
                       disabled={index === fallbacks.length - 1}
                       onClick={() => handleMove(index, 1)}
                     >
@@ -170,7 +172,7 @@ const TranslatorFallbacks: FunctionComponent = () => {
                     <ActionIcon
                       color="red"
                       variant="subtle"
-                      aria-label={`Remove fallback ${label}`}
+                      aria-label={t("Remove fallback {{label}}", { label })}
                       onClick={() => handleRemove(provider)}
                     >
                       <FontAwesomeIcon icon={faTrash} />

@@ -8,6 +8,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { useTranslation } from "react-i18next";
 import {
   Alert,
   AutocompleteProps,
@@ -26,6 +27,7 @@ import {
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import { capitalize } from "lodash";
 import { Selector } from "@/components";
+import { msg, t as translate } from "@/i18n";
 import { useModals, withModal } from "@/modules/modals";
 import {
   Card,
@@ -55,6 +57,15 @@ type SettingsKey =
   | "settings-general-enabled_providers"
   | "settings-general-enabled_integrations";
 
+// Inputs without a name of their own are labelled after their key.
+const keyLabels: Record<string, string> = {
+  cookies: msg("Cookies"),
+  email: msg("Email"),
+  password: msg("Password"),
+  token: msg("Token"),
+  username: msg("Username"),
+};
+
 interface ProviderViewProps {
   availableOptions: Readonly<ProviderInfo[]>;
   settingsKey: SettingsKey;
@@ -69,6 +80,7 @@ export const ProviderView: FunctionComponent<ProviderViewProps> = ({
   availableOptions,
   settingsKey,
 }) => {
+  const { t } = useTranslation();
   const settings = useSettings();
   const staged = useStagedValues();
   const providers = useSettingValue<string[]>(settingsKey);
@@ -79,8 +91,8 @@ export const ProviderView: FunctionComponent<ProviderViewProps> = ({
 
   const modalTitle =
     settingsKey === "settings-general-enabled_integrations"
-      ? "Integration"
-      : "Provider";
+      ? t("Integration")
+      : t("Provider");
 
   const select = useCallback(
     (v?: ProviderInfo) => {
@@ -128,7 +140,7 @@ export const ProviderView: FunctionComponent<ProviderViewProps> = ({
             titleStyles={{ overflow: "hidden", textOverflow: "ellipsis" }}
             key={BuildKey(v.key, idx)}
             header={v.name ?? capitalize(v.key)}
-            description={v.description}
+            description={v.description && t(v.description)}
             onClick={() => select(v)}
             lineClamp={2}
           ></Card>
@@ -136,7 +148,7 @@ export const ProviderView: FunctionComponent<ProviderViewProps> = ({
     } else {
       return [];
     }
-  }, [providers, select, availableOptions]);
+  }, [providers, select, availableOptions, t]);
 
   return (
     <SimpleGrid cols={{ base: 1, sm: 2, md: 3 }}>
@@ -163,7 +175,10 @@ const SelectItem: AutocompleteProps["renderOption"] = ({ option }) => {
   return (
     <Stack gap={1}>
       <MantineText size="md">{provider.value}</MantineText>
-      <MantineText size="xs">{provider.payload.description}</MantineText>
+      <MantineText size="xs">
+        {provider.payload.description &&
+          translate(provider.payload.description)}
+      </MantineText>
     </Stack>
   );
 };
@@ -192,6 +207,7 @@ const validation = ProviderList.map((provider) => {
 const RequiredIntegrationAlert: FunctionComponent<{
   integrationKey: string;
 }> = ({ integrationKey }) => {
+  const { t } = useTranslation();
   const integration = IntegrationList.find((v) => v.key === integrationKey);
   const integrationName = integration?.name ?? capitalize(integrationKey);
   // The first input of the integration is treated as its primary credential.
@@ -218,8 +234,10 @@ const RequiredIntegrationAlert: FunctionComponent<{
         color="success"
         icon={<FontAwesomeIcon icon={faCircleCheck} />}
       >
-        This provider uses the {integrationName} integration, which is enabled
-        and configured.
+        {t(
+          "This provider uses the {{name}} integration, which is enabled and configured.",
+          { name: integrationName },
+        )}
       </Alert>
     );
   }
@@ -228,16 +246,26 @@ const RequiredIntegrationAlert: FunctionComponent<{
     <Alert
       variant="light"
       color="warning"
-      title={`${integrationName} integration required`}
+      title={t("{{name}} integration required", { name: integrationName })}
       icon={<FontAwesomeIcon icon={faTriangleExclamation} />}
     >
       {isEnabled
-        ? `This provider requires the ${integrationName} integration, which is enabled but missing its ${
-            integration?.inputs?.[0]?.name ?? "API credentials"
-          }. `
-        : `This provider requires the ${integrationName} integration, which is not enabled yet. `}
-      Enable and configure it under Metadata providers for this provider to
-      work.
+        ? t(
+            "This provider requires the {{name}} integration, which is enabled but missing its {{input}}.",
+            {
+              name: integrationName,
+              input: t(
+                integration?.inputs?.[0]?.name ?? msg("API credentials"),
+              ),
+            },
+          )
+        : t(
+            "This provider requires the {{name}} integration, which is not enabled yet.",
+            { name: integrationName },
+          )}{" "}
+      {t(
+        "Enable and configure it under Metadata providers for this provider to work.",
+      )}
     </Alert>
   );
 };
@@ -251,6 +279,7 @@ const ProviderTool: FunctionComponent<ProviderToolProps> = ({
   availableOptions,
   settingsKey,
 }) => {
+  const { t } = useTranslation();
   const modals = useModals();
 
   const onChangeRef = useRef(onChange);
@@ -318,7 +347,7 @@ const ProviderTool: FunctionComponent<ProviderToolProps> = ({
     } else {
       setInfo({
         key: "",
-        description: "Unknown Provider",
+        description: msg("Unknown Provider"),
       });
     }
   }, []);
@@ -349,7 +378,9 @@ const ProviderTool: FunctionComponent<ProviderToolProps> = ({
 
     info.inputs?.forEach((value) => {
       const key = value.key;
-      const label = value.name ?? capitalize(value.key);
+      const label = t(
+        value.name ?? keyLabels[value.key] ?? capitalize(value.key),
+      );
       const options = value.options ?? [];
 
       const error = form.errors[`settings.settings-${itemKey}-${key}`] ? (
@@ -430,7 +461,7 @@ const ProviderTool: FunctionComponent<ProviderToolProps> = ({
     });
 
     return <Stack gap="xs">{elements}</Stack>;
-  }, [info, form]);
+  }, [info, form, t]);
 
   return (
     <SettingsProvider value={settings}>
@@ -445,24 +476,28 @@ const ProviderTool: FunctionComponent<ProviderToolProps> = ({
             <Selector
               data-autofocus
               searchable
-              placeholder="Click to Select a Provider"
+              placeholder={t("Click to Select a Provider")}
               renderOption={SelectItem}
               disabled={payload !== null}
               {...selectorOptions}
               value={info}
               onChange={onSelect}
             ></Selector>
-            <Message>{info?.description}</Message>
+            <Message>{info?.description && t(info.description)}</Message>
             {inputs}
             <div hidden={info?.message === undefined}>
-              <Message>{info?.message}</Message>
+              <Message>
+                {typeof info?.message === "string"
+                  ? t(info.message)
+                  : info?.message}
+              </Message>
             </div>
           </Stack>
           <Divider></Divider>
           <Group justify="right">
             {payload ? (
               <Button color="danger" onClick={deletePayload}>
-                Disable
+                {t("Disable")}
               </Button>
             ) : null}
             <Button
@@ -471,7 +506,7 @@ const ProviderTool: FunctionComponent<ProviderToolProps> = ({
                 submit(form.values);
               }}
             >
-              Enable
+              {t("Enable")}
             </Button>
           </Group>
         </Stack>
@@ -481,6 +516,6 @@ const ProviderTool: FunctionComponent<ProviderToolProps> = ({
 };
 
 const ProviderModal = withModal(ProviderTool, "provider-tool", {
-  title: "Provider",
+  title: msg("Provider"),
   size: "lg",
 });

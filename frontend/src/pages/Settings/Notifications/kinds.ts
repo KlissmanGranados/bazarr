@@ -1,3 +1,5 @@
+import { msg, t } from "@/i18n";
+
 export interface DestinationValues {
   name: string;
   url: string;
@@ -39,7 +41,7 @@ const originOf = (url: string) => {
     const { protocol, host } = new URL(url);
     return `${protocol}//${host}`;
   } catch {
-    return "Address configured";
+    return t("Address configured");
   }
 };
 
@@ -49,7 +51,8 @@ const mediaServer = (
   path: string,
 ): KindDefinition => ({
   label,
-  description: `Refresh the item in ${label} when its subtitles change.`,
+  // {{server}} is the label of the kind.
+  description: msg("Refresh the item in {{server}} when its subtitles change."),
   urlPlaceholder: "",
   httpOnly: false,
   selectsAllEvents: true,
@@ -63,8 +66,8 @@ const skipManualConfig = ({ skipManual }: DestinationValues) =>
 
 export const kinds: Record<Destination.Kind, KindDefinition> = {
   apprise: {
-    label: "Apprise service",
-    description: "Discord, Telegram, email and many other services.",
+    label: msg("Apprise service"),
+    description: msg("Discord, Telegram, email and many other services."),
     urlPlaceholder: "discord://webhook_id/webhook_token",
     httpOnly: false,
     selectsAllEvents: false,
@@ -75,8 +78,8 @@ export const kinds: Record<Destination.Kind, KindDefinition> = {
     summary: ({ url = "" }) => `${url.split(":")[0]}://…`,
   },
   webhook: {
-    label: "Custom webhook",
-    description: "Send the event data to your own URL.",
+    label: msg("Custom webhook"),
+    description: msg("Send the event data to your own URL."),
     urlPlaceholder: "https://example.com/hook?dir={{directory}}",
     httpOnly: true,
     selectsAllEvents: false,
@@ -108,7 +111,7 @@ export const kinds: Record<Destination.Kind, KindDefinition> = {
   },
   autoscan: {
     label: "Autoscan",
-    description: "Ask Autoscan to scan the folder of the video.",
+    description: msg("Ask Autoscan to scan the folder of the video."),
     urlPlaceholder: "http://autoscan:3030",
     httpOnly: true,
     selectsAllEvents: true,

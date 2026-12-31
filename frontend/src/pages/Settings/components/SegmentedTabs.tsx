@@ -1,6 +1,8 @@
 import { FunctionComponent, ReactNode } from "react";
+import { useTranslation } from "react-i18next";
 import { useLocation, useNavigate } from "react-router";
 import { Group, Tabs, Text } from "@mantine/core";
+import { msg } from "@/i18n";
 import classes from "./SegmentedTabs.module.scss";
 
 export interface SegmentedTab {
@@ -26,9 +28,9 @@ const findActiveTab = (
 };
 
 const statusLabels: Record<NonNullable<SegmentedTab["status"]>, string> = {
-  success: "enabled",
-  warning: "needs attention",
-  dimmed: "inactive",
+  success: msg("enabled"),
+  warning: msg("needs attention"),
+  dimmed: msg("inactive"),
 };
 
 const SegmentedTabs: FunctionComponent<SegmentedTabsProps> = ({
@@ -36,6 +38,7 @@ const SegmentedTabs: FunctionComponent<SegmentedTabsProps> = ({
   tabs,
   children,
 }) => {
+  const { t } = useTranslation();
   const navigate = useNavigate();
   const location = useLocation();
 
@@ -55,7 +58,7 @@ const SegmentedTabs: FunctionComponent<SegmentedTabsProps> = ({
             value={tab.value}
             aria-label={
               tab.status
-                ? `${tab.label}, ${statusLabels[tab.status]}`
+                ? `${tab.label}, ${t(statusLabels[tab.status])}`
                 : undefined
             }
           >

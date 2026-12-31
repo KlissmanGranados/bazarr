@@ -21,6 +21,9 @@ import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 
 interface SectionProps {
   header: string;
+  /** Names the section in its test ids when the header is translated: the guided
+   * tour finds sections by it. */
+  name?: string;
   hidden?: boolean;
   /** When true, the header becomes a clickable toggle with a chevron. */
   collapsible?: boolean;
@@ -34,6 +37,7 @@ type Props = PropsWithChildren<SectionProps>;
 
 export const Section: FunctionComponent<Props> = ({
   header,
+  name = header,
   hidden,
   collapsible,
   defaultCollapsed,
@@ -59,14 +63,14 @@ export const Section: FunctionComponent<Props> = ({
       display={hidden ? "none" : undefined}
       gap="xs"
       my="lg"
-      data-testid={`section-${header}`}
+      data-testid={`section-${name}`}
     >
       {collapsible ? (
         <UnstyledButton
           onClick={() => setOpen((v) => !v)}
           aria-expanded={open}
           aria-controls={contentId}
-          data-testid={`section-toggle-${header}`}
+          data-testid={`section-toggle-${name}`}
           style={{ width: "100%", textAlign: "left" }}
         >
           <Group justify="space-between" gap="xs" wrap="nowrap">
@@ -85,7 +89,7 @@ export const Section: FunctionComponent<Props> = ({
         id={contentId}
         gap="xs"
         display={open ? undefined : "none"}
-        data-testid={`section-content-${header}`}
+        data-testid={`section-content-${name}`}
       >
         {children}
       </Stack>

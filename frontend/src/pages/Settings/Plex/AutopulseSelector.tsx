@@ -1,4 +1,5 @@
 import { FunctionComponent } from "react";
+import { useTranslation } from "react-i18next";
 import {
   ActionIcon,
   Alert,
@@ -29,6 +30,7 @@ const AutopulseSelector: FunctionComponent<AutopulseSelectorProps> = (
   props,
 ) => {
   const { label, description } = props;
+  const { t } = useTranslation();
 
   // Check if user is authenticated with OAuth
   const { data: authData } = usePlexAuthValidationQuery();
@@ -51,8 +53,8 @@ const AutopulseSelector: FunctionComponent<AutopulseSelectorProps> = (
     if (result.isSuccess && result.data) {
       notifications.show({
         id: "autopulse-config",
-        title: "Success",
-        message: "Autopulse configuration generated successfully",
+        title: t("Success"),
+        message: t("Autopulse configuration generated successfully"),
         color: "success",
       });
     } else if (result.isError) {
@@ -61,14 +63,20 @@ const AutopulseSelector: FunctionComponent<AutopulseSelectorProps> = (
 
       const errorMessage =
         status === 401
-          ? "Plex OAuth authentication required. Please configure OAuth authentication above."
+          ? t(
+              "Plex OAuth authentication required. Please configure OAuth authentication above.",
+            )
           : status === 400
-            ? "Unable to generate configuration. Please ensure the external webhook is configured and saved in Settings."
-            : "Failed to generate Autopulse configuration. Please ensure Autopulse is running and supports the template API.";
+            ? t(
+                "Unable to generate configuration. Please ensure the external webhook is configured and saved in Settings.",
+              )
+            : t(
+                "Failed to generate Autopulse configuration. Please ensure Autopulse is running and supports the template API.",
+              );
 
       notifications.show({
         id: "autopulse-config",
-        title: "Error",
+        title: t("Error"),
         message: errorMessage,
         color: "danger",
       });
@@ -82,7 +90,7 @@ const AutopulseSelector: FunctionComponent<AutopulseSelectorProps> = (
           {label}
         </Text>
         <Message>
-          Connect to Plex above to generate an Autopulse configuration.
+          {t("Connect to Plex above to generate an Autopulse configuration.")}
         </Message>
       </Stack>
     );
@@ -102,12 +110,12 @@ const AutopulseSelector: FunctionComponent<AutopulseSelectorProps> = (
           onClick={handleGenerateAutopulseConfig}
           loading={isFetchingConfig}
         >
-          Generate Configuration
+          {t("Generate Configuration")}
         </Button>
 
         {configData && (
           <Badge color="success" variant="light" size="sm">
-            Dynamic
+            {t("Dynamic")}
           </Badge>
         )}
       </Group>
@@ -116,19 +124,19 @@ const AutopulseSelector: FunctionComponent<AutopulseSelectorProps> = (
         <Card withBorder p="md" radius="sm">
           <Group justify="space-between" align="center" mb="xs">
             <Text size="sm" fw={600}>
-              Autopulse Configuration
+              {t("Autopulse Configuration")}
             </Text>
-            <Tooltip label="Copy configuration">
+            <Tooltip label={t("Copy configuration")}>
               <ActionIcon
-                aria-label="Copy configuration"
+                aria-label={t("Copy configuration")}
                 size="sm"
                 onClick={async () => {
                   const yamlContent = configData?.configYaml;
 
                   if (!yamlContent) {
                     notifications.show({
-                      title: "Error",
-                      message: "No configuration to copy",
+                      title: t("Error"),
+                      message: t("No configuration to copy"),
                       color: "danger",
                     });
                     return;
@@ -136,9 +144,10 @@ const AutopulseSelector: FunctionComponent<AutopulseSelectorProps> = (
 
                   if (!window.isSecureContext) {
                     notifications.show({
-                      title: "Cannot Copy",
-                      message:
+                      title: t("Cannot Copy"),
+                      message: t(
                         "Clipboard access requires a secure context (HTTPS or http://localhost). Please copy manually from the code block below.",
+                      ),
                       color: "warning",
                     });
                     return;
@@ -147,15 +156,16 @@ const AutopulseSelector: FunctionComponent<AutopulseSelectorProps> = (
                   try {
                     await navigator.clipboard.writeText(yamlContent);
                     notifications.show({
-                      title: "Copied!",
-                      message: "Autopulse configuration copied to clipboard",
+                      title: t("Copied!"),
+                      message: t("Autopulse configuration copied to clipboard"),
                       color: "success",
                     });
                   } catch {
                     notifications.show({
-                      title: "Copy Failed",
-                      message:
+                      title: t("Copy Failed"),
+                      message: t(
                         "Failed to copy to clipboard. Please copy manually from the code block below.",
+                      ),
                       color: "danger",
                     });
                   }
@@ -173,7 +183,7 @@ const AutopulseSelector: FunctionComponent<AutopulseSelectorProps> = (
           <Stack gap="xs" mt="sm">
             <Text size="xs" c="dimmed">
               <Text component="span" fw={600}>
-                Server:
+                {t("Server:")}
               </Text>{" "}
               {configData.serverName}
             </Text>
@@ -185,7 +195,7 @@ const AutopulseSelector: FunctionComponent<AutopulseSelectorProps> = (
               >
                 <Text size="xs">
                   <Text component="span" fw={600}>
-                    Configuration Notes:
+                    {t("Configuration Notes:")}
                   </Text>{" "}
                   {configData.rewriteSuggestion}
                 </Text>

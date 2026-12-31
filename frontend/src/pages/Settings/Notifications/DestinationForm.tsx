@@ -1,4 +1,5 @@
 import { FunctionComponent, useState } from "react";
+import { useTranslation } from "react-i18next";
 import {
   Alert,
   Button,
@@ -65,6 +66,8 @@ const Fields: FunctionComponent<FieldsProps> = ({
   destination,
   onBack,
 }) => {
+  const { t } = useTranslation();
+
   const definition = kinds[kind];
   const config = destination?.config;
   const modals = useModals();
@@ -85,13 +88,13 @@ const Fields: FunctionComponent<FieldsProps> = ({
       skipManual: config?.skip_manual ?? false,
     },
     validate: {
-      name: (value) => (value.trim() ? null : "A name is required"),
+      name: (value) => (value.trim() ? null : t("A name is required")),
       url: (value) => {
         if (!value.trim()) {
-          return "A URL is required";
+          return t("A URL is required");
         }
         if (definition.httpOnly && !/^https?:\/\//i.test(value.trim())) {
-          return "The URL must start with http:// or https://";
+          return t("The URL must start with http:// or https://");
         }
         return null;
       },
@@ -131,16 +134,20 @@ const Fields: FunctionComponent<FieldsProps> = ({
       <Stack>
         {!destination && (
           <Group justify="space-between">
-            <Text fw={600}>2. Connection to {definition.label}</Text>
+            <Text fw={600}>
+              {t("2. Connection to {{kind}}", {
+                kind: t(definition.label),
+              })}
+            </Text>
             <Button variant="subtle" className={styles.button} onClick={onBack}>
-              Change kind
+              {t("Change kind")}
             </Button>
           </Group>
         )}
-        <TextInput label="Name" {...form.getInputProps("name")} />
+        <TextInput label={t("Name")} {...form.getInputProps("name")} />
         {kind === "webhook" && (
           <NativeSelect
-            label="Method"
+            label={t("Method")}
             data={methods}
             {...form.getInputProps("method")}
           />
@@ -153,19 +160,20 @@ const Fields: FunctionComponent<FieldsProps> = ({
         {kind === "webhook" && (
           <>
             <TextInput
-              label="Authorization header (optional)"
+              label={t("Authorization header (optional)")}
+              // i18n-ignore: the scheme of the header
               placeholder="Bearer …"
               {...form.getInputProps("authorization")}
             />
             <Textarea
-              label="Body template (optional)"
-              description="Left empty, the event is sent as JSON."
+              label={t("Body template (optional)")}
+              description={t("Left empty, the event is sent as JSON.")}
               rows={4}
               {...form.getInputProps("body")}
             />
             <Stack gap="xs">
               <Text size="sm" c="dimmed">
-                Variables for the URL or the body (encoded in the URL):
+                {t("Variables for the URL or the body (encoded in the URL):")}
               </Text>
               <Group gap="xs">
                 {variables.map((name) => (
@@ -178,11 +186,11 @@ const Fields: FunctionComponent<FieldsProps> = ({
         {kind === "autoscan" && (
           <>
             <TextInput
-              label="Username (optional)"
+              label={t("Username (optional)")}
               {...form.getInputProps("username")}
             />
             <PasswordInput
-              label="Password (optional)"
+              label={t("Password (optional)")}
               {...form.getInputProps("password")}
             />
           </>
@@ -190,25 +198,27 @@ const Fields: FunctionComponent<FieldsProps> = ({
         {(kind === "apprise" || kind === "webhook") && (
           <Checkbox
             className={styles.checkbox}
-            label="Do not send events caused by a manual search pick or an upload"
+            label={t(
+              "Do not send events caused by a manual search pick or an upload",
+            )}
             {...form.getInputProps("skipManual", { type: "checkbox" })}
           />
         )}
         {!destination && (
           <Text size="sm" c="dimmed">
             {definition.selectsAllEvents
-              ? "It starts with every subtitle file event selected."
-              : "It receives nothing until you select events for it."}
+              ? t("It starts with every subtitle file event selected.")
+              : t("It receives nothing until you select events for it.")}
           </Text>
         )}
-        {test.isSuccess && <Alert color="green">Test sent.</Alert>}
+        {test.isSuccess && <Alert color="green">{t("Test sent.")}</Alert>}
         {test.isError && (
-          <Alert color="red" title="Test failed">
+          <Alert color="red" title={t("Test failed")}>
             {test.error.message}
           </Alert>
         )}
         {saveError && (
-          <Alert color="red" title="Not saved">
+          <Alert color="red" title={t("Not saved")}>
             {saveError.message}
           </Alert>
         )}
@@ -219,7 +229,7 @@ const Fields: FunctionComponent<FieldsProps> = ({
             loading={test.isPending}
             onClick={runTest}
           >
-            Test
+            {t("Test")}
           </Button>
           <Button
             type="submit"
@@ -228,7 +238,7 @@ const Fields: FunctionComponent<FieldsProps> = ({
             // Its starting events come from the catalog
             disabled={!destination && definition.selectsAllEvents && !catalog}
           >
-            Save
+            {t("Save")}
           </Button>
         </Group>
       </Stack>
@@ -250,6 +260,7 @@ const DestinationForm: FunctionComponent<Props> = ({
   const modals = useModals();
   const { data: destinations } = useDestinations();
   const server = useAddServer();
+  const { t } = useTranslation();
 
   if (kind) {
     return (
@@ -275,7 +286,7 @@ const DestinationForm: FunctionComponent<Props> = ({
 
   return (
     <Stack>
-      <Text fw={600}>1. Choose the kind</Text>
+      <Text fw={600}>{t("1. Choose the kind")}</Text>
       {offered.map((key) => {
         const { label, description, server: screen } = kinds[key];
         return (
@@ -287,15 +298,15 @@ const DestinationForm: FunctionComponent<Props> = ({
               screen ? addServer(key, screen.path) : setKind(key)
             }
           >
-            <Text fw={600}>{label}</Text>
+            <Text fw={600}>{t(label)}</Text>
             <Text size="sm" c="dimmed">
-              {description}
+              {t(description, { server: label })}
             </Text>
           </UnstyledButton>
         );
       })}
       {server.error && (
-        <Alert color="red" title="Not added">
+        <Alert color="red" title={t("Not added")}>
           {server.error.message}
         </Alert>
       )}

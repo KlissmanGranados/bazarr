@@ -1,4 +1,5 @@
 import { FunctionComponent } from "react";
+import { useTranslation } from "react-i18next";
 import {
   Center,
   MantineStyleProp,
@@ -28,12 +29,14 @@ export const Card: FunctionComponent<CardProps> = ({
   lineClamp,
   titleStyles,
 }) => {
+  const { t } = useTranslation();
+
   return (
     <UnstyledButton
       p="lg"
       onClick={onClick}
       className={styles.card}
-      aria-label={plus ? "Add" : undefined}
+      aria-label={plus ? t("Add") : undefined}
     >
       {plus ? (
         <Center>

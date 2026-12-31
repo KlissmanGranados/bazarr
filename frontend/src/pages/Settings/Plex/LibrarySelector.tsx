@@ -1,4 +1,5 @@
 import { FunctionComponent } from "react";
+import { useTranslation } from "react-i18next";
 import { Alert, Group, Loader, MultiSelect, Stack, Text } from "@mantine/core";
 import {
   usePlexAuthValidationQuery,
@@ -16,6 +17,8 @@ export type LibrarySelectorProps = BaseInput<string[]> & {
 };
 
 const LibrarySelector: FunctionComponent<LibrarySelectorProps> = (props) => {
+  const { t } = useTranslation();
+
   const { libraryType, description, label, settingKeyIds, ...baseProps } =
     props;
   const { value, update, rest } = useBaseInput(baseProps);
@@ -59,11 +62,14 @@ const LibrarySelector: FunctionComponent<LibrarySelectorProps> = (props) => {
   const selectData = [
     ...filtered.map((library) => ({
       value: library.title,
-      label: `${library.title} (${library.count} items)`,
+      label: t("{{title}} ({{count}} items)", {
+        title: library.title,
+        count: library.count,
+      }),
     })),
     ...staleLibraries.map((name) => ({
       value: name,
-      label: `${name} (unavailable)`,
+      label: t("{{name}} (unavailable)", { name }),
     })),
   ];
 
@@ -83,7 +89,7 @@ const LibrarySelector: FunctionComponent<LibrarySelectorProps> = (props) => {
   if (!isAuthenticated) {
     return (
       <Message>
-        Connect to Plex above to automatically discover your libraries.
+        {t("Connect to Plex above to automatically discover your libraries.")}
       </Message>
     );
   }
@@ -93,13 +99,14 @@ const LibrarySelector: FunctionComponent<LibrarySelectorProps> = (props) => {
       <Group gap="xs">
         <Loader size="xs" />
         <Text size="sm" c="dimmed">
-          Waiting for server connections to be tested...
+          {t("Waiting for server connections to be tested...")}
         </Text>
       </Group>
     ) : (
       <Message>
-        No servers available. Refresh the server list in the Connection section
-        and try again.
+        {t(
+          "No servers available. Refresh the server list in the Connection section and try again.",
+        )}
       </Message>
     );
   }
@@ -120,18 +127,22 @@ const LibrarySelector: FunctionComponent<LibrarySelectorProps> = (props) => {
         <Group gap="xs">
           <Loader size="xs" />
           <Text size="sm" c="dimmed">
-            Fetching libraries... This might take a moment.
+            {t("Fetching libraries... This might take a moment.")}
           </Text>
         </Group>
       )}
       {error && !isLoading && (
         <Alert color="danger" variant="light">
-          Failed to load libraries from Plex. Saved selections shown above.
+          {t(
+            "Failed to load libraries from Plex. Saved selections shown above.",
+          )}
         </Alert>
       )}
       {!error && !isLoading && selectData.length === 0 && (
         <Alert color="secondary" variant="light">
-          No {libraryType} libraries found on your Plex server.
+          {libraryType === "movie"
+            ? t("No movie libraries found on your Plex server.")
+            : t("No show libraries found on your Plex server.")}
         </Alert>
       )}
     </Stack>
