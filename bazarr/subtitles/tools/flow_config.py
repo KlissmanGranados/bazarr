@@ -4,16 +4,31 @@ Subtitle flow configuration: which steps run, in which order and what each one w
 
 Every function takes an optional ``flow`` mapping shaped like the ``flow`` settings section (``order``,
 ``<step>_enabled``, ``<step>_wait_for``) and reads the global settings when it is omitted.
+
+The group functions describe the same steps split in two groups (``obtain_order``, ``process_order``), where sync
+is a step like any other.
 """
 from dataclasses import dataclass
 
-from app.config import FLOW_DEFAULT_ENABLED, FLOW_DEFAULT_WAIT_FOR, FLOW_STEPS, settings
+from app.config import FLOW_DEFAULT_ENABLED, FLOW_DEFAULT_WAIT_FOR, FLOW_GROUPS, FLOW_STEPS, settings
 
 STEPS = FLOW_STEPS
+GROUPS = FLOW_GROUPS
+GROUP_LABELS = {'obtain': 'Obtain', 'process': 'Process'}
 # The only dependency that is not a step: the timing sync of the subtitle the step would consume
 SYNC = 'sync'
 STEP_LABELS = {'existing': 'Existing subtitles', 'search': 'Search', 'translate': 'Translate',
-               'audio': 'Generate from audio'}
+               'audio': 'Generate from audio', 'sync': 'Sync', 'fixes': 'Fixes'}
+# Saving one of these keys makes the group be validated. The present Obtain keys are left out: they are still judged
+# by ``order``, which may differ from ``obtain_order``. The Translate keys are safe to include, as Process can only
+# have a cycle once Sync or Fixes wait for something.
+_GROUP_SAVE_KEYS = {
+    'obtain': frozenset({'obtain_order'}),
+    'process': frozenset({'process_order'}) | {f'{step}_{suffix}' for step in FLOW_GROUPS['process']
+                                               for suffix in ('enabled', 'wait_for')},
+}
+# Group keys no other validation covers
+_GROUP_WAIT_FOR_STEPS = ('sync', 'fixes')
 
 
 @dataclass(frozen=True)
@@ -30,6 +45,26 @@ def _known_values(value, known):
     return tuple(dict.fromkeys(item for item in value or () if item in known))
 
 
+def _build_config(flow, order_key, steps, dependencies):
+    """Cleaned configuration of ``steps``; ``dependencies`` returns what a step may wait for."""
+    order = _known_values(flow.get(order_key), steps)
+    order += tuple(step for step in steps if step not in order)
+    enabled = {step: bool(flow.get(f'{step}_enabled', FLOW_DEFAULT_ENABLED[step])) for step in steps}
+
+    wait_for = {}
+    for step in steps:
+        value = flow.get(f'{step}_wait_for')
+        if value is None:
+            value = FLOW_DEFAULT_WAIT_FOR[step]
+        wait_for[step] = _known_values(value, dependencies(step))
+
+    first = next((step for step in order if enabled[step]), None)
+    if first:
+        wait_for[first] = ()
+
+    return FlowConfig(order=order, enabled=enabled, wait_for=wait_for)
+
+
 def normalize(flow=None):
     """
     Cleaned flow configuration.
@@ -39,22 +74,19 @@ def normalize(flow=None):
     """
     flow = settings.flow if flow is None else flow
 
-    order = _known_values(flow.get('order'), STEPS)
-    order += tuple(step for step in STEPS if step not in order)
-    enabled = {step: bool(flow.get(f'{step}_enabled', FLOW_DEFAULT_ENABLED[step])) for step in STEPS}
+    return _build_config(flow, 'order', STEPS, lambda step: [other for other in STEPS if other != step] + [SYNC])
 
-    wait_for = {}
-    for step in STEPS:
-        value = flow.get(f'{step}_wait_for')
-        if value is None:
-            value = FLOW_DEFAULT_WAIT_FOR[step]
-        wait_for[step] = _known_values(value, [other for other in STEPS if other != step] + [SYNC])
 
-    first = next((step for step in order if enabled[step]), None)
-    if first:
-        wait_for[first] = ()
+def normalize_group(group, flow=None):
+    """
+    Cleaned configuration of one group (``obtain`` or ``process``), as ``normalize`` does for the whole flow.
 
-    return FlowConfig(order=order, enabled=enabled, wait_for=wait_for)
+    Dependencies on steps of the other group are dropped.
+    """
+    flow = settings.flow if flow is None else flow
+    steps = GROUPS[group]
+
+    return _build_config(flow, f'{group}_order', steps, lambda step: [other for other in steps if other != step])
 
 
 def _sort_steps(config):
@@ -81,6 +113,12 @@ def effective_order(flow=None):
     return ordered + cyclic
 
 
+def effective_group_order(group, flow=None):
+    """``effective_order`` of one group."""
+    ordered, cyclic = _sort_steps(normalize_group(group, flow))
+    return ordered + cyclic
+
+
 def _ignored_value_errors(flow, keys):
     """Errors for the list values of ``keys`` that ``normalize`` would silently drop."""
     errors = []
@@ -91,7 +129,9 @@ def _ignored_value_errors(flow, keys):
     for step in STEPS:
         if f'{step}_wait_for' in keys:
             allowed = [other for other in STEPS if other != step] + [SYNC]
-            if any(value not in allowed for value in flow.get(f'{step}_wait_for') or ()):
+            # Translate also waits for the steps of its group; the message keeps naming what the present screen offers
+            accepted = allowed + list(GROUPS['process'] if step == 'translate' else ())
+            if any(value not in accepted or value == step for value in flow.get(f'{step}_wait_for') or ()):
                 errors.append(f"Subtitle flow: {STEP_LABELS[step]} may only wait for: {', '.join(allowed)}.")
     return errors
 
@@ -108,7 +148,10 @@ def validation_errors(flow=None, saved_keys=()):
     if errors:
         return errors
 
-    config = normalize(flow)
+    return _cycle_errors(normalize(flow))
+
+
+def _cycle_errors(config):
     _, cyclic = _sort_steps(config)
     if not cyclic:
         return []
@@ -121,6 +164,38 @@ def validation_errors(flow=None, saved_keys=()):
 
     return [f"Subtitle flow: circular dependency ({' -> '.join(STEP_LABELS[step] for step in cycle)}, "
             "where each step waits for the next one)."]
+
+
+def _ignored_group_value_errors(group, flow, keys):
+    """Errors for the values of the keys only the groups have that ``normalize_group`` would drop or add."""
+    errors = []
+    steps = GROUPS[group]
+    if f'{group}_order' in keys:
+        if sorted(map(str, flow.get(f'{group}_order') or ())) != sorted(steps):
+            errors.append(f"Subtitle flow: the order of {GROUP_LABELS[group]} must list each of these steps once: "
+                          f"{', '.join(steps)}.")
+    for step in _GROUP_WAIT_FOR_STEPS:
+        if step in steps and f'{step}_wait_for' in keys:
+            allowed = [other for other in steps if other != step]
+            if any(value not in allowed for value in flow.get(f'{step}_wait_for') or ()):
+                errors.append(f"Subtitle flow: {STEP_LABELS[step]} may only wait for: {', '.join(allowed)}.")
+    return errors
+
+
+def group_validation_errors(group, flow=None, saved_keys=()):
+    """
+    Human-readable errors of one group; empty when it is valid.
+
+    The ``saved_keys`` that only the groups have must also hold nothing ``normalize_group`` would change.
+    """
+    flow = settings.flow if flow is None else flow
+    return _ignored_group_value_errors(group, flow, saved_keys) or _cycle_errors(normalize_group(group, flow))
+
+
+def saved_groups_errors(flow=None, saved_keys=()):
+    """Errors of the groups that a save of ``saved_keys`` has to validate."""
+    return [error for group, keys in _GROUP_SAVE_KEYS.items() if keys.intersection(saved_keys)
+            for error in group_validation_errors(group, flow, saved_keys)]
 
 
 def audio_enabled(flow=None):

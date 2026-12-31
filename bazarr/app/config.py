@@ -64,8 +64,12 @@ ONE_HUNDRED_YEARS_IN_HOURS = 876000
 # Subtitle flow steps, in their default order, and what each one waits for by default. A translation waits for
 # the timing sync of its source subtitle.
 FLOW_STEPS = ('existing', 'search', 'translate', 'audio')
-FLOW_DEFAULT_WAIT_FOR = MappingProxyType({'existing': (), 'search': (), 'translate': ('sync',), 'audio': ()})
-FLOW_DEFAULT_ENABLED = MappingProxyType({'existing': True, 'search': True, 'translate': True, 'audio': False})
+FLOW_DEFAULT_WAIT_FOR = MappingProxyType({'existing': (), 'search': (), 'translate': ('sync',), 'audio': (),
+                                          'sync': (), 'fixes': ()})
+FLOW_DEFAULT_ENABLED = MappingProxyType({'existing': True, 'search': True, 'translate': True, 'audio': False,
+                                         'sync': False, 'fixes': False})
+# The same steps plus sync and fixes, in two groups that run one after the other. A step never changes group.
+FLOW_GROUPS = MappingProxyType({'obtain': ('existing', 'search', 'audio'), 'process': ('sync', 'translate', 'fixes')})
 
 
 class Validator(OriginalValidator):
@@ -402,8 +406,15 @@ validators = [
               is_type_of=list),
     Validator('flow.audio_wait_for', must_exist=True, default=list(FLOW_DEFAULT_WAIT_FOR['audio']),
               is_type_of=list),
+    Validator('flow.obtain_order', must_exist=True, default=list(FLOW_GROUPS['obtain']), is_type_of=list),
+    Validator('flow.process_order', must_exist=True, default=list(FLOW_GROUPS['process']), is_type_of=list),
+    Validator('flow.sync_enabled', must_exist=True, default=FLOW_DEFAULT_ENABLED['sync'], is_type_of=bool),
+    Validator('flow.fixes_enabled', must_exist=True, default=FLOW_DEFAULT_ENABLED['fixes'], is_type_of=bool),
+    Validator('flow.sync_wait_for', must_exist=True, default=list(FLOW_DEFAULT_WAIT_FOR['sync']), is_type_of=list),
+    Validator('flow.fixes_wait_for', must_exist=True, default=list(FLOW_DEFAULT_WAIT_FOR['fixes']), is_type_of=list),
     Validator('flow.run_on_import', must_exist=True, default=True, is_type_of=bool),
     Validator('flow.migrated', must_exist=True, default=False, is_type_of=bool),
+    Validator('flow.groups_migrated', must_exist=True, default=False, is_type_of=bool),
 
     # whisperai section
     Validator('whisperai.endpoint', must_exist=True, default='http://127.0.0.1:9000', is_type_of=str),
@@ -727,7 +738,11 @@ array_keys = ['oidc_allowed_subjects',
               'existing_wait_for',
               'search_wait_for',
               'translate_wait_for',
-              'audio_wait_for']
+              'audio_wait_for',
+              'obtain_order',
+              'process_order',
+              'sync_wait_for',
+              'fixes_wait_for']
 
 empty_values = ['', 'None', 'null', 'undefined', None, []]
 
@@ -768,6 +783,18 @@ if hasattr(settings, 'movie_scores'):
 # delete podnapisi section since this provider doesn't exist anymore
 if hasattr(settings, 'podnapisi'):
     settings.unset('PODNAPISI')
+
+def get_array_from(property):
+    if property:
+        if '[' in property:
+            return parse_text_list_or_default(property)
+        elif ',' in property:
+            return property.split(',')
+        else:
+            return [property]
+    else:
+        return []
+
 
 def migrate_whisper_single_switch() -> None:
     """
@@ -837,6 +864,34 @@ def migrate_flow_config() -> None:
 # Runs after the Whisper migration, which decides use_whisper_fallback
 migrate_flow_config()
 
+
+def migrate_flow_groups_config() -> None:
+    """
+    Derive the keys of the two step groups, once (guarded by ``flow.groups_migrated``).
+
+    Only those keys are written. The present ``<step>_wait_for`` values are kept: the group helpers ignore the
+    ones that name a step of the other group.
+
+    :return: None
+    """
+    if settings.flow.groups_migrated:
+        return
+
+    obtain = FLOW_GROUPS['obtain']
+    kept = [step for step in dict.fromkeys(settings.flow.order) if step in obtain]
+    settings.flow.obtain_order = kept + [step for step in obtain if step not in kept]
+    settings.flow.process_order = list(FLOW_GROUPS['process'])
+    settings.flow.sync_enabled = bool(settings.subsync.use_subsync)
+    settings.flow.fixes_enabled = any(get_array_from(settings.general.subzero_mods))
+    settings.flow.groups_migrated = True
+
+    write_config()
+    logging.debug('BAZARR migrated the subtitle flow to two step groups')
+
+
+# Runs after the flow migration, which writes the order it reads
+migrate_flow_groups_config()
+
 # backward compatibility: migrate gemini_key to gemini_keys
 if hasattr(settings.translator, 'gemini_key'):
     legacy_key = str(settings.translator.gemini_key).strip()
@@ -903,11 +958,12 @@ def validate_auth():
 
 def validate_flow(saved_keys):
     # Imported here: importing the subtitles package loads the whole subtitle stack
-    from subtitles.tools.flow_config import validation_errors
+    from subtitles.tools.flow_config import saved_groups_errors, validation_errors
 
-    errors = validation_errors(saved_keys=saved_keys)
+    errors = validation_errors(saved_keys=saved_keys) + saved_groups_errors(saved_keys=saved_keys)
     if errors:
-        raise ValidationError(' '.join(errors))
+        # Both models can find the same cycle
+        raise ValidationError(' '.join(dict.fromkeys(errors)))
 
 
 def convert_whisper_provider_items(settings_items):
@@ -964,7 +1020,8 @@ def save_settings(settings_items):
     for key, value in settings_items:
 
         # Only the startup migrations write these flags: resetting them would redo them on the next start
-        if key.lower() in ('settings-flow-migrated', 'settings-general-notifications_migrated'):
+        if key.lower() in ('settings-flow-migrated', 'settings-flow-groups_migrated',
+                           'settings-general-notifications_migrated'):
             continue
 
         settings_keys = key.split('-')
@@ -1300,18 +1357,6 @@ def save_settings(settings_items):
                 event_stream(type='reset-episode-wanted')
             if radarr_exclusion_updated:
                 event_stream(type='reset-movie-wanted')
-def get_array_from(property):
-    if property:
-        if '[' in property:
-            return parse_text_list_or_default(property)
-        elif ',' in property:
-            return property.split(',')
-        else:
-            return [property]
-    else:
-        return []
-
-
 def configure_captcha_func():
     # set anti-captcha provider and key
     if settings.general.anti_captcha_provider == 'anti-captcha' and settings.anticaptcha.anti_captcha_key != "":
