@@ -22,8 +22,6 @@ from subtitles.sync import sync_subtitles
 from app.config import settings, empty_values
 from app.event_handler import event_stream
 from app.events import publish
-from plex.operations import plex_refresh_item
-from jellyfin.operations import jellyfin_refresh_item
 
 
 from ..utils import authenticate
@@ -299,21 +297,8 @@ def postprocess_subtitles(subtitles_path, media_type, metadata, id):
         store_subtitles(id)
         event_stream(type='series', payload=metadata.sonarrSeriesId)
         event_stream(type='episode', payload=id)
-
-        if settings.general.use_plex and settings.plex.update_series_library:
-            plex_refresh_item(metadata.imdbId, is_movie=False, season=metadata.season,
-                              episode=metadata.episode)
-        if settings.general.use_jellyfin and settings.jellyfin.update_series_library:
-            jellyfin_refresh_item(metadata.imdbId, is_movie=False, season=metadata.season,
-                                  episode=metadata.episode, tvdb_id=metadata.tvdbId)
     else:
         store_subtitles_movie(id)
         event_stream(type='movie', payload=id)
-
-        if settings.general.use_plex and settings.plex.update_movie_library:
-            plex_refresh_item(metadata.imdbId, is_movie=True)
-        if settings.general.use_jellyfin and settings.jellyfin.update_movie_library:
-            jellyfin_refresh_item(metadata.imdbId, is_movie=True,
-                                  tmdb_id=metadata.tmdbId)
 
     return '', 204

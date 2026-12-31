@@ -15,10 +15,8 @@ from app.database import (TableShows, TableEpisodes, TableEpisodesSubtitles, Tab
 from app.event_handler import event_stream
 from app.jobs_queue import jobs_queue
 from app.events import publish
-from jellyfin.operations import jellyfin_refresh_item
 from languages.custom_lang import CustomLanguage
 from languages.get_languages import alpha3_from_alpha2, language_from_alpha2
-from plex.operations import plex_refresh_item
 from radarr.history import history_log_movie
 from radarr.notify import notify_radarr
 from sonarr.history import history_log
@@ -26,7 +24,6 @@ from sonarr.notify import notify_sonarr
 from subtitles.indexer.movies import store_subtitles_movie
 from subtitles.indexer.series import store_subtitles
 from subtitles.processing import ProcessSubtitlesResult
-from utilities.autopulse_webhook import call_external_webhook
 from utilities.binaries import get_binary
 from utilities.helper import get_target_folder
 from utilities.path_mappings import path_mappings
@@ -255,35 +252,14 @@ def extract_embedded_subtitle(subtitles_id, media_type, job_id=None, filename_su
         event_stream(type="movie-history")
 
     publish('subtitle.extracted', media_type, media_id, message=result.message, video_path=video_path,
-            subtitle_path=subtitles_path, language=data.language, hi=bool(data.hi), forced=bool(data.forced))
+            subtitle_path=subtitles_path, language=data.language, hi=bool(data.hi), forced=bool(data.forced),
+            extra={'embedded_track_id': data.embedded_track_id})
 
     # Notify media downloader so they update their library so the newly extracted subtitles are picked up
     if media_type == 'episode':
         notify_sonarr(data.sonarrSeriesId)
     else:
         notify_radarr(media_id)
-
-    # Refresh the media servers so the newly extracted subtitles are picked up
-    if media_type == 'episode':
-        if settings.general.use_plex and settings.plex.update_series_library:
-            plex_refresh_item(data.imdbId, is_movie=False, season=data.season, episode=data.episode)
-        if settings.general.use_jellyfin and settings.jellyfin.update_series_library:
-            jellyfin_refresh_item(data.imdbId, is_movie=False, season=data.season, episode=data.episode,
-                                  tvdb_id=data.tvdbId)
-    else:
-        if settings.general.use_plex and settings.plex.update_movie_library:
-            plex_refresh_item(data.imdbId, is_movie=True)
-        if settings.general.use_jellyfin and settings.jellyfin.update_movie_library:
-            jellyfin_refresh_item(data.imdbId, is_movie=True, tmdb_id=data.tmdbId)
-
-    # Call external webhook after all processing is complete if enabled
-    call_external_webhook(
-        subtitle_path=subtitles_path,
-        media_path=video_path,
-        language=language,
-        media_type=media_type,
-        action_type='add'
-    )
 
     logging.debug(f"BAZARR extracted embedded subtitles to {subtitles_path}")
     jobs_queue.update_job_name(job_id=job_id, new_job_name=f"Extracted {subtitles_path}")

@@ -96,6 +96,6 @@ def test_event_catalog(call):
     assert [e["id"] for e in body["data"]] == list(EVENTS)
     assert set(body["data"][0]) == {"id", "label", "description", "about_media", "media_server"}
     kinds = {k["kind"]: k["events"] for k in body["kinds"]}
-    assert set(kinds) == {"apprise", "webhook", "autoscan"}
+    assert set(kinds) == {"apprise", "webhook", "autoscan", "plex", "jellyfin"}
     assert kinds["webhook"] == list(EVENTS)
-    assert kinds["autoscan"] == [i for i in EVENTS if i.startswith("subtitle.")]
+    assert kinds["autoscan"] == kinds["plex"] == kinds["jellyfin"] == [i for i in EVENTS if i.startswith("subtitle.")]

@@ -2,11 +2,18 @@
 """Storage of the notification destinations. Every write is validated against its kind."""
 
 import json
+import threading
 
 from app.database import TableDestinations, database, delete, insert, select, update
 
 from .adapters import ADAPTERS
 from .catalog import EVENTS
+
+_lock = threading.Lock()
+
+
+class DestinationExists(ValueError):
+    """A kind that allows a single destination already has one."""
 
 
 def validate_destination(kind, config, events) -> None:
@@ -49,6 +56,11 @@ def _to_dict(row) -> dict:
             'config': _load(row.config, {}), 'events': _load(row.events, [])}
 
 
+def _check_single(kind, destination_id=None) -> None:
+    if ADAPTERS[kind].single and any(d['kind'] == kind and d['id'] != destination_id for d in list_destinations()):
+        raise DestinationExists(f'There is already a {kind} destination')
+
+
 def list_destinations() -> list[dict]:
     statement = select(TableDestinations.__table__).order_by(TableDestinations.id)
     return [_to_dict(row) for row in database.execute(statement).all()]
@@ -63,7 +75,9 @@ def get_destination(destination_id: int) -> dict | None:
 def create_destination(kind, name, config, events, enabled=True) -> dict:
     values = _validated_values(kind, name, enabled, config, events)
     statement = insert(TableDestinations).values(**values).returning(TableDestinations.id)
-    return get_destination(database.execute(statement).scalar_one())
+    with _lock:
+        _check_single(kind)
+        return get_destination(database.execute(statement).scalar_one())
 
 
 def update_destination(destination_id: int, changes: dict) -> dict | None:
@@ -73,7 +87,9 @@ def update_destination(destination_id: int, changes: dict) -> dict | None:
         return None
     merged = {**current, **changes}
     values = _validated_values(merged['kind'], merged['name'], merged['enabled'], merged['config'], merged['events'])
-    database.execute(update(TableDestinations).where(TableDestinations.id == destination_id).values(**values))
+    with _lock:
+        _check_single(merged['kind'], destination_id)
+        database.execute(update(TableDestinations).where(TableDestinations.id == destination_id).values(**values))
     return get_destination(destination_id)
 
 

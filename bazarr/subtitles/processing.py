@@ -6,14 +6,11 @@ import logging
 from app.config import settings, sync_checker as _defaul_sync_checker
 from utilities.path_mappings import path_mappings
 from utilities.post_processing import pp_replace, set_chmod
-from utilities.autopulse_webhook import call_external_webhook
 from languages.get_languages import alpha2_from_alpha3, alpha2_from_language, alpha3_from_language, language_from_alpha3
 from app.database import TableShows, TableEpisodes, TableMovies, database, select
 from utilities.analytics import event_tracker
 from radarr.notify import notify_radarr
 from sonarr.notify import notify_sonarr
-from plex.operations import plex_set_movie_added_date_now, plex_set_episode_added_date_now, plex_refresh_item
-from jellyfin.operations import jellyfin_refresh_item
 from app.event_handler import event_stream
 from app.events import services
 
@@ -138,39 +135,8 @@ def process_subtitle(subtitle, media_type, audio_language, path, max_score, is_u
     def _notify():
         if media_type == 'series':
             notify_sonarr(episode_metadata.sonarrSeriesId)
-            if settings.general.use_plex is True:
-                if settings.plex.update_series_library is True:
-                    # Use specific item refresh instead of full library scan
-                    plex_refresh_item(episode_metadata.imdbId, is_movie=False,
-                                    season=episode_metadata.season, episode=episode_metadata.episode)
-                if settings.plex.set_episode_added is True:
-                    plex_set_episode_added_date_now(episode_metadata)
-            if settings.general.use_jellyfin is True:
-                if settings.jellyfin.update_series_library is True:
-                    jellyfin_refresh_item(episode_metadata.imdbId, is_movie=False,
-                                          season=episode_metadata.season, episode=episode_metadata.episode,
-                                          tvdb_id=episode_metadata.tvdbId)
         else:
             notify_radarr(movie_metadata.radarrId)
-            if settings.general.use_plex is True:
-                if settings.plex.set_movie_added is True:
-                    plex_set_movie_added_date_now(movie_metadata)
-                if settings.plex.update_movie_library is True:
-                    # Use specific item refresh instead of full library scan
-                    plex_refresh_item(movie_metadata.imdbId, is_movie=True)
-            if settings.general.use_jellyfin is True:
-                if settings.jellyfin.update_movie_library is True:
-                    jellyfin_refresh_item(movie_metadata.imdbId, is_movie=True,
-                                          tmdb_id=movie_metadata.tmdbId)
-
-        # Call external webhook after all processing is complete if enabled
-        call_external_webhook(
-            subtitle_path=downloaded_path,
-            media_path=path,
-            language=downloaded_language,
-            media_type=media_type,
-            action_type='add'
-        )
 
     def _after_sync():
         try:
@@ -180,8 +146,8 @@ def process_subtitle(subtitle, media_type, audio_language, path, max_score, is_u
 
     if settings.subsync.use_subsync and sync_checker(subtitle) is True:
         # Sync runs in its own job so this one isn't blocked and many syncs can run in parallel (up to
-        # subsync.concurrent_syncs). Post-processing and notifications (Sonarr/Radarr, Plex, Jellyfin, webhook) must
-        # see the synced file, so they run at the end of the sync job.
+        # subsync.concurrent_syncs). Post-processing and notifications (Sonarr/Radarr) must see the
+        # synced file, so they run at the end of the sync job.
         from .sync import sync_subtitles
         sync_subtitles(video_path=path, srt_path=downloaded_path,
                        forced=language_forced,

@@ -74,10 +74,11 @@ def send_test(kind: str, config: dict, event_id: str) -> str | None:
     event = Event(event_id, media_type='movie', title='Bazarr test notification', language='en',
                   video_path=f'{directory}/Bazarr Test (2024).mkv',
                   subtitle_path=f'{directory}/Bazarr Test (2024).en.srt')
+    adapter = ADAPTERS[kind]
     try:
-        ADAPTERS[kind].send(config, event)
+        adapter.test(config, event)
     except Exception as error:
-        return _describe(error, kind, config)
+        return _describe(error, kind, adapter.endpoint(config))
     return None
 
 

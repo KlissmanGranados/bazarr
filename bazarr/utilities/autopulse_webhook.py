@@ -3,7 +3,6 @@
 import logging
 import os
 import requests
-from urllib.parse import urlencode
 from retry.api import retry
 from typing import TypedDict
 
@@ -299,88 +298,6 @@ def _generate_config_from_template(template_data: AutopulseTemplate, server_url:
         return None
 
 
-def call_external_webhook(subtitle_path: str | None, media_path: str | None, language: str | None,
-                          media_type: str | None, action_type: str | None) -> None:
-    """
-    Notify an externally configured webhook about a subtitle-related event.
-
-    The call is skipped entirely when the external webhook feature is disabled
-    in the general settings or when no webhook URL has been configured. All
-    ``None`` arguments are normalised to empty strings before being sent. The
-    parent directory of ``media_path`` is used as the grouping ``path`` query
-    parameter, and all values are passed as URL-encoded query parameters of a
-    GET request. The ``path`` parameter duplicates the directory of
-    ``media_path`` for backward compatibility with Autopulse.
-
-    Authentication credentials and the webhook URL are read from the
-    application settings, and the request is retried on transient network
-    issues. The HTTP response status is inspected and the outcome is reported
-    through logging: success is logged at info level, authentication failures
-    (401), bad requests (400) and any other non-200 statuses are logged as
-    warnings, and request or unexpected errors are logged as errors. No
-    exception is propagated to the caller.
-
-    :param subtitle_path: Filesystem path of the subtitle file affected by the
-        event, or ``None`` if not applicable.
-    :param media_path: Filesystem path of the media file the subtitle belongs
-        to, or ``None`` if not applicable.
-    :param language: Language identifier of the subtitle, or ``None`` if not
-        applicable.
-    :param media_type: Kind of media involved (for example a movie or an
-        episode), or ``None`` if not applicable.
-    :param action_type: Kind of action that triggered the webhook, or ``None``
-        if not applicable.
-    :return: This function does not return a value.
-    """
-    # Check if external webhook is enabled
-    if not settings.general.use_external_webhook:
-        return
-
-    params: dict[str, str] = {}
-    try:
-        # Use parent directory instead of specific file for better grouping
-        media_path = "" if media_path is None else media_path
-        parent_dir = os.path.dirname(media_path)
-        
-        # Get webhook configuration
-        webhook_url = _get_webhook_url()
-        auth = _get_webhook_auth()
-        
-        if not webhook_url:
-            logging.debug("BAZARR external webhook not configured, skipping")
-            return
-
-        # Prepare query parameters
-        # Note: 'path' is included even though it's redundant with 'media_path' for backward compatibility with Autopulse
-        action_type   = "" if action_type is None else action_type
-        language      = "" if language is None else language
-        media_type    = "" if media_type is None else media_type
-        subtitle_path = "" if subtitle_path is None else subtitle_path
-        params = {'path': parent_dir, 'action_type': action_type, 'language': language, 'media_type': media_type, 'subtitle_path': subtitle_path, 'media_path': media_path}
-        full_url = f"{webhook_url}?{urlencode(params)}"
-        
-        headers = {'User-Agent': os.environ.get("SZ_USER_AGENT", 'Bazarr')}
-        
-        logging.debug(f"BAZARR calling external webhook: {webhook_url}, with params: {params}")
-        
-        # Make the webhook call with retry for network issues
-        response = _make_webhook_request(full_url, auth, headers)
-        
-        if response.status_code == 200:
-            logging.info(f"BAZARR external webhook successful for {params}")
-        elif response.status_code == 401:
-            logging.warning(f"BAZARR external webhook authentication failed (401) for {params}. Did you forget to save your external webhook settings?")
-        elif response.status_code == 400:
-            logging.warning(f"BAZARR external webhook bad request (400) for {params}. Check your webhook URL and credentials. Did you forget to save your external webhook settings?")
-        else:
-            logging.warning(f"BAZARR external webhook failed with status {response.status_code} for {params}")
-            
-    except requests.exceptions.RequestException as e:
-        logging.error(f"BAZARR external webhook failed for {params}: {str(e)}. Did you forget to save your external webhook settings?")
-    except Exception as e:
-        logging.error(f"BAZARR unexpected error calling external webhook for {params}: {str(e)}")
-
-
 @retry(exceptions=(requests.exceptions.RequestException,), tries=3, delay=1, backoff=2, jitter=(0, 1))
 def _make_webhook_request(url: str, auth: tuple[str, str] | None, headers: dict[str, str]) -> requests.Response:
     """
@@ -445,88 +362,6 @@ def _make_autopulse_request(url: str, params: dict[str, str] | None = None,
         timeout=10,
         verify=True
     )
-
-
-def test_external_webhook_connection() -> tuple[bool, str]:
-    """
-    Test connectivity to the configured external webhook endpoint.
-
-    Reads the webhook URL and optional authentication credentials from the
-    application settings and performs an HTTP GET request against the
-    endpoint to verify that it is reachable and accepts the supplied
-    credentials. When the configured URL appears to target an Autopulse
-    trigger (contains a ``/triggers/`` path segment), the request is sent
-    to the service's ``/stats`` endpoint instead of the trigger URL itself,
-    so that no trigger is actually fired during the test.
-
-    The request uses a 10 second timeout, enforces TLS certificate
-    verification and sends a ``User-Agent`` header taken from the
-    ``SZ_USER_AGENT`` environment variable, falling back to ``Bazarr``.
-    Debug information about the test is written to the application log.
-
-    All failure conditions, including a missing configuration, HTTP error
-    statuses and network-level problems such as refused connections, DNS
-    resolution failures and timeouts, are translated into human-readable
-    messages intended to be displayed to the user. No exception is
-    propagated to the caller.
-
-    :return: A tuple whose first element indicates whether the connection
-        test succeeded and whose second element is a descriptive message
-        explaining the outcome or the reason for failure.
-    """
-    try:
-        webhook_url = _get_webhook_url()
-        auth = _get_webhook_auth()
-        
-        logging.debug(f"BAZARR webhook test - URL: {webhook_url}")
-        logging.debug(f"BAZARR webhook test - Auth: {auth is not None}")
-        
-        if not webhook_url:
-            logging.debug("BAZARR webhook test - No URL configured")
-            return False, "External webhook not configured. Please enter a webhook URL and save your settings."
-
-        # Test with stats endpoint if it looks like Autopulse, otherwise test the main URL
-        test_url = webhook_url
-        if '/triggers/' in webhook_url:
-            # For Autopulse, test the stats endpoint instead
-            base_url = webhook_url.split('/triggers/')[0]
-            test_url = f"{base_url}/stats"
-        
-        headers = {'User-Agent': os.environ.get("SZ_USER_AGENT", 'Bazarr')}
-        
-        logging.debug(f"BAZARR testing external webhook: {test_url}")
-        
-        response = requests.get(
-            test_url,
-            auth=auth,
-            headers=headers,
-            timeout=10,
-            verify=True
-        )
-        
-        if response.status_code == 200:
-            return True, "External webhook connection successful"
-        elif response.status_code == 401:
-            return False, "External webhook authentication failed (401). Check your username and password."
-        elif response.status_code == 400:
-            return False, "External webhook bad request (400). Check your webhook URL and credentials."
-        else:
-            return False, f"External webhook connection failed with status {response.status_code}. Check your webhook configuration."
-            
-    except requests.exceptions.ConnectionError as e:
-        error_msg = str(e)
-        if 'Connection refused' in error_msg:
-            return False, "External webhook connection refused. If using 'localhost', try using the Docker container name instead."
-        elif 'Name or service not known' in error_msg or 'nodename nor servname provided' in error_msg or 'Name does not resolve' in error_msg or 'NameResolutionError' in error_msg:
-            return False, "External webhook hostname not found. Check your webhook URL for typos or incorrect container name."
-        else:
-            return False, f"External webhook connection error: {error_msg}"
-    except requests.exceptions.Timeout:
-        return False, "External webhook connection timed out. Check if the service is running and accessible."
-    except requests.exceptions.RequestException as e:
-        return False, f"External webhook connection failed: {str(e)}"
-    except Exception as e:
-        return False, f"External webhook connection error: {str(e)}"
 
 
 def _get_webhook_url() -> str | None:

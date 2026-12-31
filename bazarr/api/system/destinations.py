@@ -42,6 +42,8 @@ class Destinations(Resource):
             return repository.create_destination(
                 kind=body.get('kind'), name=body.get('name'), config=body.get('config'), events=body.get('events'),
                 enabled=body.get('enabled', True)), 201
+        except repository.DestinationExists as error:
+            return {'message': str(error)}, 409
         except ValueError as error:
             return {'message': str(error)}, 400
 
@@ -52,6 +54,8 @@ class Destinations(Resource):
         destination_id = id_parser.parse_args()['id']
         try:
             destination = repository.update_destination(destination_id, _json_object(DESTINATION_FIELDS))
+        except repository.DestinationExists as error:
+            return {'message': str(error)}, 409
         except ValueError as error:
             return {'message': str(error)}, 400
         if destination is None:

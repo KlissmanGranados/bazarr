@@ -43,7 +43,7 @@ else:
 from app.database import (System, database, update, migrate_db, create_db_revision, upgrade_languages_profile_values,
                           fix_languages_profiles_with_duplicate_ids, fix_code3_languages_in_languages_profiles)  # noqa E402
 from app.notifier import update_notifier  # noqa E402
-from app.events.migration import migrate_legacy_notifiers  # noqa E402
+from app.events.migration import migrate_legacy_notifiers, migrate_media_server_destinations  # noqa E402
 from languages.get_languages import load_language_in_db  # noqa E402
 from app.jobs_queue import jobs_queue  # noqa E402
 from app.signalr_client import sonarr_signalr_client, radarr_signalr_client  # noqa E402
@@ -84,6 +84,7 @@ fix_code3_languages_in_languages_profiles()
 
 update_notifier()
 migrate_legacy_notifiers()
+migrate_media_server_destinations()
 
 jobs_queue_thread = Thread(target=jobs_queue.consume_jobs_pending_queue)
 jobs_queue_thread.daemon = True

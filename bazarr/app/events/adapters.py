@@ -1,12 +1,16 @@
 # coding=utf-8
 """Destination kinds. A new kind subclasses Adapter and is passed to register()."""
 
+import base64
 import json
+import os
 import re
-from urllib.parse import quote, urlsplit
+from urllib.parse import quote, urlencode, urlsplit
 
 import requests
 from apprise import Apprise, AppriseAsset
+
+from app.config import settings
 
 from .catalog import EVENTS
 from .event import Event
@@ -27,6 +31,7 @@ def register(adapter):
 class Adapter:
     kind = None
     media_server = False  # media-server and scan kinds only receive subtitle file events
+    single = False  # at most one destination of this kind
 
     def applies(self, event_id: str) -> bool:
         return not self.media_server or EVENTS[event_id].media_server
@@ -42,6 +47,14 @@ class Adapter:
     def send(self, config: dict, event: Event) -> None:
         """Deliver the event, raising on failure."""
         raise NotImplementedError
+
+    def test(self, config: dict, event: Event) -> None:
+        """Check the configuration, saved or not, raising on failure."""
+        self.send(config, event)
+
+    def endpoint(self, config: dict) -> dict:
+        """The configuration whose URL a failure names."""
+        return config
 
 
 def _require_url(config, http_only=False):
@@ -117,13 +130,26 @@ class WebhookAdapter(Adapter):
         _optional_string(config, 'method')
         _optional_string(config, 'body')
         _optional_boolean(config, 'skip_manual')
+        _optional_boolean(config, 'media_query')
+        if config.get('media_query') and (config.get('method') or 'POST').upper() != 'GET':
+            raise ValueError('A webhook that sends the media in the query string must use GET')
         if (config.get('method') or 'POST').upper() not in self.methods:
             raise ValueError(f'The method must be one of: {", ".join(self.methods)}')
         headers = config.get('headers') or {}
         if not isinstance(headers, dict) or not all(isinstance(value, str) for value in headers.values()):
             raise ValueError('"headers" must be an object with string values')
 
+    def accepts(self, event, config):
+        # The former external webhook was called for a requested extraction, not for the ones the flow makes to
+        # get a translation source: only the requested one names its track.
+        if config.get('media_query') and event.name == 'subtitle.extracted' and 'embedded_track_id' not in event.extra:
+            return False
+        return super().accepts(event, config)
+
     def send(self, config, event):
+        if config.get('media_query'):
+            _send_media_query(config, event)
+            return
         variables = event.variables()
 
         def render(template, encode):
@@ -149,6 +175,151 @@ class WebhookAdapter(Adapter):
                  headers=headers, data=body.encode('utf-8'))
 
 
+def _media_query_parameters(event: Event) -> dict:
+    """The query parameters of the former external webhook, with the values it used for each action."""
+    from utilities.path_mappings import path_mappings
+
+    movie = event.media_type == 'movie'
+    media_type = 'movie' if movie else 'series'
+    subtitle_path = event.subtitle_path or ''
+    if event.name == 'subtitle.deleted':
+        language = f"{event.language or ''}{':hi' if event.hi else ':forced' if event.forced else ''}"
+        if subtitle_path:  # deletions were reported with the Sonarr/Radarr path of the subtitle
+            reverse = path_mappings.path_replace_reverse_movie if movie else path_mappings.path_replace_reverse
+            subtitle_path = reverse(subtitle_path)
+    elif event.name == 'subtitle.extracted':
+        from subtitles.embedded import _language_from_alpha2
+
+        media_type = 'movie' if movie else 'episode'
+        language = str(_language_from_alpha2(event.language)) if event.language else ''
+    else:
+        language = event._language_name() or ''
+    media_path = event.video_path or ''
+    return {'path': os.path.dirname(media_path), 'action_type': 'delete' if event.name == 'subtitle.deleted' else 'add',
+            'language': language, 'media_type': media_type, 'subtitle_path': subtitle_path, 'media_path': media_path}
+
+
+def _send_media_query(config: dict, event: Event) -> None:
+    from utilities.autopulse_webhook import _make_webhook_request
+
+    headers = {'User-Agent': os.environ.get('SZ_USER_AGENT', 'Bazarr'), **(config.get('headers') or {})}
+    response = _make_webhook_request(f"{config['url']}?{urlencode(_media_query_parameters(event))}", None, headers)
+    if not 200 <= response.status_code < 300:
+        raise requests.HTTPError(f'HTTP {response.status_code}', response=response)
+
+
+def basic_authorization(username: str, password: str) -> str:
+    """The Authorization header requests builds from a username and a password."""
+    credentials = f'{username}:{password}'
+    try:
+        encoded = credentials.encode('latin-1')
+    except UnicodeEncodeError:
+        encoded = credentials.encode('utf-8')
+    return f'Basic {base64.b64encode(encoded).decode()}'
+
+
+def _media_record(event: Event):
+    """The ids the media servers find an item by, or None when the media is not in the database."""
+    import app.database as db
+
+    if event.media_type == 'movie':
+        statement = db.select(db.TableMovies.imdbId, db.TableMovies.tmdbId)\
+            .where(db.TableMovies.radarrId == event.radarr_id)
+    else:
+        statement = db.select(db.TableShows.imdbId, db.TableShows.tvdbId, db.TableEpisodes.season,
+                              db.TableEpisodes.episode)\
+            .select_from(db.TableEpisodes)\
+            .join(db.TableShows, db.TableShows.sonarrSeriesId == db.TableEpisodes.sonarrSeriesId)\
+            .where(db.TableEpisodes.sonarrEpisodeId == event.episode_id)
+    return db.database.execute(statement).first()
+
+
+class MediaServerAdapter(Adapter):
+    """A server connected in its own settings: the destination only decides which events reach it."""
+    media_server = True
+    single = True
+    # a new subtitle file from these also moves the item to "recently added", where the server supports it
+    added_events = ('subtitle.downloaded', 'subtitle.upgraded', 'subtitle.uploaded')
+
+    def accepts(self, event, config):
+        media_id = event.radarr_id if event.media_type == 'movie' else event.episode_id
+        return super().accepts(event, config) and media_id is not None
+
+    def validate(self, config):
+        if config:
+            raise ValueError(f'{self.kind} destinations use the connection saved in the settings: "config" is empty')
+
+
+class PlexAdapter(MediaServerAdapter):
+    kind = 'plex'
+
+    def send(self, config, event):
+        if not settings.general.use_plex:
+            return
+        from plex import operations
+
+        movie = event.media_type == 'movie'
+        refresh = settings.plex.update_movie_library if movie else settings.plex.update_series_library
+        set_added = event.name in self.added_events and (
+            settings.plex.set_movie_added if movie else settings.plex.set_episode_added)
+        metadata = _media_record(event) if refresh or set_added else None
+        if metadata is None:
+            return
+        if movie:
+            if set_added:
+                operations.plex_set_movie_added_date_now(metadata)
+            if refresh:
+                operations.plex_refresh_item(metadata.imdbId, is_movie=True)
+        else:
+            if refresh:
+                operations.plex_refresh_item(metadata.imdbId, is_movie=False, season=metadata.season,
+                                             episode=metadata.episode)
+            if set_added:
+                operations.plex_set_episode_added_date_now(metadata)
+
+    def test(self, config, event):
+        from plex.operations import get_plex_server
+
+        get_plex_server()
+
+    def endpoint(self, config):
+        url = settings.plex.server_url
+        if settings.plex.auth_method != 'oauth':
+            url = f"{'https' if settings.plex.ssl else 'http'}://{settings.plex.ip}:{settings.plex.port}"
+        return {'url': url}
+
+
+class JellyfinAdapter(MediaServerAdapter):
+    kind = 'jellyfin'
+
+    def send(self, config, event):
+        if not settings.general.use_jellyfin:
+            return
+        movie = event.media_type == 'movie'
+        if not (settings.jellyfin.update_movie_library if movie else settings.jellyfin.update_series_library):
+            return
+        metadata = _media_record(event)
+        if metadata is None:
+            return
+        from jellyfin import operations
+
+        if movie:
+            operations.jellyfin_refresh_item(metadata.imdbId, is_movie=True, tmdb_id=metadata.tmdbId)
+        else:
+            operations.jellyfin_refresh_item(metadata.imdbId, is_movie=False, season=metadata.season,
+                                             episode=metadata.episode, tvdb_id=metadata.tvdbId)
+
+    def test(self, config, event):
+        from jellyfin.operations import jellyfin_server_info
+
+        if not (settings.jellyfin.url and settings.jellyfin.apikey):
+            raise DeliveryError('Jellyfin is not configured')
+        jellyfin_server_info()
+
+    def endpoint(self, config):
+        return {'url': settings.jellyfin.url}
+
+
 class AutoscanAdapter(Adapter):
     kind = 'autoscan'
     media_server = True
@@ -172,3 +343,5 @@ class AutoscanAdapter(Adapter):
 register(AppriseAdapter())
 register(WebhookAdapter())
 register(AutoscanAdapter())
+register(PlexAdapter())
+register(JellyfinAdapter())

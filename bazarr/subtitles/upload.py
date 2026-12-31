@@ -32,8 +32,6 @@ from subtitles.processing import ProcessSubtitlesResult
 
 from .sync import sync_subtitles
 from .post_processing import postprocessing
-from plex.operations import plex_set_movie_added_date_now, plex_set_episode_added_date_now, plex_refresh_item
-from jellyfin.operations import jellyfin_refresh_item
 
 
 def _get_profile_original_format(profile_id):
@@ -235,27 +233,9 @@ def manual_upload_subtitle(path, language, forced, hi, media_type, subtitle, fil
             history_log(4, sonarrSeriesId, sonarrEpisodeId, result, fake_provider=provider,
                         fake_score=MAX_SCORES['episode'])
             publish('subtitle.uploaded', 'episode', sonarrEpisodeId, **event_fields)
-            if settings.general.use_plex:
-                if settings.plex.update_series_library:
-                    plex_refresh_item(episode_metadata.imdbId, is_movie=False,
-                                      season=episode_metadata.season, episode=episode_metadata.episode)
-                if settings.plex.set_episode_added:
-                    plex_set_episode_added_date_now(episode_metadata)
-            if settings.general.use_jellyfin and settings.jellyfin.update_series_library:
-                jellyfin_refresh_item(episode_metadata.imdbId, is_movie=False,
-                                      season=episode_metadata.season, episode=episode_metadata.episode,
-                                      tvdb_id=episode_metadata.tvdbId)
         else:
             store_subtitles_movie(radarrId)
             history_log_movie(4, radarrId, result, fake_provider=provider, fake_score=MAX_SCORES['movie'])
             publish('subtitle.uploaded', 'movie', radarrId, **event_fields)
-            if settings.general.use_plex:
-                if settings.plex.update_movie_library:
-                    plex_refresh_item(movie_metadata.imdbId, is_movie=True)
-                if settings.plex.set_movie_added:
-                    plex_set_movie_added_date_now(movie_metadata)
-            if settings.general.use_jellyfin and settings.jellyfin.update_movie_library:
-                jellyfin_refresh_item(movie_metadata.imdbId, is_movie=True,
-                                      tmdb_id=movie_metadata.tmdbId)
 
     return '', 204

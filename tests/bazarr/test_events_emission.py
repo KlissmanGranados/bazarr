@@ -36,7 +36,7 @@ def quiet_processing(monkeypatch, tmp_path, media_records):
         monkeypatch.setitem(settings.general, key, value)
     monkeypatch.setitem(settings.subsync, "use_subsync", False)
     monkeypatch.setattr(processing, "postprocessing", lambda args, path: commands.append(args))
-    for name in ("notify_sonarr", "notify_radarr", "call_external_webhook", "event_stream"):
+    for name in ("notify_sonarr", "notify_radarr", "event_stream"):
         monkeypatch.setattr(processing, name, lambda *a, **kw: None)
     monkeypatch.setattr(processing, "event_tracker", mock.MagicMock())
 
@@ -215,9 +215,8 @@ def test_deleting_a_file_publishes_deleted(monkeypatch, emitted, tmp_path, media
 
     path = tmp_path / "v.es.srt"
     path.write_text("x")
-    monkeypatch.setattr(delete, "database", media_records)
     for name in ("store_subtitles", "store_subtitles_movie", "history_log", "history_log_movie", "event_stream",
-                 "notify_sonarr", "notify_radarr", "call_external_webhook"):
+                 "notify_sonarr", "notify_radarr"):
         monkeypatch.setattr(delete, name, lambda *a, **kw: None)
     for key in ("use_plex", "use_jellyfin"):
         monkeypatch.setitem(settings.general, key, False)

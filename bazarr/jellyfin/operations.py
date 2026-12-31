@@ -21,11 +21,15 @@ def get_jellyfin_client(url: str = None, apikey: str = None) -> JellyfinClient:
     return JellyfinClient(url, apikey)
 
 
+def jellyfin_server_info(url: str = None, apikey: str = None) -> dict:
+    """Ask the server, the saved one by default, about itself. Raises when it cannot be reached."""
+    return get_jellyfin_client(url, apikey).get_system_info()
+
+
 def jellyfin_test_connection(url: str = None, apikey: str = None) -> dict:
     """Test connectivity to a Jellyfin server. Returns server info or error."""
     try:
-        client = get_jellyfin_client(url, apikey)
-        info = client.get_system_info()
+        info = jellyfin_server_info(url, apikey)
         return {
             'success': True,
             'server_name': info.get('ServerName', ''),

@@ -2,9 +2,9 @@
 """
 Tests for the external webhook and Autopulse helpers in utilities/autopulse_webhook.py.
 
-Covers the fix in commit fe6092c19 (None values in call_external_webhook), config
-generation from the Autopulse template, webhook URL and auth resolution, and path
-rewrite detection. The last two xfail cases document defects found while writing
+The webhook call itself is a destination now (see test_media_server_destinations.py).
+Covers config generation from the Autopulse template, webhook URL and auth
+resolution, and path rewrite detection. The last two xfail cases document defects found while writing
 these tests; they are strict, so they will fail loudly once the code is fixed.
 """
 from types import SimpleNamespace
@@ -45,93 +45,6 @@ def settings():
 
 def _query_of(url):
     return parse_qs(urlsplit(url).query, keep_blank_values=True)
-
-
-# call_external_webhook
-
-def test_call_external_webhook_sends_empty_strings_for_none_values(settings):
-    """Regression for fe6092c19: None values must not break the request."""
-    with mock.patch.object(aw, "_make_webhook_request") as request:
-        request.return_value = mock.Mock(status_code=200)
-
-        aw.call_external_webhook(
-            subtitle_path=None, media_path=None, language=None, media_type=None, action_type=None
-        )
-
-    request.assert_called_once()
-    assert _query_of(request.call_args.args[0]) == {
-        "path": [""],
-        "action_type": [""],
-        "language": [""],
-        "media_type": [""],
-        "subtitle_path": [""],
-        "media_path": [""],
-    }
-
-
-def test_call_external_webhook_sends_parent_directory_of_media(settings):
-    with mock.patch.object(aw, "_make_webhook_request") as request:
-        request.return_value = mock.Mock(status_code=200)
-
-        aw.call_external_webhook(
-            subtitle_path="/media/tv/show/ep.en.srt",
-            media_path="/media/tv/show/ep.mkv",
-            language="en",
-            media_type="series",
-            action_type="download",
-        )
-
-    query = _query_of(request.call_args.args[0])
-    assert query["path"] == ["/media/tv/show"]
-    assert query["media_path"] == ["/media/tv/show/ep.mkv"]
-    assert query["subtitle_path"] == ["/media/tv/show/ep.en.srt"]
-    assert query["language"] == ["en"]
-    assert query["media_type"] == ["series"]
-    assert query["action_type"] == ["download"]
-
-
-def test_call_external_webhook_passes_basic_auth_when_configured(settings):
-    settings.general["external_webhook_username"] = "user"
-    settings.general["external_webhook_password"] = "secret"
-
-    with mock.patch.object(aw, "_make_webhook_request") as request:
-        request.return_value = mock.Mock(status_code=200)
-        aw.call_external_webhook(None, "/media/x.mkv", "en", "movie", "download")
-
-    assert request.call_args.args[1] == ("user", "secret")
-
-
-def test_call_external_webhook_does_nothing_when_disabled(settings):
-    settings.general["use_external_webhook"] = False
-
-    with mock.patch.object(aw, "_make_webhook_request") as request:
-        aw.call_external_webhook(None, "/media/x.mkv", "en", "movie", "download")
-
-    request.assert_not_called()
-
-
-def test_call_external_webhook_does_nothing_without_url(settings):
-    settings.general["external_webhook_url"] = "   "
-
-    with mock.patch.object(aw, "_make_webhook_request") as request:
-        aw.call_external_webhook(None, "/media/x.mkv", "en", "movie", "download")
-
-    request.assert_not_called()
-
-
-def test_call_external_webhook_swallows_request_errors(settings):
-    with mock.patch.object(aw, "_make_webhook_request", side_effect=requests.exceptions.ConnectionError("down")):
-        # Must not raise: webhook failures should never break subtitle processing.
-        aw.call_external_webhook(None, "/media/x.mkv", "en", "movie", "download")
-
-
-@pytest.mark.parametrize("status_code", [200, 400, 401, 500])
-def test_call_external_webhook_handles_every_status_code(settings, status_code):
-    with mock.patch.object(aw, "_make_webhook_request") as request:
-        request.return_value = mock.Mock(status_code=status_code)
-        aw.call_external_webhook(None, "/media/x.mkv", "en", "movie", "download")
-
-    request.assert_called_once()
 
 
 # URL and auth resolution
@@ -380,26 +293,3 @@ def test_inject_rewrite_config_is_noop_without_rewrite():
     text = '[triggers.bazarr]\ntype = "bazarr"\n[targets.plex]\nurl = "x"\n'
 
     assert aw._inject_rewrite_config(text, aw._empty_rewrite_config()) == text
-
-
-# Connectivity test helper
-
-@pytest.mark.parametrize(
-    "status_code, expected_success",
-    [(200, True), (401, False), (400, False), (503, False)],
-)
-def test_webhook_connection_maps_status_codes(settings, status_code, expected_success):
-    with mock.patch.object(aw.requests, "get", return_value=mock.Mock(status_code=status_code)) as get:
-        success, _message = aw.test_external_webhook_connection()
-
-    assert success is expected_success
-    assert get.call_args.args[0] == "http://autopulse:2875/stats"
-
-
-def test_webhook_connection_reports_missing_url(settings):
-    settings.general["use_external_webhook"] = False
-
-    success, message = aw.test_external_webhook_connection()
-
-    assert success is False
-    assert "not configured" in message
