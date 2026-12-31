@@ -17,8 +17,9 @@ import {
   useFlowStatus,
 } from "@/apis/hooks";
 import { Action, GroupTable } from "@/components";
+import { FlowStatusCell } from "@/components/bazarr/FlowStatusCell";
+import { FlowStatusContext } from "@/components/bazarr/flowStatusContext";
 import { useOpenedBadge } from "@/components/bazarr/useOpenedBadge";
-import FlowStatusBadge from "@/components/FlowStatusBadge";
 import { AudioLanguageModal } from "@/components/forms/AudioLanguageForm";
 import { EpisodeHistoryModal } from "@/components/modals";
 import { EpisodeSearchModal } from "@/components/modals/ManualSearchModal";
@@ -201,9 +202,8 @@ const Table = forwardRef<TableInstance<Item.Episode> | null, Props>(
           header: "Flow status",
           id: "flowStatus",
           cell: ({ row: { original } }) => (
-            <FlowStatusBadge
-              status={flowStatusById.get(original.sonarrEpisodeId)}
-              now={flowStatusAt || undefined}
+            <FlowStatusCell
+              id={original.sonarrEpisodeId}
               {...badgeProps(original.sonarrEpisodeId)}
             />
           ),
@@ -277,8 +277,6 @@ const Table = forwardRef<TableInstance<Item.Episode> | null, Props>(
         seriesAudioOverride,
         disabled,
         download,
-        flowStatusAt,
-        flowStatusById,
         modals,
         SubtitlesCell,
       ],
@@ -297,21 +295,33 @@ const Table = forwardRef<TableInstance<Item.Episode> | null, Props>(
       tableRef?.current?.setExpanded(() => ({ [`season:${maxSeason}`]: true }));
     }, [tableRef, maxSeason]);
 
+    // Through a context, so a status refresh does not rebuild the columns.
+    const statuses = useMemo(
+      () => ({
+        status: (id?: number) =>
+          id === undefined ? undefined : flowStatusById.get(id),
+        now: flowStatusAt || undefined,
+      }),
+      [flowStatusById, flowStatusAt],
+    );
+
     return (
-      <GroupTable
-        columns={columns}
-        data={episodes ?? []}
-        instanceRef={tableRef}
-        onAllRowsExpandedChanged={onAllRowsExpandedChanged}
-        initialState={{
-          sorting: [
-            { id: "season", desc: true },
-            { id: "episode", desc: true },
-          ],
-          grouping: ["season"],
-        }}
-        tableStyles={{ emptyText: "No Episode Found For This Series" }}
-      ></GroupTable>
+      <FlowStatusContext.Provider value={statuses}>
+        <GroupTable
+          columns={columns}
+          data={episodes ?? []}
+          instanceRef={tableRef}
+          onAllRowsExpandedChanged={onAllRowsExpandedChanged}
+          initialState={{
+            sorting: [
+              { id: "season", desc: true },
+              { id: "episode", desc: true },
+            ],
+            grouping: ["season"],
+          }}
+          tableStyles={{ emptyText: "No Episode Found For This Series" }}
+        ></GroupTable>
+      </FlowStatusContext.Provider>
     );
   },
 );

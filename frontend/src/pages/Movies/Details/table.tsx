@@ -4,10 +4,11 @@ import { faEllipsis, faSearch } from "@fortawesome/free-solid-svg-icons";
 import { isString } from "lodash";
 import { useMovieSubtitleModification } from "@/apis/hooks";
 import { Action } from "@/components";
+import { FlowStatusCell } from "@/components/bazarr/FlowStatusCell";
+import { FlowStatusContext } from "@/components/bazarr/flowStatusContext";
 import Language from "@/components/bazarr/Language";
 import SubtitleOrigin from "@/components/bazarr/SubtitleOrigin";
 import { useOpenedBadge } from "@/components/bazarr/useOpenedBadge";
-import FlowStatusBadge from "@/components/FlowStatusBadge";
 import SubtitleToolsMenu from "@/components/SubtitleToolsMenu";
 import { AppColumnDef as ColumnDef } from "@/components/tables/features";
 import SimpleTable from "@/components/tables/SimpleTable";
@@ -28,87 +29,95 @@ const isSubtitleTrack = (path: string | undefined | null) =>
 const isSubtitleMissing = (path: string | undefined | null) =>
   path === missingText;
 
+interface CodeCellProps {
+  item: Subtitle;
+  movie: Item.Movie | null;
+  disabled?: boolean;
+}
+
+// Defined outside the table: a component created inside it would be a new one
+// on every render, and its open menu would close when the flow status refreshes.
+const CodeCell = React.memo(({ item, movie, disabled }: CodeCellProps) => {
+  const { download, remove } = useMovieSubtitleModification();
+  const { code2, path, hi, forced, id } = item;
+
+  const { radarrId, title } = movie ?? {};
+
+  const selections = useMemo(() => {
+    const list: FormType.ModifySubtitle[] = [];
+
+    if (radarrId !== undefined && !isSubtitleMissing(path)) {
+      list.push({
+        type: "movie",
+        path: isSubtitleTrack(path) ? null : (path as string),
+        id: radarrId,
+        subtitlesId: id,
+        language: code2,
+        mediaTitle: title,
+        forced: toPython(forced),
+        hi: toPython(hi),
+      });
+    }
+
+    return list;
+  }, [code2, path, forced, hi, id, radarrId, title]);
+
+  if (movie === null) {
+    return null;
+  }
+
+  if (isSubtitleMissing(path)) {
+    return (
+      <Action
+        label="Search Subtitle"
+        icon={faSearch}
+        disabled={disabled}
+        loading={download.isPending}
+        onClick={async () => {
+          await download.mutateAsync({
+            radarrId: movie.radarrId,
+            form: {
+              language: code2,
+              forced,
+              hi,
+            },
+          });
+        }}
+      ></Action>
+    );
+  }
+
+  return (
+    <SubtitleToolsMenu
+      selections={selections}
+      onAction={async (action) => {
+        if (action === "delete" && path) {
+          await remove.mutateAsync({
+            radarrId: movie.radarrId,
+            form: {
+              language: code2,
+              forced,
+              hi,
+              path,
+            },
+          });
+        } else if (action === "search") {
+          throw new Error("This shouldn't happen, please report the bug");
+        }
+      }}
+    >
+      <Action label="Subtitle Actions" icon={faEllipsis}></Action>
+    </SubtitleToolsMenu>
+  );
+});
+
 const Table: FunctionComponent<Props> = ({
   movie,
   disabled,
   flowStatus,
   flowStatusAt,
 }) => {
-  const { download, remove } = useMovieSubtitleModification();
   const badgeProps = useOpenedBadge();
-
-  const CodeCell = React.memo(({ item }: { item: Subtitle }) => {
-    const { code2, path, hi, forced, id } = item;
-
-    const { radarrId, title } = movie ?? {};
-
-    const selections = useMemo(() => {
-      const list: FormType.ModifySubtitle[] = [];
-
-      if (radarrId !== undefined && !isSubtitleMissing(path)) {
-        list.push({
-          type: "movie",
-          path: isSubtitleTrack(path) ? null : (path as string),
-          id: radarrId,
-          subtitlesId: id,
-          language: code2,
-          mediaTitle: title,
-          forced: toPython(forced),
-          hi: toPython(hi),
-        });
-      }
-
-      return list;
-    }, [code2, path, forced, hi, id, radarrId, title]);
-
-    if (movie === null) {
-      return null;
-    }
-
-    if (isSubtitleMissing(path)) {
-      return (
-        <Action
-          label="Search Subtitle"
-          icon={faSearch}
-          disabled={disabled}
-          loading={download.isPending}
-          onClick={async () => {
-            await download.mutateAsync({
-              radarrId: movie.radarrId,
-              form: {
-                language: code2,
-                forced,
-                hi,
-              },
-            });
-          }}
-        ></Action>
-      );
-    }
-
-    return (
-      <SubtitleToolsMenu
-        selections={selections}
-        onAction={async (action) => {
-          if (action === "delete" && path) {
-            await remove.mutateAsync({
-              radarrId: movie.radarrId,
-              form: {
-                language: code2,
-                forced,
-                hi,
-                path,
-              },
-            });
-          } else if (action === "search") {
-            throw new Error("This shouldn't happen, please report the bug");
-          }
-        }}
-      >
-        <Action label="Subtitle Actions" icon={faEllipsis}></Action>
-      </SubtitleToolsMenu>
-    );
-  });
 
   const columns = useMemo<ColumnDef<Subtitle>[]>(
     () => [
@@ -175,23 +184,17 @@ const Table: FunctionComponent<Props> = ({
             ? isSubtitleMissing(row.original.path)
             : row.index === 0;
 
-          return shown ? (
-            <FlowStatusBadge
-              status={flowStatus}
-              now={flowStatusAt}
-              {...badgeProps(row.index)}
-            />
-          ) : null;
+          return shown ? <FlowStatusCell {...badgeProps(row.index)} /> : null;
         },
       },
       {
         id: "code2",
         cell: ({ row: { original } }) => {
-          return <CodeCell item={original} />;
+          return <CodeCell item={original} movie={movie} disabled={disabled} />;
         },
       },
     ],
-    [CodeCell, movie, flowStatus, flowStatusAt, badgeProps],
+    [movie, disabled, badgeProps],
   );
 
   const data: Subtitle[] = useMemo(() => {
@@ -204,12 +207,19 @@ const Table: FunctionComponent<Props> = ({
     return [...(movie?.subtitles ?? []), ...missing];
   }, [movie]);
 
+  const status = useMemo(
+    () => ({ status: () => flowStatus, now: flowStatusAt }),
+    [flowStatus, flowStatusAt],
+  );
+
   return (
-    <SimpleTable
-      columns={columns}
-      data={data}
-      tableStyles={{ emptyText: "No subtitles found for this movie" }}
-    ></SimpleTable>
+    <FlowStatusContext.Provider value={status}>
+      <SimpleTable
+        columns={columns}
+        data={data}
+        tableStyles={{ emptyText: "No subtitles found for this movie" }}
+      ></SimpleTable>
+    </FlowStatusContext.Provider>
   );
 };
 

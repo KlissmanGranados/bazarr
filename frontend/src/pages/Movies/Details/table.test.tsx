@@ -1,3 +1,4 @@
+import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vitest } from "vitest";
 import { useMovieSubtitleModification } from "@/apis/hooks";
 import { useShowOnlyDesired } from "@/apis/hooks/site";
@@ -104,6 +105,27 @@ describe("MovieDetailsTable", () => {
     expect(screen.getByText("Origin")).toBeInTheDocument();
     expect(screen.getByText("Translated")).toBeInTheDocument();
     expect(screen.getByText("In the video file")).toBeInTheDocument();
+  });
+
+  it("keeps the subtitle actions menu open when the flow status refreshes", async () => {
+    mockUseMovieSubtitleModification.mockReturnValue({
+      download: { mutateAsync: vitest.fn(), isPending: false },
+      remove: { mutateAsync: vitest.fn(), isPending: false },
+      upload: { mutateAsync: vitest.fn(), isPending: false },
+    } as unknown as ReturnType<typeof useMovieSubtitleModification>);
+    mockUseShowOnlyDesired.mockReturnValue(false);
+    mockUseProfileItemsToLanguages.mockReturnValue([]);
+    const { rerender } = customRender(<Table movie={movie} flowStatusAt={1} />);
+
+    await userEvent.click(
+      screen.getAllByRole("button", { name: "Subtitle Actions" })[0],
+    );
+    expect(await screen.findByText("Actions")).toBeInTheDocument();
+
+    // A refresh of the status re-renders the table with new props.
+    rerender(<Table movie={movie} flowStatusAt={2} />);
+
+    expect(screen.getByText("Actions")).toBeInTheDocument();
   });
 
   it("renders external and embedded subtitles", () => {
