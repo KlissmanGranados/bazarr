@@ -1,4 +1,5 @@
 import { FunctionComponent, useCallback } from "react";
+import { useTranslation } from "react-i18next";
 import { Badge, Container, Group, Stack } from "@mantine/core";
 import { useDocumentTitle } from "@mantine/hooks";
 import { useModals } from "@mantine/modals";
@@ -17,6 +18,7 @@ import { Environment } from "@/utilities";
 import Table from "./table";
 
 const SystemLogsView: FunctionComponent = () => {
+  const { t } = useTranslation();
   const logs = useSystemLogs();
   const { isFetching, data, refetch } = logs;
 
@@ -26,7 +28,7 @@ const SystemLogsView: FunctionComponent = () => {
     window.open(`${Environment.baseUrl}/bazarr.log`);
   }, []);
 
-  useDocumentTitle(`Logs - ${useInstanceName()} (System)`);
+  useDocumentTitle(`${t("Logs")} - ${useInstanceName()} (${t("System")})`);
 
   const { data: settings } = useSystemSettings();
   const modals = useModals();
@@ -41,7 +43,7 @@ const SystemLogsView: FunctionComponent = () => {
       ["E", "I/E"],
     ];
     const filterStr = filters[excludeIndex][includeIndex];
-    const debugStr = settings?.general.debug ? "Debug" : "";
+    const debugStr = settings?.general.debug ? t("Debug") : "";
     const spaceStr = debugStr !== "" && filterStr !== "" ? " " : "";
     const suffixStr = debugStr + spaceStr + filterStr;
     return suffixStr;
@@ -55,26 +57,31 @@ const SystemLogsView: FunctionComponent = () => {
     };
 
     const id = modals.openModal({
-      title: "Set Log Debug and Filter Options",
+      title: t("Set Log Debug and Filter Options"),
       children: (
         <LayoutModal callbackModal={callbackModal}>
           <Stack>
-            <Check label="Debug" settingKey="settings-general-debug"></Check>
-            <Message>Debug logging should only be enabled temporarily</Message>
+            <Check
+              label={t("Debug")}
+              settingKey="settings-general-debug"
+            ></Check>
+            <Message>
+              {t("Debug logging should only be enabled temporarily")}
+            </Message>
             <Text
-              label="Include Filter"
+              label={t("Include Filter")}
               settingKey="settings-log-include_filter"
             ></Text>
             <Text
-              label="Exclude Filter"
+              label={t("Exclude Filter")}
               settingKey="settings-log-exclude_filter"
             ></Text>
             <Check
-              label="Use Regular Expressions (Regex)"
+              label={t("Use Regular Expressions (Regex)")}
               settingKey="settings-log-use_regex"
             ></Check>
             <Check
-              label="Ignore Case"
+              label={t("Ignore Case")}
               settingKey="settings-log-ignore_case"
             ></Check>
           </Stack>
@@ -93,17 +100,17 @@ const SystemLogsView: FunctionComponent = () => {
               icon={faSync}
               onClick={() => refetch()}
             >
-              Refresh
+              {t("Refresh")}
             </Toolbox.Button>
             <Toolbox.Button icon={faDownload} onClick={download}>
-              Download
+              {t("Download")}
             </Toolbox.Button>
             <Toolbox.Button
               loading={isPending}
               icon={faTrash}
               onClick={() => mutate()}
             >
-              Empty
+              {t("Empty")}
             </Toolbox.Button>
             <Toolbox.Button
               loading={isPending}
@@ -119,7 +126,7 @@ const SystemLogsView: FunctionComponent = () => {
                 )
               }
             >
-              Filter
+              {t("Filter")}
             </Toolbox.Button>
           </Group>
         </Toolbox>

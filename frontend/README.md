@@ -100,3 +100,12 @@ Builds the app in production mode and save to the `build` folder.
 Format code for all files in `frontend` folder
 
 This command will be automatically triggered before any commits to git. Run manually if you modify `.prettierignore` or `.prettierrc`.
+
+## Translations
+
+The interface language is set in Settings > Application > UI; by default it follows the browser.
+
+- Write the text in English inside `t()`: the English text is the key, and it shows when a translation is missing. Use `t` from `useTranslation()` in components and `t` from `@/i18n` in other functions. Mark text in module-level constants with `msg()` and translate it where it is rendered.
+- Add the translation to a catalog in `src/i18n/locales/es/`. `src/i18n/catalog.test.ts` fails on text that is not translated, missing or unused keys, and placeholders that do not match.
+- To add a language, create `src/i18n/locales/<code>/`, list it in `src/i18n/index.ts`, and accept its code in the `general.ui_language` validator of `bazarr/app/config.py`.
+- Text produced by the backend (job names, logs, health messages) stays in English, except the fixed texts in `src/utilities/backendText.ts`.

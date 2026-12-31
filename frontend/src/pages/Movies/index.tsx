@@ -1,4 +1,5 @@
 import { FunctionComponent, useCallback, useMemo } from "react";
+import { Trans, useTranslation } from "react-i18next";
 import { Link } from "react-router";
 import { Anchor, Badge, Container, Tooltip } from "@mantine/core";
 import { useDocumentTitle } from "@mantine/hooks";
@@ -24,6 +25,7 @@ import { PosterCardSelection } from "@/components/cards";
 import FlowStatusBadge from "@/components/FlowStatusBadge";
 import { ItemEditModal } from "@/components/forms/ItemEditForm";
 import { AppColumnDef as ColumnDef } from "@/components/tables/features";
+import { msg } from "@/i18n";
 import { useModals } from "@/modules/modals";
 import ItemView from "@/pages/views/ItemView";
 import { BuildKey } from "@/utilities";
@@ -32,10 +34,10 @@ import MoviePosterCard from "./PosterCard";
 
 const moviesFilterConfig = {
   sortFields: [
-    { value: "title", label: "Name" },
-    { value: "profileId", label: "Profile" },
-    { value: "audioLanguage", label: "Audio" },
-    { value: "createdAtTimestamp", label: "Added" },
+    { value: "title", label: msg("Name") },
+    { value: "profileId", label: msg("Profile") },
+    { value: "audioLanguage", label: msg("Audio") },
+    { value: "createdAtTimestamp", label: msg("Added") },
   ],
   filters: {
     monitored: true,
@@ -54,13 +56,14 @@ const useMovieFlowColumns = (
   const ids = useMemo(() => movies.map((movie) => movie.radarrId), [movies]);
   const { byId, dataUpdatedAt } = useFlowStatus("movie", ids);
   const badgeProps = useOpenedBadge();
+  const { t } = useTranslation();
 
   return useMemo<ColumnDef<Item.Movie>[]>(
     () => [
       // Before the row actions, which stay last.
       ...columns.slice(0, -1),
       {
-        header: "Flow status",
+        header: t("Flow status"),
         id: "flowStatus",
         cell: ({ row: { original } }) => (
           <FlowStatusBadge
@@ -72,11 +75,12 @@ const useMovieFlowColumns = (
       },
       ...columns.slice(-1),
     ],
-    [columns, byId, dataUpdatedAt, badgeProps],
+    [columns, byId, dataUpdatedAt, badgeProps, t],
   );
 };
 
 const MovieView: FunctionComponent = () => {
+  const { t, i18n } = useTranslation();
   const modifyMovie = useMovieModification();
 
   const modals = useModals();
@@ -91,14 +95,16 @@ const MovieView: FunctionComponent = () => {
           },
         }) => (
           <Tooltip
-            label={monitored ? "Monitored in Radarr" : "Unmonitored in Radarr"}
+            label={
+              monitored ? t("Monitored in Radarr") : t("Unmonitored in Radarr")
+            }
           >
             <FontAwesomeIcon icon={monitored ? faBookmark : farBookmark} />
           </Tooltip>
         ),
       },
       {
-        header: "Name",
+        header: t("Name"),
         accessorKey: "title",
         cell: ({
           row: {
@@ -114,7 +120,7 @@ const MovieView: FunctionComponent = () => {
         },
       },
       {
-        header: "Audio",
+        header: t("Audio"),
         accessorKey: "audioLanguage",
         cell: ({
           row: {
@@ -125,7 +131,7 @@ const MovieView: FunctionComponent = () => {
         },
       },
       {
-        header: "Languages Profile",
+        header: t("Languages Profile"),
         accessorKey: "profileId",
         cell: ({
           row: {
@@ -141,7 +147,7 @@ const MovieView: FunctionComponent = () => {
         },
       },
       {
-        header: "Missing Subtitles",
+        header: t("Missing Subtitles"),
         accessorKey: "missingSubtitles",
         cell: ({
           row: {
@@ -156,7 +162,10 @@ const MovieView: FunctionComponent = () => {
                   color="warning"
                   key={uniqueId(`${BuildKey(v.code2, v.hi, v.forced)}_`)}
                 >
-                  <Language.Text span value={v}></Language.Text> missing
+                  <Trans
+                    i18nKey="<1></1> missing"
+                    components={{ 1: <Language.Text span value={v} /> }}
+                  />
                 </Badge>
               ))}
             </>
@@ -164,12 +173,14 @@ const MovieView: FunctionComponent = () => {
         },
       },
       {
-        header: "Added",
+        header: t("Added"),
         accessorKey: "createdAtTimestamp",
         cell: ({ row: { original } }) => (
           <>
             {original.createdAtTimestamp
-              ? new Date(original.createdAtTimestamp).toLocaleDateString()
+              ? new Date(original.createdAtTimestamp).toLocaleDateString(
+                  i18n.language === "en" ? undefined : i18n.language,
+                )
               : ""}
           </>
         ),
@@ -179,7 +190,7 @@ const MovieView: FunctionComponent = () => {
         cell: ({ row }) => {
           return (
             <Action
-              label="Edit Movie"
+              label={t("Edit Movie")}
               tooltip={{ position: "left" }}
               onClick={() =>
                 modals.openContextModal(
@@ -199,7 +210,7 @@ const MovieView: FunctionComponent = () => {
         },
       },
     ],
-    [modals, modifyMovie],
+    [modals, modifyMovie, t, i18n.language],
   );
 
   const renderPoster = useCallback(
@@ -225,7 +236,7 @@ const MovieView: FunctionComponent = () => {
     [modals, modifyMovie],
   );
 
-  useDocumentTitle(`Movies - ${useInstanceName()}`);
+  useDocumentTitle(`${t("Movies")} - ${useInstanceName()}`);
 
   return (
     <Container fluid px={0}>

@@ -1,0 +1,16 @@
+{
+  "{{count}} files_one": "{{count}} files",
+  "{{count}} files_other": "{{count}} files",
+  "{{count}} episodes missing subtitles_one": "{{count}} episode missing subtitles",
+  "{{count}} episodes missing subtitles_other": "{{count}} episodes missing subtitles",
+  "{{count}} selected_one": "{{count}} selected",
+  "{{count}} selected_other": "{{count}} selected",
+  "{{count}} pending_one": "{{count}} pending",
+  "{{count}} pending_other": "{{count}} pending",
+  "Select all {{count}} loaded_one": "Select all {{count}} loaded",
+  "Select all {{count}} loaded_other": "Select all {{count}} loaded",
+  "Select all {{count}} on this page_one": "Select all {{count}} on this page",
+  "Select all {{count}} on this page_other": "Select all {{count}} on this page",
+  "Select all {{count}} matching filters_one": "Select all {{count}} matching filters",
+  "Select all {{count}} matching filters_other": "Select all {{count}} matching filters"
+}

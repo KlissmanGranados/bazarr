@@ -1,4 +1,5 @@
 import { FunctionComponent, useMemo } from "react";
+import { useTranslation } from "react-i18next";
 import {
   Anchor,
   Box,
@@ -22,6 +23,7 @@ interface Props {
 }
 
 const UIError: FunctionComponent<Props> = ({ error }) => {
+  const { t } = useTranslation();
   const stack = useMemo(() => {
     const callStack = (error.stack ?? "").replaceAll(
       window.location.host,
@@ -38,7 +40,7 @@ const UIError: FunctionComponent<Props> = ({ error }) => {
             <FontAwesomeIcon icon={faDizzy}></FontAwesomeIcon>
           </Box>
           <Text component="span" inherit>
-            Oops! UI is crashed!
+            {t("Oops! UI is crashed!")}
           </Text>
         </Title>
       </Center>
@@ -47,9 +49,9 @@ const UIError: FunctionComponent<Props> = ({ error }) => {
       </Center>
       <Group justify="center">
         <Anchor href={`${GithubRepoRoot}/issues/new/choose`} target="_blank">
-          <Button color="warning">Report Issue</Button>
+          <Button color="warning">{t("Report Issue")}</Button>
         </Anchor>
-        <Button onClick={Reload}>Reload Page</Button>
+        <Button onClick={Reload}>{t("Reload Page")}</Button>
       </Group>
     </Container>
   );

@@ -1,3 +1,4 @@
+import { changeLanguage } from "@/i18n";
 import { customRender, screen } from "@/tests";
 import CriticalError from "./CriticalError";
 import NotFound from "./NotFound";
@@ -26,5 +27,18 @@ describe("Critical error page", () => {
 describe("UI error page", () => {
   it("should disable error", () => {
     customRender(<UIError error={new Error("Test error")}></UIError>);
+  });
+});
+
+describe("Error pages in Spanish", () => {
+  afterEach(() => changeLanguage("en"));
+
+  it("shows the interface text in Spanish", async () => {
+    await changeLanguage("es");
+    customRender(<NotFound />);
+
+    expect(
+      screen.getByText("No se encontró la URL solicitada"),
+    ).toBeInTheDocument();
   });
 });

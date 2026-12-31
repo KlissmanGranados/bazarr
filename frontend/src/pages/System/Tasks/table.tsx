@@ -1,48 +1,64 @@
 import { FunctionComponent, useMemo } from "react";
+import { useTranslation } from "react-i18next";
 import { Text } from "@mantine/core";
 import { faPlay } from "@fortawesome/free-solid-svg-icons";
 import { useRunTask } from "@/apis/hooks";
 import MutateAction from "@/components/async/MutateAction";
 import { AppColumnDef as ColumnDef } from "@/components/tables/features";
 import SimpleTable from "@/components/tables/SimpleTable";
+import {
+  localizeInterval,
+  localizeTaskName,
+  localizeTime,
+} from "@/utilities/backendText";
 
 interface Props {
   tasks: System.Task[];
 }
 
 const Table: FunctionComponent<Props> = ({ tasks }) => {
+  const { t } = useTranslation();
   const runTask = useRunTask();
 
   const columns: ColumnDef<System.Task>[] = useMemo<ColumnDef<System.Task>[]>(
     () => [
       {
-        header: "Name",
+        header: t("Name"),
         accessorKey: "name",
         cell: ({
           row: {
             original: { name },
           },
         }) => {
-          return <Text className="table-primary">{name}</Text>;
+          return (
+            <Text className="table-primary">{localizeTaskName(name)}</Text>
+          );
         },
       },
       {
-        header: "Interval",
+        header: t("Interval"),
         accessorKey: "interval",
         cell: ({
           row: {
             original: { interval },
           },
         }) => {
-          return <Text className="table-no-wrap">{interval}</Text>;
+          return (
+            <Text className="table-no-wrap">{localizeInterval(interval)}</Text>
+          );
         },
       },
       {
-        header: "Next Execution",
+        header: t("Next Execution"),
         accessorKey: "next_run_in",
+        cell: ({
+          row: {
+            original: { next_run_in: nextRunIn },
+          },
+        }) => localizeTime(nextRunIn),
       },
       {
-        header: "Run",
+        header: t("Run"),
         accessorKey: "job_running",
         cell: ({
           row: {
@@ -51,7 +67,7 @@ const Table: FunctionComponent<Props> = ({ tasks }) => {
         }) => {
           return (
             <MutateAction
-              label="Run Job"
+              label={t("Run Job")}
               icon={faPlay}
               iconProps={{ spin: jobRunning }}
               mutation={runTask}
@@ -61,7 +77,7 @@ const Table: FunctionComponent<Props> = ({ tasks }) => {
         },
       },
     ],
-    [runTask],
+    [runTask, t],
   );
 
   return (

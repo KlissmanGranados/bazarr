@@ -1,4 +1,5 @@
 import { useCallback, useMemo } from "react";
+import { useTranslation } from "react-i18next";
 import { Box, Button, Group, Text, useCombobox } from "@mantine/core";
 import { faCheck } from "@fortawesome/free-solid-svg-icons";
 import { UseMutationResult } from "@tanstack/react-query";
@@ -31,6 +32,7 @@ export const BulkActionBarControls = (props: ControlsProps) => {
     onSelectAllMatching,
     isSelectingAllMatching,
   } = props;
+  const { t } = useTranslation();
 
   const { selectedIds, dirties } = selection;
 
@@ -40,11 +42,11 @@ export const BulkActionBarControls = (props: ControlsProps) => {
   const profileOptionsWithAction = useMemo<GroupedSelectorOptions<string>[]>(
     () => [
       {
-        group: "Actions",
-        items: [{ label: "Clear", value: "", profileId: null }],
+        group: t("Actions"),
+        items: [{ label: t("Clear"), value: "", profileId: null }],
       },
       {
-        group: "Profiles",
+        group: t("Profiles"),
         items: profileOptions.options.map((a) => ({
           value: a.value.profileId.toString(),
           label: a.label,
@@ -52,7 +54,7 @@ export const BulkActionBarControls = (props: ControlsProps) => {
         })),
       },
     ],
-    [profileOptions.options],
+    [profileOptions.options, t],
   );
 
   const combobox = useCombobox();
@@ -62,8 +64,9 @@ export const BulkActionBarControls = (props: ControlsProps) => {
       {dirties.size > 0 && <span data-onboarding="profile-staged" hidden />}
       {selectedIds.size > 0 && <span data-onboarding="media-selected" hidden />}
       <Text size="sm">
-        {selectedIds.size} selected
-        {dirties.size > 0 && ` · ${dirties.size} pending`}
+        {t("{{count}} selected", { count: selectedIds.size })}
+        {dirties.size > 0 &&
+          ` · ${t("{{count}} pending", { count: dirties.size })}`}
       </Text>
       {loadedIds.length > 0 && (
         <Button
@@ -72,13 +75,17 @@ export const BulkActionBarControls = (props: ControlsProps) => {
           size="xs"
           onClick={() => selection.setMany(loadedIds, true)}
         >
-          {`Select all ${loadedIds.length} ${loadedLabel}`}
+          {loadedLabel === "loaded"
+            ? t("Select all {{count}} loaded", { count: loadedIds.length })
+            : t("Select all {{count}} on this page", {
+                count: loadedIds.length,
+              })}
         </Button>
       )}
       {selectedIds.size < totalCount &&
         (isSelectingAllMatching ? (
           <Text size="sm" c="dimmed">
-            Selecting all matching filters…
+            {t("Selecting all matching filters…")}
           </Text>
         ) : (
           <Button
@@ -87,7 +94,7 @@ export const BulkActionBarControls = (props: ControlsProps) => {
             size="xs"
             onClick={onSelectAllMatching}
           >
-            {`Select all ${totalCount} matching filters`}
+            {t("Select all {{count}} matching filters", { count: totalCount })}
           </Button>
         ))}
 
@@ -95,7 +102,7 @@ export const BulkActionBarControls = (props: ControlsProps) => {
         <GroupedSelector
           onClick={() => combobox.openDropdown()}
           onDropdownClose={() => combobox.resetSelectedOption()}
-          placeholder="Change Profile"
+          placeholder={t("Change Profile")}
           withCheckIcon={false}
           options={profileOptionsWithAction}
           disabled={selectedIds.size === 0}
@@ -118,6 +125,7 @@ interface SaveButtonProps {
 
 export const BulkActionBarSaveButton = (props: SaveButtonProps) => {
   const { selection, mutation } = props;
+  const { t } = useTranslation();
   const { dirties } = selection;
 
   const hasTask = useIsAnyMutationRunning();
@@ -144,7 +152,7 @@ export const BulkActionBarSaveButton = (props: SaveButtonProps) => {
       promise={save}
       onSuccess={selection.deactivate}
     >
-      {`Save (${dirties.size})`}
+      {t("Save ({{total}})", { total: dirties.size })}
     </Toolbox.MutateButton>
   );
 };

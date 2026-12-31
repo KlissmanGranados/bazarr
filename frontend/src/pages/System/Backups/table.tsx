@@ -1,4 +1,5 @@
 import { FunctionComponent, useMemo } from "react";
+import { useTranslation } from "react-i18next";
 import { Anchor, Text } from "@mantine/core";
 import { faHistory, faTrash } from "@fortawesome/free-solid-svg-icons";
 import { useDeleteBackups, useRestoreBackups } from "@/apis/hooks";
@@ -13,6 +14,7 @@ interface Props {
 }
 
 const Table: FunctionComponent<Props> = ({ backups }) => {
+  const { t } = useTranslation();
   const modals = useModals();
 
   const restore = useRestoreBackups();
@@ -22,7 +24,7 @@ const Table: FunctionComponent<Props> = ({ backups }) => {
   const columns = useMemo<ColumnDef<System.Backups>[]>(
     () => [
       {
-        header: "Name",
+        header: t("Name"),
         accessorKey: "filename",
         cell: ({
           row: {
@@ -39,7 +41,7 @@ const Table: FunctionComponent<Props> = ({ backups }) => {
         },
       },
       {
-        header: "Size",
+        header: t("Size"),
         accessorKey: "size",
         cell: ({
           row: {
@@ -50,7 +52,7 @@ const Table: FunctionComponent<Props> = ({ backups }) => {
         },
       },
       {
-        header: "Time",
+        header: t("Time"),
         accessorKey: "date",
         cell: ({
           row: {
@@ -62,7 +64,7 @@ const Table: FunctionComponent<Props> = ({ backups }) => {
       },
       {
         id: "restore",
-        header: "Restore",
+        header: t("Restore"),
         accessorKey: "filename",
         cell: ({
           row: {
@@ -71,18 +73,19 @@ const Table: FunctionComponent<Props> = ({ backups }) => {
         }) => {
           return (
             <Action
-              label="Restore"
+              label={t("Restore")}
               onClick={() =>
                 modals.openConfirmModal({
-                  title: "Restore Backup",
+                  title: t("Restore Backup"),
                   children: (
                     <Text size="sm">
-                      Are you sure you want to restore the backup ({filename})?
-                      Bazarr will automatically restart and reload the UI during
-                      the restore process.
+                      {t(
+                        "Are you sure you want to restore the backup ({{filename}})? Bazarr will automatically restart and reload the UI during the restore process.",
+                        { filename },
+                      )}
                     </Text>
                   ),
-                  labels: { confirm: "Restore", cancel: "Cancel" },
+                  labels: { confirm: t("Restore"), cancel: t("Cancel") },
                   confirmProps: { color: "danger" },
                   onConfirm: () => restore.mutate(filename),
                 })
@@ -94,7 +97,7 @@ const Table: FunctionComponent<Props> = ({ backups }) => {
       },
       {
         id: "delete",
-        header: "Delete",
+        header: t("Delete"),
         accessorKey: "filename",
         cell: ({
           row: {
@@ -103,17 +106,20 @@ const Table: FunctionComponent<Props> = ({ backups }) => {
         }) => {
           return (
             <Action
-              label="Delete"
+              label={t("Delete")}
               c="danger"
               onClick={() =>
                 modals.openConfirmModal({
-                  title: "Delete Backup",
+                  title: t("Delete Backup"),
                   children: (
                     <Text size="sm">
-                      Are you sure you want to delete the backup ({filename})?
+                      {t(
+                        "Are you sure you want to delete the backup ({{filename}})?",
+                        { filename },
+                      )}
                     </Text>
                   ),
-                  labels: { confirm: "Delete", cancel: "Cancel" },
+                  labels: { confirm: t("Delete"), cancel: t("Cancel") },
                   confirmProps: { color: "danger" },
                   onConfirm: () => remove.mutate(filename),
                 })
@@ -124,7 +130,7 @@ const Table: FunctionComponent<Props> = ({ backups }) => {
         },
       },
     ],
-    [modals, remove, restore],
+    [modals, remove, restore, t],
   );
 
   return <PageTable columns={columns} data={backups}></PageTable>;

@@ -1,4 +1,5 @@
 import { FunctionComponent, useMemo } from "react";
+import { useTranslation } from "react-i18next";
 import { Link } from "react-router";
 import { Anchor, Group } from "@mantine/core";
 import {
@@ -15,6 +16,7 @@ import WantedView from "@/pages/views/WantedView";
 import { BuildKey } from "@/utilities";
 
 const WantedSeriesView: FunctionComponent = () => {
+  const { t } = useTranslation();
   const { download } = useEpisodeSubtitleModification();
 
   const query = useEpisodeWantedPagination();
@@ -34,7 +36,7 @@ const WantedSeriesView: FunctionComponent = () => {
   const columns = useMemo<ColumnDef<Wanted.Episode>[]>(
     () => [
       {
-        header: "Name",
+        header: t("Name"),
         accessorKey: "seriesTitle",
         cell: ({
           row: {
@@ -50,15 +52,15 @@ const WantedSeriesView: FunctionComponent = () => {
         },
       },
       {
-        header: "Episode",
+        header: t("Episode"),
         accessorKey: "episodeNumber",
       },
       {
-        header: "Episode Title",
+        header: t("Episode Title"),
         accessorKey: "episodeTitle",
       },
       {
-        header: "Missing",
+        header: t("Missing"),
         accessorKey: "missingSubtitles",
         cell: ({
           row: {
@@ -93,7 +95,7 @@ const WantedSeriesView: FunctionComponent = () => {
         },
       },
       {
-        header: "Flow status",
+        header: t("Flow status"),
         id: "flowStatus",
         cell: ({ row: { original } }) => (
           <FlowStatusBadge
@@ -104,7 +106,7 @@ const WantedSeriesView: FunctionComponent = () => {
         ),
       },
     ],
-    [badgeProps, download, flowStatusAt, flowStatusById],
+    [badgeProps, download, flowStatusAt, flowStatusById, t],
   );
 
   const { mutateAsync } = useSeriesAction();

@@ -1,4 +1,5 @@
 import { FunctionComponent, useMemo } from "react";
+import { useTranslation } from "react-i18next";
 import { Link } from "react-router";
 import { Anchor, Text } from "@mantine/core";
 import { faTrash } from "@fortawesome/free-solid-svg-icons";
@@ -9,18 +10,20 @@ import { AppColumnDef as ColumnDef } from "@/components/tables/features";
 import PageTable from "@/components/tables/PageTable";
 import TextPopover from "@/components/TextPopover";
 import { providerName } from "@/pages/Settings/Providers/list";
+import { localizeTime } from "@/utilities/backendText";
 
 interface Props {
   blacklist: Blacklist.Episode[];
 }
 
 const Table: FunctionComponent<Props> = ({ blacklist }) => {
+  const { t } = useTranslation();
   const removeFromBlacklist = useEpisodeDeleteBlacklist();
 
   const columns = useMemo<ColumnDef<Blacklist.Episode>[]>(
     () => [
       {
-        header: "Series",
+        header: t("Series"),
         accessorKey: "seriesTitle",
         cell: ({
           row: {
@@ -36,14 +39,14 @@ const Table: FunctionComponent<Props> = ({ blacklist }) => {
         },
       },
       {
-        header: "Episode",
+        header: t("Episode"),
         accessorKey: "episodeNumber",
       },
       {
         id: "episodeTitle",
       },
       {
-        header: "Language",
+        header: t("Language"),
         accessorKey: "language",
         cell: ({
           row: {
@@ -58,12 +61,12 @@ const Table: FunctionComponent<Props> = ({ blacklist }) => {
         },
       },
       {
-        header: "Provider",
+        header: t("Provider"),
         accessorKey: "provider",
         cell: ({ row: { original } }) => providerName(original.provider),
       },
       {
-        header: "Date",
+        header: t("Date"),
         accessorKey: "timestamp",
         cell: ({
           row: {
@@ -73,7 +76,7 @@ const Table: FunctionComponent<Props> = ({ blacklist }) => {
           if (timestamp) {
             return (
               <TextPopover text={parsedTimestamp}>
-                <Text>{timestamp}</Text>
+                <Text>{localizeTime(timestamp)}</Text>
               </TextPopover>
             );
           } else {
@@ -90,7 +93,7 @@ const Table: FunctionComponent<Props> = ({ blacklist }) => {
         }) => {
           return (
             <MutateAction
-              label="Remove from Blacklist"
+              label={t("Remove from Blacklist")}
               icon={faTrash}
               mutation={removeFromBlacklist}
               args={() => ({
@@ -105,11 +108,11 @@ const Table: FunctionComponent<Props> = ({ blacklist }) => {
         },
       },
     ],
-    [removeFromBlacklist],
+    [removeFromBlacklist, t],
   );
   return (
     <PageTable
-      tableStyles={{ emptyText: "No blacklisted series subtitles" }}
+      tableStyles={{ emptyText: t("No blacklisted series subtitles") }}
       columns={columns}
       data={blacklist}
     ></PageTable>

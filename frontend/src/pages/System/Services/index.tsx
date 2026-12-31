@@ -1,4 +1,5 @@
 import { FunctionComponent } from "react";
+import { useTranslation } from "react-i18next";
 import { Link } from "react-router";
 import { Anchor, Container, Group, Stack, Text, Title } from "@mantine/core";
 import { useDocumentTitle } from "@mantine/hooks";
@@ -8,37 +9,47 @@ import { useInstanceName } from "@/apis/hooks/site";
 import { useSystemServices } from "@/apis/hooks/system";
 import { Toolbox } from "@/components";
 import { QueryOverlay } from "@/components/async";
+import { msg } from "@/i18n";
 import Table from "./table";
 
 interface ServiceGroup {
   kind: System.Service["kind"];
   title: string;
   // The step of the Subtitle flow that uses these services, when it can be off
-  step?: { id: string; name: string };
+  step?: { id: string; off: string; open: string };
 }
 
 const GROUPS: ServiceGroup[] = [
-  { kind: "provider", title: "Providers" },
+  { kind: "provider", title: msg("Providers") },
   {
     kind: "translator",
-    title: "Translator",
-    step: { id: "translate", name: "Translate" },
+    title: msg("Translator"),
+    step: {
+      id: "translate",
+      off: msg("The Translate step is off."),
+      open: msg("Open the Translate step in the Subtitle flow"),
+    },
   },
   {
     kind: "audio",
-    title: "Audio engine",
-    step: { id: "audio", name: "Generate from audio" },
+    title: msg("Audio engine"),
+    step: {
+      id: "audio",
+      off: msg("The Generate from audio step is off."),
+      open: msg("Open the Generate from audio step in the Subtitle flow"),
+    },
   },
 ];
 
 const SystemServicesView: FunctionComponent = () => {
+  const { t } = useTranslation();
   const services = useSystemServices();
 
   const { isFetching, data, refetch } = services;
 
   const { mutate: reset, isPending: isResetting } = useResetProvider();
 
-  useDocumentTitle(`Services - ${useInstanceName()} (System)`);
+  useDocumentTitle(`${t("Services")} - ${useInstanceName()} (${t("System")})`);
 
   return (
     <QueryOverlay result={services}>
@@ -50,14 +61,14 @@ const SystemServicesView: FunctionComponent = () => {
               icon={faSync}
               onClick={() => refetch()}
             >
-              Refresh
+              {t("Refresh")}
             </Toolbox.Button>
             <Toolbox.Button
               icon={faTrash}
               loading={isResetting}
               onClick={() => reset()}
             >
-              Reset
+              {t("Reset")}
             </Toolbox.Button>
           </Group>
         </Toolbox>
@@ -75,11 +86,11 @@ const SystemServicesView: FunctionComponent = () => {
                 aria-labelledby={`services-${kind}`}
               >
                 <Title order={2} size="h4" id={`services-${kind}`}>
-                  {title}
+                  {t(title)}
                 </Title>
                 {off ? (
                   <>
-                    <Text>{`The ${step.name} step is off.`}</Text>
+                    <Text>{t(step.off)}</Text>
                     <Anchor
                       component={Link}
                       to={`/settings/subtitle-flow?step=${step.id}`}
@@ -87,7 +98,7 @@ const SystemServicesView: FunctionComponent = () => {
                       mih={44}
                       style={{ alignItems: "center", alignSelf: "flex-start" }}
                     >
-                      {`Open the ${step.name} step in the Subtitle flow`}
+                      {t(step.open)}
                     </Anchor>
                   </>
                 ) : (
@@ -95,7 +106,7 @@ const SystemServicesView: FunctionComponent = () => {
                     services={rows ?? []}
                     emptyText={
                       kind === "provider" && data
-                        ? "No provider is enabled"
+                        ? t("No provider is enabled")
                         : undefined
                     }
                   ></Table>

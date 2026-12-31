@@ -1,4 +1,5 @@
 import { FunctionComponent, useMemo } from "react";
+import { useTranslation } from "react-i18next";
 import { Link } from "react-router";
 import { Anchor, Group } from "@mantine/core";
 import {
@@ -15,6 +16,7 @@ import WantedView from "@/pages/views/WantedView";
 import { BuildKey } from "@/utilities";
 
 const WantedMoviesView: FunctionComponent = () => {
+  const { t } = useTranslation();
   const { download } = useMovieSubtitleModification();
 
   const query = useMovieWantedPagination();
@@ -34,7 +36,7 @@ const WantedMoviesView: FunctionComponent = () => {
   const columns = useMemo<ColumnDef<Wanted.Movie>[]>(
     () => [
       {
-        header: "Name",
+        header: t("Name"),
         accessorKey: "title",
         cell: ({
           row: {
@@ -50,7 +52,7 @@ const WantedMoviesView: FunctionComponent = () => {
         },
       },
       {
-        header: "Missing",
+        header: t("Missing"),
         accessorKey: "missingSubtitles",
         cell: ({
           row: {
@@ -81,7 +83,7 @@ const WantedMoviesView: FunctionComponent = () => {
         },
       },
       {
-        header: "Flow status",
+        header: t("Flow status"),
         id: "flowStatus",
         cell: ({ row: { original } }) => (
           <FlowStatusBadge
@@ -92,7 +94,7 @@ const WantedMoviesView: FunctionComponent = () => {
         ),
       },
     ],
-    [badgeProps, download, flowStatusAt, flowStatusById],
+    [badgeProps, download, flowStatusAt, flowStatusById, t],
   );
 
   const { mutateAsync } = useMovieAction();

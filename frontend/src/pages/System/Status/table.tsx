@@ -1,4 +1,5 @@
 import { FunctionComponent, useMemo } from "react";
+import { useTranslation } from "react-i18next";
 import { Text } from "@mantine/core";
 import { AppColumnDef as ColumnDef } from "@/components/tables/features";
 import SimpleTable from "@/components/tables/SimpleTable";
@@ -8,10 +9,11 @@ interface Props {
 }
 
 const Table: FunctionComponent<Props> = ({ health }) => {
+  const { t } = useTranslation();
   const columns = useMemo<ColumnDef<System.Health>[]>(
     () => [
       {
-        header: "Object",
+        header: t("Object"),
         accessorKey: "object",
         cell: ({
           row: {
@@ -22,7 +24,7 @@ const Table: FunctionComponent<Props> = ({ health }) => {
         },
       },
       {
-        header: "Issue",
+        header: t("Issue"),
         accessorKey: "issue",
         cell: ({
           row: {
@@ -33,14 +35,14 @@ const Table: FunctionComponent<Props> = ({ health }) => {
         },
       },
     ],
-    [],
+    [t],
   );
 
   return (
     <SimpleTable
       columns={columns}
       data={health}
-      tableStyles={{ emptyText: "No issues with your configuration" }}
+      tableStyles={{ emptyText: t("No issues with your configuration") }}
     ></SimpleTable>
   );
 };

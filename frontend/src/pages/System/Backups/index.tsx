@@ -1,4 +1,5 @@
 import { FunctionComponent, useCallback, useRef } from "react";
+import { useTranslation } from "react-i18next";
 import { Container, Group } from "@mantine/core";
 import { useDocumentTitle } from "@mantine/hooks";
 import { showNotification } from "@mantine/notifications";
@@ -18,6 +19,7 @@ import { notification } from "@/modules/task";
 import Table from "./table";
 
 const SystemBackupsView: FunctionComponent = () => {
+  const { t } = useTranslation();
   const backups = useSystemBackups();
 
   const { mutate: backup, isPending: isResetting } = useCreateBackups();
@@ -31,18 +33,18 @@ const SystemBackupsView: FunctionComponent = () => {
       if (files.length !== 1) {
         showNotification(
           notification.warn(
-            "Cannot Upload Backup",
-            "Select a single backup archive at a time",
+            t("Cannot Upload Backup"),
+            t("Select a single backup archive at a time"),
           ),
         );
         return;
       }
       upload(files[0]);
     },
-    [upload],
+    [upload, t],
   );
 
-  useDocumentTitle(`Backups - ${useInstanceName()} (System)`);
+  useDocumentTitle(`${t("Backups")} - ${useInstanceName()} (${t("System")})`);
 
   return (
     <QueryOverlay result={backups}>
@@ -59,14 +61,14 @@ const SystemBackupsView: FunctionComponent = () => {
               loading={isResetting}
               onClick={() => backup()}
             >
-              Backup Now
+              {t("Backup Now")}
             </Toolbox.Button>
             <Toolbox.Button
               icon={faCloudUploadAlt}
               loading={isUploading}
               onClick={() => openDropzone.current?.()}
             >
-              Upload
+              {t("Upload")}
             </Toolbox.Button>
           </Group>
         </Toolbox>

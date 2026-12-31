@@ -1,4 +1,5 @@
 import { FunctionComponent, useMemo } from "react";
+import { useTranslation } from "react-i18next";
 import { IconDefinition } from "@fortawesome/fontawesome-svg-core";
 import {
   faBug,
@@ -35,6 +36,7 @@ const mapTypeToIcon = (type: System.LogType): IconDefinition => {
 };
 
 const Table: FunctionComponent<Props> = ({ logs }) => {
+  const { t } = useTranslation();
   const modals = useModals();
 
   const columns = useMemo<ColumnDef<System.Log>[]>(
@@ -65,10 +67,14 @@ const Table: FunctionComponent<Props> = ({ logs }) => {
           if (exception) {
             return (
               <Action
-                label="Detail"
+                label={t("Detail")}
                 icon={faLayerGroup}
                 onClick={() =>
-                  modals.openContextModal(SystemLogModal, { stack: exception })
+                  modals.openContextModal(
+                    SystemLogModal,
+                    { stack: exception },
+                    { title: t("Stack Traceback") },
+                  )
                 }
               ></Action>
             );
@@ -78,7 +84,7 @@ const Table: FunctionComponent<Props> = ({ logs }) => {
         },
       },
     ],
-    [modals],
+    [modals, t],
   );
 
   return (

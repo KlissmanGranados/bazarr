@@ -5,6 +5,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { useTranslation } from "react-i18next";
 import { Navigate, useParams } from "react-router";
 import { Container, Group, Menu, Stack } from "@mantine/core";
 import { useDocumentTitle } from "@mantine/hooks";
@@ -43,12 +44,14 @@ import { SubtitleToolsModal } from "@/components/modals";
 import { type AppTable as TableInstance } from "@/components/tables/features";
 import { useModals } from "@/modules/modals";
 import { notification, task, TaskGroup } from "@/modules/task";
+import { seriesTypeOptions } from "@/pages/Settings/options";
 import ItemOverview from "@/pages/views/ItemOverview";
 import { RouterNames } from "@/Router/RouterNames";
 import { useLanguageProfileBy } from "@/utilities/languages";
 import Table from "./table";
 
 const SeriesEpisodesView: FunctionComponent = () => {
+  const { t } = useTranslation();
   const params = useParams();
   const id = Number.parseInt(params.id as string);
 
@@ -66,32 +69,41 @@ const SeriesEpisodesView: FunctionComponent = () => {
     () => [
       {
         icon: faHdd,
-        text: `${series?.episodeFileCount} files`,
+        text: t("{{count}} files", {
+          count: series?.episodeFileCount,
+        }),
       },
       {
         icon: faTriangleExclamation,
-        text: `${series?.episodeMissingCount} ${
-          series?.episodeMissingCount === 1 ? "episode" : "episodes"
-        } missing subtitles`,
+        text: t("{{count}} episodes missing subtitles", {
+          count: series?.episodeMissingCount,
+        }),
       },
       {
         icon: series?.ended ? faStop : faPlay,
-        text: series?.ended ? "Ended" : "Continuing",
+        text: series?.ended ? t("Ended") : t("Continuing"),
       },
       ...(series?.lastAired
         ? [
             {
               icon: faCalendar,
-              text: `Last ${series.ended ? "aired on" : "known airdate"}: ${series.lastAired}`,
+              text: series.ended
+                ? t("Last aired on: {{date}}", { date: series.lastAired })
+                : t("Last known airdate: {{date}}", { date: series.lastAired }),
             },
           ]
         : []),
       {
         icon: faAdjust,
-        text: series?.seriesType ?? "",
+        text: t(
+          seriesTypeOptions.find((type) => type.value === series?.seriesType)
+            ?.label ??
+            series?.seriesType ??
+            "",
+        ),
       },
     ],
-    [series],
+    [series, t],
   );
 
   const modals = useModals();
@@ -110,17 +122,17 @@ const SeriesEpisodesView: FunctionComponent = () => {
       } else {
         showNotification(
           notification.warn(
-            "Cannot Upload Files",
-            "series or language profile is not ready",
+            t("Cannot Upload Files"),
+            t("series or language profile is not ready"),
           ),
         );
       }
     },
-    [modals, profile, series],
+    [modals, profile, series, t],
   );
 
   useDocumentTitle(
-    `${series?.title ?? "Unknown Series"} - ${useInstanceName()} (Series)`,
+    `${series?.title ?? t("Unknown Series")} - ${useInstanceName()} (${t("Series")})`,
   );
 
   const tableRef = useRef<TableInstance<Item.Episode> | null>(null);
@@ -155,7 +167,7 @@ const SeriesEpisodesView: FunctionComponent = () => {
                 }
               }}
             >
-              Sync
+              {t("Sync")}
             </Toolbox.Button>
             <Toolbox.Button
               icon={faHardDrive}
@@ -169,7 +181,7 @@ const SeriesEpisodesView: FunctionComponent = () => {
                 }
               }}
             >
-              Scan Disk
+              {t("Scan Disk")}
             </Toolbox.Button>
             <Toolbox.Button
               icon={faSearch}
@@ -189,11 +201,11 @@ const SeriesEpisodesView: FunctionComponent = () => {
               }
               loading={hasTask}
             >
-              Search
+              {t("Search")}
             </Toolbox.Button>
             <Menu withinPortal>
               <Menu.Target>
-                <Toolbox.Button icon={faHand}>Manual</Toolbox.Button>
+                <Toolbox.Button icon={faHand}>{t("Manual")}</Toolbox.Button>
               </Menu.Target>
               <Menu.Dropdown>
                 <Menu.Item
@@ -208,7 +220,7 @@ const SeriesEpisodesView: FunctionComponent = () => {
                   }
                   onClick={() => openDropzone.current?.()}
                 >
-                  Upload
+                  {t("Upload")}
                 </Menu.Item>
                 <Menu.Item
                   mih={{ base: 44, sm: "auto" }}
@@ -227,7 +239,7 @@ const SeriesEpisodesView: FunctionComponent = () => {
                     }
                   }}
                 >
-                  Mass Edit
+                  {t("Mass Edit")}
                 </Menu.Item>
               </Menu.Dropdown>
             </Menu>
@@ -249,7 +261,7 @@ const SeriesEpisodesView: FunctionComponent = () => {
                 }
               }}
             >
-              Edit Series
+              {t("Edit Series")}
             </Toolbox.Button>
             <Toolbox.Button
               icon={
@@ -259,7 +271,7 @@ const SeriesEpisodesView: FunctionComponent = () => {
                 tableRef.current?.toggleAllRowsExpanded();
               }}
             >
-              {isAllRowExpanded ? "Collapse All" : "Expand All"}
+              {isAllRowExpanded ? t("Collapse All") : t("Expand All")}
             </Toolbox.Button>
           </Group>
         </Toolbox>

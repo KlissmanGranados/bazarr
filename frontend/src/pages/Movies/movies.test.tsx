@@ -1,8 +1,9 @@
 import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw/http";
-import { beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import queryClient from "@/apis/queries";
 import { QueryKeys } from "@/apis/queries/keys";
+import { changeLanguage } from "@/i18n";
 import { customRender, screen } from "@/tests";
 import server from "@/tests/mocks/node";
 import MovieView from ".";
@@ -115,5 +116,44 @@ describe("Movies missing subtitles", () => {
     const code = await screen.findByText("es");
     expect(code.parentElement).toHaveTextContent("es missing");
     localStorage.clear();
+  });
+});
+
+describe("Movies page in Spanish", () => {
+  afterEach(async () => {
+    await changeLanguage("en");
+    localStorage.clear();
+  });
+
+  it("translates the columns and the missing badge", async () => {
+    server.use(
+      http.get("/api/movies", () =>
+        HttpResponse.json({
+          data: [
+            {
+              ...movie(1),
+              missing_subtitles: [{ code2: "es", name: "Spanish" }],
+            },
+          ],
+          total: 1,
+        }),
+      ),
+      http.get("/api/movies/tags", () => HttpResponse.json([])),
+      http.get("/api/system/languages", () => HttpResponse.json([])),
+      http.get("/api/system/languages/profiles", () => HttpResponse.json([])),
+      http.get("/api/system/settings", () =>
+        HttpResponse.json({ general: { theme: "auto" } }),
+      ),
+      http.get("/api/subtitles/flow-status", () =>
+        HttpResponse.json({ data: [] }),
+      ),
+    );
+    await changeLanguage("es");
+
+    customRender(<MovieView />);
+
+    const code = await screen.findByText("es");
+    expect(code.parentElement).toHaveTextContent("Falta es");
+    expect(screen.getByText("Subtítulos faltantes")).toBeInTheDocument();
   });
 });

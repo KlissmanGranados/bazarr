@@ -6,6 +6,7 @@ import {
   useCallback,
   useState,
 } from "react";
+import { useTranslation } from "react-i18next";
 import {
   Anchor,
   Container,
@@ -101,6 +102,7 @@ const InfoContainer: FunctionComponent<
 };
 
 const SystemStatusView: FunctionComponent = () => {
+  const { t } = useTranslation();
   const health = useSystemHealth();
   const { data: status } = useSystemStatus();
 
@@ -127,58 +129,59 @@ const SystemStatusView: FunctionComponent = () => {
 
   useInterval(update, 1000);
 
-  useDocumentTitle(`Status - ${useInstanceName()} (System)`);
+  useDocumentTitle(`${t("Status")} - ${useInstanceName()} (${t("System")})`);
 
   return (
     <Container fluid>
       <Stack>
-        <InfoContainer title="Health">
+        <InfoContainer title={t("Health")}>
           <QueryOverlay result={health}>
             <Table health={health.data ?? []}></Table>
           </QueryOverlay>
         </InfoContainer>
-        <InfoContainer title="About">
-          <Row title="Bazarr Version">{status?.bazarr_version}</Row>
+        <InfoContainer title={t("About")}>
+          <Row title={t("Bazarr Version")}>{status?.bazarr_version}</Row>
           {status?.package_version !== "" && (
-            <Row title="Package Version">{status?.package_version}</Row>
+            <Row title={t("Package Version")}>{status?.package_version}</Row>
           )}
-          <Row title="Sonarr Version">{status?.sonarr_version}</Row>
-          <Row title="Radarr Version">{status?.radarr_version}</Row>
-          <Row title="Operating System">{status?.operating_system}</Row>
-          <Row title="Python Version">{status?.python_version}</Row>
-          <Row title="Database Engine">{status?.database_engine}</Row>
-          <Row title="Database Version">{status?.database_migration}</Row>
-          <Row title="Bazarr Directory">{status?.bazarr_directory}</Row>
-          <Row title="Bazarr Config Directory">
+          <Row title={t("Sonarr Version")}>{status?.sonarr_version}</Row>
+          <Row title={t("Radarr Version")}>{status?.radarr_version}</Row>
+          <Row title={t("Operating System")}>{status?.operating_system}</Row>
+          <Row title={t("Python Version")}>{status?.python_version}</Row>
+          <Row title={t("Database Engine")}>{status?.database_engine}</Row>
+          <Row title={t("Database Version")}>{status?.database_migration}</Row>
+          <Row title={t("Bazarr Directory")}>{status?.bazarr_directory}</Row>
+          <Row title={t("Bazarr Config Directory")}>
             {status?.bazarr_config_directory}
           </Row>
-          <Row title="Uptime">{uptime}</Row>
-          <Row title="Time Zone">{status?.timezone}</Row>
+          <Row title={t("Uptime")}>{uptime}</Row>
+          <Row title={t("Time Zone")}>{status?.timezone}</Row>
         </InfoContainer>
-        <InfoContainer title="More Info">
-          <Row title="Home Page">
+        <InfoContainer title={t("More Info")}>
+          <Row title={t("Home Page")}>
             <Label icon={faPaperPlane} link="https://www.bazarr.media/">
-              Bazarr Website
+              {t("Bazarr Website")}
             </Label>
           </Row>
-          <Row title="Source">
+          <Row title={t("Source")}>
             <Label icon={faGithub} link={GithubRepoRoot}>
-              Bazarr on Github
+              {t("Bazarr on Github")}
             </Label>
           </Row>
           <Row title="Wiki">
             <Label icon={faWikipediaW} link="https://wiki.bazarr.media">
-              Bazarr Wiki
+              {t("Bazarr Wiki")}
             </Label>
           </Row>
-          <Row title="API documentation">
+          <Row title={t("API documentation")}>
+            {/* i18n-ignore: product name */}
             <Label icon={faCode} link={`${Environment.baseUrl}/api/`}>
               Swagger UI
             </Label>
           </Row>
           <Row title="Discord">
             <Label icon={faDiscord} link="https://discord.gg/MH2e2eb">
-              Bazarr on Discord
+              {t("Bazarr on Discord")}
             </Label>
           </Row>
         </InfoContainer>

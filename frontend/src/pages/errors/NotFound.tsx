@@ -1,9 +1,11 @@
 import { FunctionComponent } from "react";
+import { useTranslation } from "react-i18next";
 import { Box, Center, Container, Text, Title } from "@mantine/core";
 import { faEyeSlash as fasEyeSlash } from "@fortawesome/free-regular-svg-icons";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 
 const NotFound: FunctionComponent = () => {
+  const { t } = useTranslation();
   return (
     <Container my="lg">
       <Center>
@@ -15,7 +17,7 @@ const NotFound: FunctionComponent = () => {
         </Title>
       </Center>
       <Center>
-        <Text>The Request URL No Found</Text>
+        <Text>{t("The Request URL No Found")}</Text>
       </Center>
     </Container>
   );

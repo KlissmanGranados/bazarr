@@ -6,6 +6,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { useTranslation } from "react-i18next";
 import { useLocation, useNavigate } from "react-router";
 import { useLanguageProfiles, useSystemSettings } from "@/apis/hooks";
 import { useEnabledStatus } from "@/apis/hooks/site";
@@ -22,6 +23,7 @@ const autoStartDelayMs = 600;
  * A fresh install (config.yaml not yet written) starts it once.
  */
 const OnboardingTour: FunctionComponent = () => {
+  const { t } = useTranslation();
   const { isTourOpen, tourSession, startTour, finishTour } = useOnboarding();
   const { data: settings } = useSystemSettings();
   const { sonarr, radarr } = useEnabledStatus();
@@ -67,7 +69,11 @@ const OnboardingTour: FunctionComponent = () => {
         }
         return visibilityById[step.id] ?? true;
       })
-      .map((step) => ({ ...step, ...(overridesById[step.id] ?? {}) }));
+      .map((step) => ({
+        ...step,
+        title: t(step.title),
+        ...(overridesById[step.id] ?? {}),
+      }));
   }, [
     sonarr,
     radarr,
@@ -76,6 +82,7 @@ const OnboardingTour: FunctionComponent = () => {
     hasLanguages,
     isSonarrConfigured,
     isRadarrConfigured,
+    t,
   ]);
 
   // Opens the Subtitle flow step the current tour step points at. Only when the

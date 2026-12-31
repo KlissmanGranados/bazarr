@@ -1,4 +1,5 @@
 import { FunctionComponent } from "react";
+import { useTranslation } from "react-i18next";
 import { Container, Stack } from "@mantine/core";
 import { useDocumentTitle } from "@mantine/hooks";
 import { faTrash } from "@fortawesome/free-solid-svg-icons";
@@ -12,12 +13,13 @@ import { QueryOverlay } from "@/components/async";
 import Table from "./table";
 
 const BlacklistMoviesView: FunctionComponent = () => {
+  const { t } = useTranslation();
   const blacklist = useMovieBlacklist();
   const { data } = blacklist;
 
   const { mutateAsync } = useMovieDeleteBlacklist();
 
-  useDocumentTitle(`Movies Blacklist - ${useInstanceName()}`);
+  useDocumentTitle(`${t("Movies Blacklist")} - ${useInstanceName()}`);
 
   return (
     <Container fluid px={0}>
@@ -29,7 +31,7 @@ const BlacklistMoviesView: FunctionComponent = () => {
               disabled={data?.length === 0}
               promise={() => mutateAsync({ all: true })}
             >
-              Remove All
+              {t("Remove All")}
             </Toolbox.MutateButton>
           </Toolbox>
           <Table blacklist={data ?? []}></Table>

@@ -60,7 +60,7 @@ At the request of some users, here is a way to show appreciation for the efforts
 - Upgrade previously downloaded subtitles when a better one is found.
 - Delete external subtitles from disk.
 - Support for 184 subtitle languages, including forced/foreign subtitles depending on providers.
-- A beautiful UI based on Sonarr.
+- A beautiful UI based on Sonarr, in English or Spanish (Settings > Application > UI).
 
 ## Supported subtitle providers
 

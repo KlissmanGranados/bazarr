@@ -1,4 +1,5 @@
 import React, { forwardRef, useCallback, useEffect, useMemo } from "react";
+import { useTranslation } from "react-i18next";
 import { Group, Text, Tooltip } from "@mantine/core";
 import { faBookmark as farBookmark } from "@fortawesome/free-regular-svg-icons";
 import {
@@ -62,6 +63,7 @@ const Table = forwardRef<TableInstance<Item.Episode> | null, Props>(
     );
 
     const modals = useModals();
+    const { t } = useTranslation();
 
     const download = useCallback(
       (item: Item.Episode, result: SearchResultType) => {
@@ -138,7 +140,9 @@ const Table = forwardRef<TableInstance<Item.Episode> | null, Props>(
             return (
               <Tooltip
                 label={
-                  monitored ? "Monitored in Sonarr" : "Unmonitored in Sonarr"
+                  monitored
+                    ? t("Monitored in Sonarr")
+                    : t("Unmonitored in Sonarr")
                 }
               >
                 <FontAwesomeIcon icon={monitored ? faBookmark : farBookmark} />
@@ -154,15 +158,15 @@ const Table = forwardRef<TableInstance<Item.Episode> | null, Props>(
               original: { season },
             },
           }) => {
-            return <Text span>Season {season}</Text>;
+            return <Text span>{t("Season {{season}}", { season })}</Text>;
           },
         },
         {
-          header: "Episode",
+          header: t("Episode"),
           accessorKey: "episode",
         },
         {
-          header: "Title",
+          header: t("Title"),
           accessorKey: "title",
           cell: ({
             row: {
@@ -177,7 +181,7 @@ const Table = forwardRef<TableInstance<Item.Episode> | null, Props>(
           },
         },
         {
-          header: "Audio",
+          header: t("Audio"),
           accessorKey: "audioLanguage",
           cell: ({
             row: {
@@ -192,14 +196,14 @@ const Table = forwardRef<TableInstance<Item.Episode> | null, Props>(
           ),
         },
         {
-          header: "Subtitles",
+          header: t("Subtitles"),
           accessorKey: "missingSubtitles",
           cell: ({ row: { original } }) => {
             return <SubtitlesCell episode={original} />;
           },
         },
         {
-          header: "Flow status",
+          header: t("Flow status"),
           id: "flowStatus",
           cell: ({ row: { original } }) => (
             <FlowStatusCell
@@ -209,20 +213,20 @@ const Table = forwardRef<TableInstance<Item.Episode> | null, Props>(
           ),
         },
         {
-          header: "Actions",
+          header: t("Actions"),
           cell: ({ row }) => {
             return (
               <Group gap="xs" wrap="nowrap">
                 {row.original.missingSubtitles.length > 0 && (
                   <Action
-                    label="Search"
+                    label={t("Search")}
                     disabled={disabled || isSearching}
                     icon={faSearch}
                     onClick={() => searchEpisode(row.original.sonarrEpisodeId)}
                   ></Action>
                 )}
                 <Action
-                  label="Manual Search"
+                  label={t("Manual Search")}
                   disabled={disabled}
                   icon={faUser}
                   onClick={() => {
@@ -234,7 +238,7 @@ const Table = forwardRef<TableInstance<Item.Episode> | null, Props>(
                   }}
                 ></Action>
                 <Action
-                  label="Audio Language"
+                  label={t("Audio Language")}
                   disabled={disabled}
                   onClick={() => {
                     modals.openContextModal(
@@ -243,13 +247,17 @@ const Table = forwardRef<TableInstance<Item.Episode> | null, Props>(
                         mutation: audioMutation,
                         episode: row.original,
                       },
-                      { title: `Audio Language - ${row.original.title}` },
+                      {
+                        title: t("Audio Language - {{title}}", {
+                          title: row.original.title,
+                        }),
+                      },
                     );
                   }}
                   icon={faMusic}
                 ></Action>
                 <Action
-                  label="History"
+                  label={t("History")}
                   disabled={disabled}
                   onClick={() => {
                     modals.openContextModal(
@@ -258,7 +266,9 @@ const Table = forwardRef<TableInstance<Item.Episode> | null, Props>(
                         episode: row.original,
                       },
                       {
-                        title: `History - ${row.original.title}`,
+                        title: t("History - {{title}}", {
+                          title: row.original.title,
+                        }),
                       },
                     );
                   }}
@@ -279,6 +289,7 @@ const Table = forwardRef<TableInstance<Item.Episode> | null, Props>(
         download,
         modals,
         SubtitlesCell,
+        t,
       ],
     );
 
@@ -319,7 +330,7 @@ const Table = forwardRef<TableInstance<Item.Episode> | null, Props>(
             ],
             grouping: ["season"],
           }}
-          tableStyles={{ emptyText: "No Episode Found For This Series" }}
+          tableStyles={{ emptyText: t("No Episode Found For This Series") }}
         ></GroupTable>
       </FlowStatusContext.Provider>
     );

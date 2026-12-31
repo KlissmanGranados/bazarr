@@ -1,4 +1,5 @@
 import { FunctionComponent } from "react";
+import { Trans, useTranslation } from "react-i18next";
 import { Badge, Group, Stack, Tooltip } from "@mantine/core";
 import { faBookmark as farBookmark } from "@fortawesome/free-regular-svg-icons";
 import { faBookmark, faWrench } from "@fortawesome/free-solid-svg-icons";
@@ -22,6 +23,7 @@ const MoviePosterCard: FunctionComponent<Props> = ({
   onEdit,
   selection,
 }) => {
+  const { t } = useTranslation();
   const { title, year, poster, monitored, missingSubtitles, radarrId } = item;
 
   const visible = missingSubtitles.slice(0, MAX_VISIBLE_BADGES);
@@ -35,7 +37,9 @@ const MoviePosterCard: FunctionComponent<Props> = ({
       to={`/movies/${radarrId}`}
       header={
         <Tooltip
-          label={monitored ? "Monitored in Radarr" : "Unmonitored in Radarr"}
+          label={
+            monitored ? t("Monitored in Radarr") : t("Unmonitored in Radarr")
+          }
         >
           <FontAwesomeIcon
             icon={monitored ? faBookmark : farBookmark}
@@ -45,7 +49,7 @@ const MoviePosterCard: FunctionComponent<Props> = ({
       actions={
         selection ? undefined : (
           <Action
-            label="Edit Movie"
+            label={t("Edit Movie")}
             icon={faWrench}
             size="sm"
             variant="filled"
@@ -63,7 +67,10 @@ const MoviePosterCard: FunctionComponent<Props> = ({
               color="warning"
               key={uniqueId(`${BuildKey(v.code2, v.hi, v.forced)}_`)}
             >
-              <Language.Text span value={v}></Language.Text> missing
+              <Trans
+                i18nKey="<1></1> missing"
+                components={{ 1: <Language.Text span value={v} /> }}
+              />
             </Badge>
           ))}
           {hidden.length > 0 && (

@@ -1,4 +1,5 @@
 import { FunctionComponent, useMemo } from "react";
+import { useTranslation } from "react-i18next";
 import { Link } from "react-router";
 import { Anchor, Badge, Text } from "@mantine/core";
 import {
@@ -15,8 +16,10 @@ import StateIcon from "@/components/StateIcon";
 import { AppColumnDef as ColumnDef } from "@/components/tables/features";
 import TextPopover from "@/components/TextPopover";
 import HistoryView from "@/pages/views/HistoryView";
+import { localizeTime } from "@/utilities/backendText";
 
 const MoviesHistoryView: FunctionComponent = () => {
+  const { t } = useTranslation();
   const addToBlacklist = useMovieAddBlacklist();
 
   const columns = useMemo<ColumnDef<History.Movie>[]>(
@@ -28,7 +31,7 @@ const MoviesHistoryView: FunctionComponent = () => {
         ),
       },
       {
-        header: "Name",
+        header: t("Name"),
         accessorKey: "title",
         cell: ({ row }) => {
           const target = `/movies/${row.original.radarrId}`;
@@ -40,7 +43,7 @@ const MoviesHistoryView: FunctionComponent = () => {
         },
       },
       {
-        header: "Language",
+        header: t("Language"),
         accessorKey: "language",
         cell: ({
           row: {
@@ -59,11 +62,11 @@ const MoviesHistoryView: FunctionComponent = () => {
         },
       },
       {
-        header: "Score",
+        header: t("Score"),
         accessorKey: "score",
       },
       {
-        header: "Match",
+        header: t("Match"),
         accessorKey: "matches",
         cell: (row) => {
           const { matches, dontMatches: dont } = row.row.original;
@@ -81,7 +84,7 @@ const MoviesHistoryView: FunctionComponent = () => {
         },
       },
       {
-        header: "Date",
+        header: t("Date"),
         accessorKey: "timestamp",
         cell: ({
           row: {
@@ -91,7 +94,7 @@ const MoviesHistoryView: FunctionComponent = () => {
           if (timestamp) {
             return (
               <TextPopover text={parsedTimestamp}>
-                <Text className="table-no-wrap">{timestamp}</Text>
+                <Text className="table-no-wrap">{localizeTime(timestamp)}</Text>
               </TextPopover>
             );
           } else {
@@ -100,7 +103,7 @@ const MoviesHistoryView: FunctionComponent = () => {
         },
       },
       {
-        header: "Info",
+        header: t("Info"),
         accessorKey: "description",
         cell: ({
           row: {
@@ -115,7 +118,7 @@ const MoviesHistoryView: FunctionComponent = () => {
         },
       },
       {
-        header: "Upgradable",
+        header: t("Upgradable"),
         accessorKey: "upgradable",
         cell: ({
           row: {
@@ -124,7 +127,9 @@ const MoviesHistoryView: FunctionComponent = () => {
         }) => {
           if (upgradable) {
             return (
-              <TextPopover text="This Subtitle File Is Eligible For An Upgrade.">
+              <TextPopover
+                text={t("This Subtitle File Is Eligible For An Upgrade.")}
+              >
                 <FontAwesomeIcon size="sm" icon={faRecycle}></FontAwesomeIcon>
               </TextPopover>
             );
@@ -134,7 +139,7 @@ const MoviesHistoryView: FunctionComponent = () => {
         },
       },
       {
-        header: "Blacklist",
+        header: t("Blacklist"),
         accessorKey: "blacklisted",
         cell: ({ row }) => {
           const {
@@ -149,7 +154,7 @@ const MoviesHistoryView: FunctionComponent = () => {
           if (subsId && provider && language) {
             return (
               <MutateAction
-                label="Add to Blacklist"
+                label={t("Add to Blacklist")}
                 disabled={blacklisted}
                 icon={faFileExcel}
                 mutation={addToBlacklist}
@@ -170,7 +175,7 @@ const MoviesHistoryView: FunctionComponent = () => {
         },
       },
     ],
-    [addToBlacklist],
+    [addToBlacklist, t],
   );
 
   const query = useMovieHistoryPagination();

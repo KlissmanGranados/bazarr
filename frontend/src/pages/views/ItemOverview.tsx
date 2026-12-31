@@ -1,4 +1,5 @@
 import React, { FunctionComponent, useMemo } from "react";
+import { useTranslation } from "react-i18next";
 import {
   BackgroundImage,
   Badge,
@@ -42,6 +43,7 @@ interface Props {
 
 const ItemOverview: FunctionComponent<Props> = (props) => {
   const { item, details } = props;
+  const { t } = useTranslation();
 
   const detailBadges = useMemo(() => {
     const badges: (React.JSX.Element | null)[] = [];
@@ -51,7 +53,7 @@ const ItemOverview: FunctionComponent<Props> = (props) => {
         <ItemBadge
           key="file-path"
           icon={faFolder}
-          title="File Path"
+          title={t("File Path")}
           styles={{
             root: { overflow: "unset" },
             label: { overflow: "hidden" },
@@ -78,7 +80,7 @@ const ItemOverview: FunctionComponent<Props> = (props) => {
 
       if (item.tags.length > 0) {
         badges.push(
-          <ItemBadge key="tags" icon={faTags} title="Tags">
+          <ItemBadge key="tags" icon={faTags} title={t("Tags")}>
             {item.tags.join("|")}
           </ItemBadge>,
         );
@@ -86,7 +88,7 @@ const ItemOverview: FunctionComponent<Props> = (props) => {
     }
 
     return badges;
-  }, [details, item]);
+  }, [details, item, t]);
 
   const { data: languages } = useLanguages();
   // Series only: an audio language set in Bazarr replaces the one Sonarr reports
@@ -101,15 +103,15 @@ const ItemOverview: FunctionComponent<Props> = (props) => {
         ? [
             <Tooltip
               key="audio-override"
-              label="Set in Bazarr, overrides Sonarr"
+              label={t("Set in Bazarr, overrides Sonarr")}
             >
               <Group gap={4} wrap="nowrap">
-                <ItemBadge icon={faMusic} title="Audio Language">
+                <ItemBadge icon={faMusic} title={t("Audio Language")}>
                   {languages?.find((v) => v.code2 === audioOverride)?.name ??
                     audioOverride.toUpperCase()}
                 </ItemBadge>
                 <Badge size="xs" variant="light" color="yellow">
-                  edited
+                  {t("edited")}
                 </Badge>
               </Group>
             </Tooltip>,
@@ -118,12 +120,12 @@ const ItemOverview: FunctionComponent<Props> = (props) => {
             <ItemBadge
               key={BuildKey(idx, "audio", v.code2)}
               icon={faMusic}
-              title="Audio Language"
+              title={t("Audio Language")}
             >
               {normalizeAudioLanguage(v.name)}
             </ItemBadge>
           )) ?? []),
-    [item, audioOverride, languages],
+    [item, audioOverride, languages, t],
   );
 
   const profile = useLanguageProfileBy(item?.profileId);
@@ -136,7 +138,7 @@ const ItemOverview: FunctionComponent<Props> = (props) => {
         <ItemBadge
           key="language-profile"
           icon={faStream}
-          title="Languages Profile"
+          title={t("Languages Profile")}
         >
           {profile.name}
         </ItemBadge>,
@@ -151,7 +153,7 @@ const ItemOverview: FunctionComponent<Props> = (props) => {
     }
 
     return badges;
-  }, [profile]);
+  }, [profile, t]);
 
   const content = (
     <Grid
@@ -189,7 +191,7 @@ const ItemOverview: FunctionComponent<Props> = (props) => {
               <Text inherit c="white">
                 <Box component="span" mr={12}>
                   <Tooltip
-                    label={item?.monitored ? "Monitored" : "Unmonitored"}
+                    label={item?.monitored ? t("Monitored") : t("Unmonitored")}
                   >
                     <FontAwesomeIcon
                       icon={item?.monitored ? faBookmark : farBookmark}

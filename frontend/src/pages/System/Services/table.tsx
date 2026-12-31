@@ -1,16 +1,19 @@
 import { FunctionComponent, useMemo } from "react";
+import { useTranslation } from "react-i18next";
 import { Badge } from "@mantine/core";
 import { AppColumnDef as ColumnDef } from "@/components/tables/features";
 import SimpleTable from "@/components/tables/SimpleTable";
+import { msg } from "@/i18n";
 import { providerName } from "@/pages/Settings/Providers/list";
+import { localizeTime } from "@/utilities/backendText";
 
 const STATUSES: Record<
   System.Service["status"],
   { label: string; color: string }
 > = {
-  ok: { label: "Available", color: "green" },
-  throttled: { label: "Throttled", color: "yellow" },
-  unavailable: { label: "Unavailable", color: "red" },
+  ok: { label: msg("Available"), color: "green" },
+  throttled: { label: msg("Throttled"), color: "yellow" },
+  unavailable: { label: msg("Unavailable"), color: "red" },
 };
 
 interface Props {
@@ -19,38 +22,43 @@ interface Props {
 }
 
 const Table: FunctionComponent<Props> = ({ services, emptyText }) => {
+  const { t, i18n } = useTranslation();
   const columns = useMemo<ColumnDef<System.Service>[]>(
     () => [
       {
-        header: "Name",
+        header: t("Name"),
         accessorFn: (service) =>
           service.kind === "provider"
             ? providerName(service.label)
             : service.label,
       },
       {
-        header: "Status",
+        header: t("Status"),
         accessorKey: "status",
         cell: ({ row: { original } }) => {
           const { label, color } = STATUSES[original.status];
-          return <Badge color={color}>{label}</Badge>;
+          return <Badge color={color}>{t(label)}</Badge>;
         },
       },
       {
-        header: "Reason",
+        header: t("Reason"),
         accessorFn: (service) => service.reason ?? "-",
       },
       {
-        header: "Since",
+        header: t("Since"),
         accessorFn: (service) =>
-          service.since ? new Date(service.since).toLocaleString() : "-",
+          service.since
+            ? new Date(service.since).toLocaleString(
+                i18n.language === "en" ? undefined : i18n.language,
+              )
+            : "-",
       },
       {
-        header: "Next retry",
-        accessorFn: (service) => service.retry ?? "-",
+        header: t("Next retry"),
+        accessorFn: (service) => localizeTime(service.retry ?? "-"),
       },
     ],
-    [],
+    [t, i18n.language],
   );
 
   return (

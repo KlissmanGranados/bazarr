@@ -1,35 +1,36 @@
 import { SelectorOption } from "@/components";
+import { msg } from "@/i18n";
 
 export const actionOptions: SelectorOption<History.ActionOptions>[] = [
   {
-    label: "Automatically Downloaded",
+    label: msg("Automatically Downloaded"),
     value: 1,
   },
   {
-    label: "Manually Downloaded",
+    label: msg("Manually Downloaded"),
     value: 2,
   },
   {
-    label: "Upgraded",
+    label: msg("Upgraded"),
     value: 3,
   },
 ];
 
 export const timeFrameOptions: SelectorOption<History.TimeFrameOptions>[] = [
   {
-    label: "Last Week",
+    label: msg("Last Week"),
     value: "week",
   },
   {
-    label: "Last Month",
+    label: msg("Last Month"),
     value: "month",
   },
   {
-    label: "Last Trimester",
+    label: msg("Last Trimester"),
     value: "trimester",
   },
   {
-    label: "Last Year",
+    label: msg("Last Year"),
     value: "year",
   },
 ];

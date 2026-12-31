@@ -1,4 +1,5 @@
 import { FunctionComponent, useMemo, useState } from "react";
+import { useTranslation } from "react-i18next";
 import {
   Box,
   Button,
@@ -33,6 +34,7 @@ import {
 import { useInstanceName } from "@/apis/hooks/site";
 import { Selector, Toolbox } from "@/components";
 import { QueryOverlay } from "@/components/async";
+import { useTranslatedOptions } from "@/i18n";
 import { providerName } from "@/pages/Settings/Providers/list";
 import { useSelectorOptions } from "@/utilities";
 import { actionOptions, timeFrameOptions } from "./options";
@@ -49,6 +51,10 @@ interface HistoryRow {
 }
 
 const HistoryStats: FunctionComponent = () => {
+  const { t } = useTranslation();
+  const translatedActions = useTranslatedOptions(actionOptions);
+  const translatedTimeFrames = useTranslatedOptions(timeFrameOptions);
+
   const { data: providers } = useSystemProviders(true);
 
   const providerOptions = useSelectorOptions(providers ?? [], (v) =>
@@ -170,25 +176,32 @@ const HistoryStats: FunctionComponent = () => {
         items: [
           {
             channel: "x",
-            label: "Date",
+            label: t("Date"),
           },
           {
             channel: "y",
-            label: "Count",
+            label: t("Count"),
             text: (point) => `${point.yValue}`,
           },
           {
             field: "type",
-            label: "Type",
+            label: t("Type"),
+            text: (point) => t((point.datum as HistoryRow).type),
           },
         ],
       },
     });
-  }, [chartData, theme, isMobile, chartType]);
+  }, [chartData, theme, isMobile, chartType, t]);
 
-  useDocumentTitle(`History Statistics - ${useInstanceName()}`);
+  useDocumentTitle(`${t("History Statistics")} - ${useInstanceName()}`);
 
   const activeFilterCount = [action, provider, lang].filter(Boolean).length;
+
+  const chartTypeLabels: Record<ChartType, string> = {
+    bar: t("Chart type: bar"),
+    line: t("Chart type: line"),
+    area: t("Chart type: area"),
+  };
 
   const chartTypeIcons = {
     bar: faChartBar,
@@ -211,9 +224,9 @@ const HistoryStats: FunctionComponent = () => {
             inner: { flexDirection: "column", gap: 6 },
             section: { marginInlineEnd: 0 },
           }}
-          aria-label={`Chart type: ${chartType}`}
+          aria-label={chartTypeLabels[chartType]}
         >
-          Chart
+          {t("Chart")}
         </Button>
       </Menu.Target>
       <Menu.Dropdown>
@@ -224,7 +237,7 @@ const HistoryStats: FunctionComponent = () => {
           }
           onClick={() => setChartType("bar")}
         >
-          Bar chart
+          {t("Bar chart")}
         </Menu.Item>
         <Menu.Item
           leftSection={<FontAwesomeIcon icon={faChartLine} />}
@@ -235,7 +248,7 @@ const HistoryStats: FunctionComponent = () => {
           }
           onClick={() => setChartType("line")}
         >
-          Line chart
+          {t("Line chart")}
         </Menu.Item>
         <Menu.Item
           leftSection={<FontAwesomeIcon icon={faChartArea} />}
@@ -246,7 +259,7 @@ const HistoryStats: FunctionComponent = () => {
           }
           onClick={() => setChartType("area")}
         >
-          Area chart
+          {t("Area chart")}
         </Menu.Item>
       </Menu.Dropdown>
     </Menu>
@@ -255,28 +268,28 @@ const HistoryStats: FunctionComponent = () => {
   const filterControls = (
     <>
       <Selector
-        placeholder="Time..."
-        options={timeFrameOptions}
+        placeholder={t("Time...")}
+        options={translatedTimeFrames}
         value={timeFrame}
         onChange={(v) => setTimeFrame(v ?? "month")}
       ></Selector>
       <Selector
-        placeholder="Action..."
+        placeholder={t("Action...")}
         clearable
-        options={actionOptions}
+        options={translatedActions}
         value={action}
         onChange={setAction}
       ></Selector>
       <Selector
         {...providerOptions}
-        placeholder="Provider..."
+        placeholder={t("Provider...")}
         clearable
         value={provider}
         onChange={setProvider}
       ></Selector>
       <Selector
         {...languageOptions}
-        placeholder="Language..."
+        placeholder={t("Language...")}
         clearable
         value={lang}
         onChange={setLanguage}
@@ -313,10 +326,10 @@ const HistoryStats: FunctionComponent = () => {
                       inner: { flexDirection: "column", gap: 6 },
                       section: { marginInlineEnd: 0 },
                     }}
-                    aria-label="Filters"
+                    aria-label={t("Filters")}
                     onClick={() => setFiltersOpened((opened) => !opened)}
                   >
-                    Filters
+                    {t("Filters")}
                   </Button>
                 </Indicator>
               </Popover.Target>
@@ -334,7 +347,7 @@ const HistoryStats: FunctionComponent = () => {
             definition={definition}
             aspectRatio={isMobile ? 4 / 3 : 16 / 9}
             initialWidth={isMobile ? 400 : 720}
-            ariaLabel="History statistics"
+            ariaLabel={t("History statistics")}
           />
         </Box>
       </QueryOverlay>

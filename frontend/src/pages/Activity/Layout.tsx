@@ -1,10 +1,12 @@
 import { FunctionComponent } from "react";
+import { useTranslation } from "react-i18next";
 import { Outlet, useLocation, useNavigate } from "react-router";
 import { Tabs } from "@mantine/core";
 import { useEnabledStatus } from "@/apis/hooks/site";
 import styles from "./Layout.module.scss";
 
 const ActivityLayout: FunctionComponent = () => {
+  const { t } = useTranslation();
   const { sonarr, radarr } = useEnabledStatus();
   const navigate = useNavigate();
   const { pathname } = useLocation();
@@ -18,15 +20,15 @@ const ActivityLayout: FunctionComponent = () => {
     >
       <Tabs.List grow>
         <Tabs.Tab value="queue" className={styles.tab}>
-          Queue
+          {t("Queue")}
         </Tabs.Tab>
         {(sonarr || radarr) && (
           <>
             <Tabs.Tab value="history" className={styles.tab}>
-              History
+              {t("History")}
             </Tabs.Tab>
             <Tabs.Tab value="blacklist" className={styles.tab}>
-              Blacklist
+              {t("Blacklist")}
             </Tabs.Tab>
           </>
         )}

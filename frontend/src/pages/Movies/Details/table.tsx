@@ -1,4 +1,5 @@
 import React, { FunctionComponent, useMemo } from "react";
+import { useTranslation } from "react-i18next";
 import { Badge, Text, TextProps } from "@mantine/core";
 import { faEllipsis, faSearch } from "@fortawesome/free-solid-svg-icons";
 import { isString } from "lodash";
@@ -12,9 +13,10 @@ import { useOpenedBadge } from "@/components/bazarr/useOpenedBadge";
 import SubtitleToolsMenu from "@/components/SubtitleToolsMenu";
 import { AppColumnDef as ColumnDef } from "@/components/tables/features";
 import SimpleTable from "@/components/tables/SimpleTable";
+import { msg } from "@/i18n";
 import { toPython } from "@/utilities";
 
-const missingText = "Missing Subtitles";
+const missingText = msg("Missing Subtitles");
 
 interface Props {
   movie: Item.Movie | null;
@@ -38,6 +40,7 @@ interface CodeCellProps {
 // Defined outside the table: a component created inside it would be a new one
 // on every render, and its open menu would close when the flow status refreshes.
 const CodeCell = React.memo(({ item, movie, disabled }: CodeCellProps) => {
+  const { t } = useTranslation();
   const { download, remove } = useMovieSubtitleModification();
   const { code2, path, hi, forced, id } = item;
 
@@ -69,7 +72,7 @@ const CodeCell = React.memo(({ item, movie, disabled }: CodeCellProps) => {
   if (isSubtitleMissing(path)) {
     return (
       <Action
-        label="Search Subtitle"
+        label={t("Search Subtitle")}
         icon={faSearch}
         disabled={disabled}
         loading={download.isPending}
@@ -106,7 +109,7 @@ const CodeCell = React.memo(({ item, movie, disabled }: CodeCellProps) => {
         }
       }}
     >
-      <Action label="Subtitle Actions" icon={faEllipsis}></Action>
+      <Action label={t("Subtitle Actions")} icon={faEllipsis}></Action>
     </SubtitleToolsMenu>
   );
 });
@@ -118,11 +121,12 @@ const Table: FunctionComponent<Props> = ({
   flowStatusAt,
 }) => {
   const badgeProps = useOpenedBadge();
+  const { t } = useTranslation();
 
   const columns = useMemo<ColumnDef<Subtitle>[]>(
     () => [
       {
-        header: "Subtitle Path",
+        header: t("Subtitle Path"),
         accessorKey: "path",
         cell: ({
           row: {
@@ -135,12 +139,14 @@ const Table: FunctionComponent<Props> = ({
 
           if (isSubtitleTrack(path)) {
             return (
-              <Text className="table-primary">Video File Subtitle Track</Text>
+              <Text className="table-primary">
+                {t("Video File Subtitle Track")}
+              </Text>
             );
           } else if (isSubtitleMissing(path)) {
             return (
               <Text {...props} c="dimmed">
-                {path}
+                {t(missingText)}
               </Text>
             );
           } else {
@@ -149,7 +155,7 @@ const Table: FunctionComponent<Props> = ({
         },
       },
       {
-        header: "Language",
+        header: t("Language"),
         accessorKey: "name",
         cell: ({ row }) => {
           if (row.original.path === missingText) {
@@ -168,14 +174,14 @@ const Table: FunctionComponent<Props> = ({
         },
       },
       {
-        header: "Origin",
+        header: t("Origin"),
         id: "origin",
         cell: ({ row: { original } }) => (
           <SubtitleOrigin origin={original.origin}></SubtitleOrigin>
         ),
       },
       {
-        header: "Flow status",
+        header: t("Flow status"),
         id: "flowStatus",
         cell: ({ row }) => {
           // The status is the movie's: it goes with what is missing, or on the
@@ -194,7 +200,7 @@ const Table: FunctionComponent<Props> = ({
         },
       },
     ],
-    [movie, disabled, badgeProps],
+    [movie, disabled, badgeProps, t],
   );
 
   const data: Subtitle[] = useMemo(() => {
@@ -217,7 +223,7 @@ const Table: FunctionComponent<Props> = ({
       <SimpleTable
         columns={columns}
         data={data}
-        tableStyles={{ emptyText: "No subtitles found for this movie" }}
+        tableStyles={{ emptyText: t("No subtitles found for this movie") }}
       ></SimpleTable>
     </FlowStatusContext.Provider>
   );

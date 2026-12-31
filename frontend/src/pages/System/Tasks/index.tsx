@@ -1,4 +1,5 @@
 import { FunctionComponent } from "react";
+import { useTranslation } from "react-i18next";
 import { Container } from "@mantine/core";
 import { useDocumentTitle } from "@mantine/hooks";
 import { faSync } from "@fortawesome/free-solid-svg-icons";
@@ -9,11 +10,12 @@ import { QueryOverlay } from "@/components/async";
 import Table from "./table";
 
 const SystemTasksView: FunctionComponent = () => {
+  const { t } = useTranslation();
   const tasks = useSystemTasks();
 
   const { isFetching, data, refetch } = tasks;
 
-  useDocumentTitle(`Tasks - ${useInstanceName()} (System)`);
+  useDocumentTitle(`${t("Tasks")} - ${useInstanceName()} (${t("System")})`);
 
   return (
     <QueryOverlay result={tasks}>
@@ -24,7 +26,7 @@ const SystemTasksView: FunctionComponent = () => {
             icon={faSync}
             onClick={() => refetch()}
           >
-            Refresh
+            {t("Refresh")}
           </Toolbox.Button>
         </Toolbox>
         <Table tasks={data ?? []}></Table>

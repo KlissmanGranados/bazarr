@@ -1,4 +1,5 @@
 import { FunctionComponent, useCallback, useMemo, useRef } from "react";
+import { useTranslation } from "react-i18next";
 import { Navigate, useParams } from "react-router";
 import { Container, Group, Menu, Stack } from "@mantine/core";
 import { useDocumentTitle } from "@mantine/hooks";
@@ -42,6 +43,7 @@ import { useLanguageProfileBy } from "@/utilities/languages";
 import Table from "./table";
 
 const MovieDetailView: FunctionComponent = () => {
+  const { t } = useTranslation();
   const param = useParams();
   const id = Number.parseInt(param.id ?? "");
   const movieQuery = useMovieById(id);
@@ -91,13 +93,13 @@ const MovieDetailView: FunctionComponent = () => {
       } else {
         showNotification(
           notification.warn(
-            "Cannot Upload Files",
-            "movie or language profile is not ready",
+            t("Cannot Upload Files"),
+            t("movie or language profile is not ready"),
           ),
         );
       }
     },
-    [modals, movie, profile],
+    [modals, movie, profile, t],
   );
 
   const hasTask = useIsMovieActionRunning();
@@ -109,7 +111,7 @@ const MovieDetailView: FunctionComponent = () => {
   );
 
   useDocumentTitle(
-    `${movie?.title ?? "Unknown Movie"} - ${useInstanceName()} (Movies)`,
+    `${movie?.title ?? t("Unknown Movie")} - ${useInstanceName()} (${t("Movies")})`,
   );
 
   const openDropzone = useRef<VoidFunction>(null);
@@ -142,7 +144,7 @@ const MovieDetailView: FunctionComponent = () => {
                 }
               }}
             >
-              Sync
+              {t("Sync")}
             </Toolbox.Button>
             <Toolbox.Button
               icon={faHardDrive}
@@ -156,7 +158,7 @@ const MovieDetailView: FunctionComponent = () => {
                 }
               }}
             >
-              Scan Disk
+              {t("Scan Disk")}
             </Toolbox.Button>
             <Toolbox.Button
               icon={faSearch}
@@ -171,11 +173,11 @@ const MovieDetailView: FunctionComponent = () => {
                 }
               }}
             >
-              Search
+              {t("Search")}
             </Toolbox.Button>
             <Menu withinPortal>
               <Menu.Target>
-                <Toolbox.Button icon={faHand}>Manual</Toolbox.Button>
+                <Toolbox.Button icon={faHand}>{t("Manual")}</Toolbox.Button>
               </Menu.Target>
               <Menu.Dropdown>
                 <Menu.Item
@@ -192,7 +194,7 @@ const MovieDetailView: FunctionComponent = () => {
                     }
                   }}
                 >
-                  Manual Search
+                  {t("Manual Search")}
                 </Menu.Item>
                 <Menu.Item
                   mih={{ base: 44, sm: "auto" }}
@@ -200,7 +202,7 @@ const MovieDetailView: FunctionComponent = () => {
                   disabled={!allowEdit || movie.profileId === null || hasTask}
                   onClick={() => openDropzone.current?.()}
                 >
-                  Upload
+                  {t("Upload")}
                 </Menu.Item>
                 <Menu.Item
                   mih={{ base: 44, sm: "auto" }}
@@ -214,7 +216,7 @@ const MovieDetailView: FunctionComponent = () => {
                     }
                   }}
                 >
-                  Mass Edit
+                  {t("Mass Edit")}
                 </Menu.Item>
               </Menu.Dropdown>
             </Menu>
@@ -236,7 +238,7 @@ const MovieDetailView: FunctionComponent = () => {
                 }
               }}
             >
-              Edit Movie
+              {t("Edit Movie")}
             </Toolbox.Button>
             <Toolbox.Button
               icon={faHistory}
@@ -247,7 +249,7 @@ const MovieDetailView: FunctionComponent = () => {
                 }
               }}
             >
-              History
+              {t("History")}
             </Toolbox.Button>
           </Group>
         </Toolbox>

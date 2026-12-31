@@ -1,4 +1,5 @@
 import { FunctionComponent, ReactNode } from "react";
+import { useTranslation } from "react-i18next";
 import { Link } from "react-router";
 import TimeAgo from "react-timeago";
 import {
@@ -15,7 +16,6 @@ import {
   Title,
 } from "@mantine/core";
 import { useDocumentTitle } from "@mantine/hooks";
-import { startCase } from "lodash";
 import {
   useDeleteJob,
   useJobAction,
@@ -23,6 +23,7 @@ import {
   useSystemSettings,
 } from "@/apis/hooks";
 import { useInstanceName } from "@/apis/hooks/site";
+import { msg } from "@/i18n";
 import { useModals } from "@/modules/modals";
 import {
   effectiveOrder,
@@ -37,9 +38,16 @@ import {
   normalizeOrder,
   partNames,
 } from "@/pages/Settings/SubtitleFlow/flow";
+import { timeAgoFormatter } from "@/utilities/time";
 import styles from "./Queue.module.scss";
 
 const RECENT_LIMIT = 10;
+
+const recentLabels: Record<string, string> = {
+  failed: msg("Failed"),
+  canceled: msg("Canceled"),
+  completed: msg("Completed"),
+};
 
 const recentColors: Record<string, string> = {
   failed: "danger",
@@ -77,93 +85,105 @@ const stepsOf = (
 const RunningJob: FunctionComponent<{
   job: System.Jobs;
   onCancel: () => void;
-}> = ({ job, onCancel }) => (
-  <Card withBorder padding="xs">
-    <Stack gap="xs">
-      <Text fw={600} size="sm" className={styles.name}>
-        {job.job_name}
-      </Text>
-      {job.is_progress && job.progress_max > 0 && (
-        <Progress
-          aria-label={`Progress of ${job.job_name}`}
-          value={Math.round((job.progress_value / job.progress_max) * 100)}
-        />
-      )}
-      {job.progress_message && (
-        <Text size="xs" c="dimmed" className={styles.name}>
-          {job.progress_message}
+}> = ({ job, onCancel }) => {
+  const { t } = useTranslation();
+
+  return (
+    <Card withBorder padding="xs">
+      <Stack gap="xs">
+        <Text fw={600} size="sm" className={styles.name}>
+          {job.job_name}
         </Text>
-      )}
-      {job.is_cancellable && (
-        <div className={styles.actions}>
-          <Button
-            variant="default"
-            size="xs"
-            className={styles.action}
-            onClick={onCancel}
-          >
-            Cancel
-          </Button>
-        </div>
-      )}
-    </Stack>
-  </Card>
-);
+        {job.is_progress && job.progress_max > 0 && (
+          <Progress
+            aria-label={t("Progress of {{name}}", { name: job.job_name })}
+            value={Math.round((job.progress_value / job.progress_max) * 100)}
+          />
+        )}
+        {job.progress_message && (
+          <Text size="xs" c="dimmed" className={styles.name}>
+            {job.progress_message}
+          </Text>
+        )}
+        {job.is_cancellable && (
+          <div className={styles.actions}>
+            <Button
+              variant="default"
+              size="xs"
+              className={styles.action}
+              onClick={onCancel}
+            >
+              {t("Cancel")}
+            </Button>
+          </div>
+        )}
+      </Stack>
+    </Card>
+  );
+};
 
 const WaitingJob: FunctionComponent<{
   job: System.Jobs;
   position: number;
   onRemove: () => void;
   onAction: (action: string) => void;
-}> = ({ job, position, onRemove, onAction }) => (
-  <Stack component="li" gap={4}>
-    <Group gap="xs" wrap="nowrap" align="flex-start">
-      <Text size="sm" c="dimmed">
-        {position}.
-      </Text>
-      <Text size="sm" className={styles.name}>
-        {job.job_name}
-      </Text>
-    </Group>
-    <div className={styles.actions}>
-      <Button
-        variant="default"
-        size="compact-sm"
-        className={styles.action}
-        onClick={onRemove}
-      >
-        Remove
-      </Button>
-      <Menu withArrow>
-        <Menu.Target>
-          <Button variant="subtle" size="compact-sm" className={styles.action}>
-            More
-          </Button>
-        </Menu.Target>
-        <Menu.Dropdown>
-          <Menu.Item
-            className={styles.action}
-            onClick={() => onAction("move_top")}
-          >
-            Move to top
-          </Menu.Item>
-          <Menu.Item
-            className={styles.action}
-            onClick={() => onAction("move_bottom")}
-          >
-            Move to bottom
-          </Menu.Item>
-          <Menu.Item
-            className={styles.action}
-            onClick={() => onAction("force_start")}
-          >
-            Force start
-          </Menu.Item>
-        </Menu.Dropdown>
-      </Menu>
-    </div>
-  </Stack>
-);
+}> = ({ job, position, onRemove, onAction }) => {
+  const { t } = useTranslation();
+
+  return (
+    <Stack component="li" gap={4}>
+      <Group gap="xs" wrap="nowrap" align="flex-start">
+        <Text size="sm" c="dimmed">
+          {position}.
+        </Text>
+        <Text size="sm" className={styles.name}>
+          {job.job_name}
+        </Text>
+      </Group>
+      <div className={styles.actions}>
+        <Button
+          variant="default"
+          size="compact-sm"
+          className={styles.action}
+          onClick={onRemove}
+        >
+          {t("Remove")}
+        </Button>
+        <Menu withArrow>
+          <Menu.Target>
+            <Button
+              variant="subtle"
+              size="compact-sm"
+              className={styles.action}
+            >
+              {t("More")}
+            </Button>
+          </Menu.Target>
+          <Menu.Dropdown>
+            <Menu.Item
+              className={styles.action}
+              onClick={() => onAction("move_top")}
+            >
+              {t("Move to top")}
+            </Menu.Item>
+            <Menu.Item
+              className={styles.action}
+              onClick={() => onAction("move_bottom")}
+            >
+              {t("Move to bottom")}
+            </Menu.Item>
+            <Menu.Item
+              className={styles.action}
+              onClick={() => onAction("force_start")}
+            >
+              {t("Force start")}
+            </Menu.Item>
+          </Menu.Dropdown>
+        </Menu>
+      </div>
+    </Stack>
+  );
+};
 
 const Lane: FunctionComponent<{
   name: string;
@@ -171,6 +191,7 @@ const Lane: FunctionComponent<{
   /** Heading level: a lane inside a group sits one below the group. */
   order?: 3 | 4;
 }> = ({ name, jobs, order = 3 }) => {
+  const { t } = useTranslation();
   const modals = useModals();
   const { mutate: deleteJob } = useDeleteJob();
   const { mutate: actionOnJob } = useJobAction();
@@ -205,7 +226,10 @@ const Lane: FunctionComponent<{
             {name}
           </Title>
           <Text size="xs" c="dimmed">
-            {running.length} running, {waiting.length} waiting
+            {t("{{running}} running, {{waiting}} waiting", {
+              running: running.length,
+              waiting: waiting.length,
+            })}
           </Text>
         </Group>
         {running.map((job) => (
@@ -214,9 +238,9 @@ const Lane: FunctionComponent<{
             job={job}
             onCancel={() =>
               confirm(
-                "Cancel job",
-                `Cancel the running job ${job.job_name}?`,
-                { confirm: "Cancel job", cancel: "Keep running" },
+                t("Cancel job"),
+                t("Cancel the running job {{name}}?", { name: job.job_name }),
+                { confirm: t("Cancel job"), cancel: t("Keep running") },
                 () => actionOnJob({ id: job.job_id, action: "cancel" }),
               )
             }
@@ -231,9 +255,11 @@ const Lane: FunctionComponent<{
                 position={index + 1}
                 onRemove={() =>
                   confirm(
-                    "Remove job",
-                    `Remove ${job.job_name} from the queue?`,
-                    { confirm: "Remove", cancel: "Keep" },
+                    t("Remove job"),
+                    t("Remove {{name}} from the queue?", {
+                      name: job.job_name,
+                    }),
+                    { confirm: t("Remove"), cancel: t("Keep") },
                     () => deleteJob(job.job_id),
                   )
                 }
@@ -248,6 +274,7 @@ const Lane: FunctionComponent<{
 };
 
 const Recent: FunctionComponent<{ jobs: System.Jobs[] }> = ({ jobs }) => {
+  const { t, i18n } = useTranslation();
   const recent = jobs
     .filter((job) => job.status in recentColors)
     .sort(
@@ -256,13 +283,13 @@ const Recent: FunctionComponent<{ jobs: System.Jobs[] }> = ({ jobs }) => {
     .slice(0, RECENT_LIMIT);
 
   return (
-    <Stack component="section" aria-label="Recent" gap="xs">
+    <Stack component="section" aria-label={t("Recent")} gap="xs">
       <Title order={3} size="h4">
-        Recent
+        {t("Recent")}
       </Title>
       {recent.length === 0 && (
         <Text size="sm" c="dimmed">
-          Nothing has finished yet.
+          {t("Nothing has finished yet.")}
         </Text>
       )}
       {recent.map((job) => (
@@ -272,10 +299,14 @@ const Recent: FunctionComponent<{ jobs: System.Jobs[] }> = ({ jobs }) => {
           </Text>
           <Group gap="xs">
             <Badge variant="light" color={recentColors[job.status]}>
-              {startCase(job.status)}
+              {t(recentLabels[job.status])}
             </Badge>
             <Text size="xs" c="dimmed">
-              <TimeAgo date={job.last_run_time} minPeriod={5} />
+              <TimeAgo
+                date={job.last_run_time}
+                minPeriod={5}
+                formatter={timeAgoFormatter(i18n.language)}
+              />
             </Text>
           </Group>
         </Group>
@@ -285,10 +316,11 @@ const Recent: FunctionComponent<{ jobs: System.Jobs[] }> = ({ jobs }) => {
 };
 
 const ActivityQueueView: FunctionComponent = () => {
+  const { t } = useTranslation();
   const { data: jobs, error } = useSystemJobs();
   const { data: settings } = useSystemSettings();
 
-  useDocumentTitle(`Queue - ${useInstanceName()}`);
+  useDocumentTitle(`${t("Queue")} - ${useInstanceName()}`);
 
   const groups = settings?.flow ? stepsOf(settings.flow) : [];
   const all = jobs ?? [];
@@ -299,17 +331,17 @@ const ActivityQueueView: FunctionComponent = () => {
   return (
     <Stack p="xs" gap="md">
       <div>
-        <Title order={2}>Queue</Title>
+        <Title order={2}>{t("Queue")}</Title>
         <Text size="sm" c="dimmed">
-          The columns follow the order of the flow steps.{" "}
+          {t("The columns follow the order of the flow steps.")}{" "}
           <Anchor component={Link} to="/settings/subtitle-flow" inherit>
-            Change the order
+            {t("Change the order")}
           </Anchor>
         </Text>
       </div>
       {error && (
         <Text size="sm" c="danger">
-          Failed to load jobs.
+          {t("Failed to load jobs.")}
         </Text>
       )}
       {!jobs || !settings ? (
@@ -322,18 +354,18 @@ const ActivityQueueView: FunctionComponent = () => {
               <Stack
                 key={group}
                 component="section"
-                aria-label={groupNames[group]}
+                aria-label={t(groupNames[group])}
                 gap="xs"
               >
                 <Title order={3} size="h4">
-                  {groupNames[group]}
+                  {t(groupNames[group])}
                 </Title>
                 <div className={styles.lanes}>
                   {steps.map((step) => (
                     <Lane
                       key={step}
                       order={4}
-                      name={partNames[step]}
+                      name={t(partNames[step])}
                       jobs={all.filter((job) => job.flow_step === step)}
                     />
                   ))}
@@ -342,7 +374,7 @@ const ActivityQueueView: FunctionComponent = () => {
             ))}
           {other.some(
             (job) => job.status === "running" || job.status === "pending",
-          ) && <Lane name="Other" jobs={other} />}
+          ) && <Lane name={t("Other")} jobs={other} />}
           <Recent jobs={all} />
         </>
       )}

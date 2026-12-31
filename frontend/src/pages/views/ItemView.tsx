@@ -8,6 +8,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { Trans, useTranslation } from "react-i18next";
 import {
   Button,
   ButtonProps,
@@ -176,6 +177,7 @@ const sameTags = (a: string[], b: string[]) =>
   a.length === b.length && a.every((tag, i) => tag === b[i]);
 
 const TagsFilterSelector = ({ value, options, onChange }: TagsFilterProps) => {
+  const { t } = useTranslation();
   const [localValue, setLocalValue] = useState<string[]>(value);
   const dirty = useRef(false);
   const syncedValue = useRef(value);
@@ -213,7 +215,7 @@ const TagsFilterSelector = ({ value, options, onChange }: TagsFilterProps) => {
         pillsList: { flexWrap: "nowrap" },
         inputField: { minWidth: 0 },
       }}
-      placeholder={localValue.length === 0 ? "Tags" : undefined}
+      placeholder={localValue.length === 0 ? t("Tags") : undefined}
       value={localValue}
       options={options}
       buildOption={(tag) => tag}
@@ -255,19 +257,23 @@ const TriStateFilter = ({
   falseLabel,
   value,
   onChange,
-}: TriStateFilterProps) => (
-  <SegmentedControl
-    size="sm"
-    aria-label={ariaLabel}
-    value={value === undefined ? "all" : value ? "true" : "false"}
-    onChange={(v) => onChange(v === "all" ? undefined : v === "true")}
-    data={[
-      { value: "all", label: "All" },
-      { value: "true", label: trueLabel },
-      { value: "false", label: falseLabel },
-    ]}
-  ></SegmentedControl>
-);
+}: TriStateFilterProps) => {
+  const { t } = useTranslation();
+
+  return (
+    <SegmentedControl
+      size="sm"
+      aria-label={ariaLabel}
+      value={value === undefined ? "all" : value ? "true" : "false"}
+      onChange={(v) => onChange(v === "all" ? undefined : v === "true")}
+      data={[
+        { value: "all", label: t("All") },
+        { value: "true", label: trueLabel },
+        { value: "false", label: falseLabel },
+      ]}
+    ></SegmentedControl>
+  );
+};
 
 interface SortControlProps {
   query: Parameter.ListState;
@@ -280,12 +286,14 @@ const ItemViewSortControl = ({
   filterConfig,
   setSort,
 }: SortControlProps) => {
+  const { t } = useTranslation();
   const sortBy = query.sortBy ?? filterConfig.sortFields[0]?.value ?? "title";
   const sortOrder = query.sortOrder ?? "asc";
 
-  const sortLabel =
+  const sortLabel = t(
     filterConfig.sortFields.find((field) => field.value === sortBy)?.label ??
-    sortBy;
+      sortBy,
+  );
 
   const handleSort = (field: string) => {
     if (field === sortBy) {
@@ -300,9 +308,13 @@ const ItemViewSortControl = ({
       <Menu.Target>
         <ToolboxIconButton
           icon={faSort}
-          aria-label={`Sort: ${sortLabel}, ${sortOrder === "asc" ? "ascending" : "descending"}`}
+          aria-label={
+            sortOrder === "asc"
+              ? t("Sort: {{field}}, ascending", { field: sortLabel })
+              : t("Sort: {{field}}, descending", { field: sortLabel })
+          }
         >
-          Sort
+          {t("Sort")}
         </ToolboxIconButton>
       </Menu.Target>
       <Menu.Dropdown>
@@ -318,7 +330,7 @@ const ItemViewSortControl = ({
               ) : undefined
             }
           >
-            {field.label}
+            {t(field.label)}
           </Menu.Item>
         ))}
       </Menu.Dropdown>
@@ -334,19 +346,20 @@ const ItemViewFilterControls = ({
   tagOptions,
   setFilter,
 }: FilterControlsProps) => {
+  const { t } = useTranslation();
   const { data: profiles } = useLanguageProfiles();
   const { data: languages } = useLanguages();
 
   const profileOptions = useMemo(
     () => [
       // 0 means "items without a languages profile" (sent as "none")
-      { value: 0, label: "No profile" },
+      { value: 0, label: t("No profile") },
       ...(profiles ?? []).map((profile) => ({
         value: profile.profileId,
         label: profile.name,
       })),
     ],
-    [profiles],
+    [profiles, t],
   );
 
   const audioOptions = useMemo(
@@ -362,9 +375,9 @@ const ItemViewFilterControls = ({
     <>
       {filterConfig.filters?.monitored && (
         <TriStateFilter
-          ariaLabel="Monitored"
-          trueLabel="Monitored"
-          falseLabel="Unmonitored"
+          ariaLabel={t("Monitored")}
+          trueLabel={t("Monitored")}
+          falseLabel={t("Unmonitored")}
           value={query.filters?.monitored}
           onChange={(value) => setFilter("monitored", value)}
         />
@@ -372,9 +385,9 @@ const ItemViewFilterControls = ({
 
       {filterConfig.filters?.ended && (
         <TriStateFilter
-          ariaLabel="Series status"
-          trueLabel="Ended"
-          falseLabel="Continuing"
+          ariaLabel={t("Series status")}
+          trueLabel={t("Ended")}
+          falseLabel={t("Continuing")}
           value={query.filters?.ended}
           onChange={(value) => setFilter("ended", value)}
         />
@@ -382,9 +395,9 @@ const ItemViewFilterControls = ({
 
       {filterConfig.filters?.missing && (
         <TriStateFilter
-          ariaLabel="Missing subtitles"
-          trueLabel="Missing"
-          falseLabel="Complete"
+          ariaLabel={t("Missing subtitles")}
+          trueLabel={t("Missing")}
+          falseLabel={t("Complete")}
           value={query.filters?.missing}
           onChange={(value) => setFilter("missing", value)}
         />
@@ -394,7 +407,7 @@ const ItemViewFilterControls = ({
         <Selector<number | null>
           size="sm"
           w={150}
-          placeholder="Profile"
+          placeholder={t("Profile")}
           clearable
           value={query.filters?.profileId ?? null}
           options={profileOptions}
@@ -408,7 +421,7 @@ const ItemViewFilterControls = ({
         <Selector<string | null>
           size="sm"
           w={150}
-          placeholder="Audio"
+          placeholder={t("Audio")}
           clearable
           searchable
           value={query.filters?.audioLanguage ?? null}
@@ -477,6 +490,7 @@ const ItemViewToolbox = ({
   isSelectingAllMatching,
   modifyMutation,
 }: ToolboxProps) => {
+  const { t } = useTranslation();
   const [filtersOpened, setFiltersOpened] = useState(false);
 
   // Collapse the inline filter controls into a popover button when they no
@@ -545,7 +559,7 @@ const ItemViewToolbox = ({
             style={{ flexShrink: 0 }}
             onClick={bulkSelection.toggleActive}
           >
-            Cancel
+            {t("Cancel")}
           </ToolboxIconButton>
           <BulkActionBarControls
             selection={bulkSelection}
@@ -582,7 +596,7 @@ const ItemViewToolbox = ({
           data-onboarding="media-select"
           onClick={bulkSelection.toggleActive}
         >
-          Select
+          {t("Select")}
         </ToolboxIconButton>
 
         {!collapsed && (
@@ -611,9 +625,11 @@ const ItemViewToolbox = ({
             <Menu.Target>
               <ToolboxIconButton
                 icon={viewMode === "table" ? faTableList : faTableCellsLarge}
-                aria-label={`View: ${viewMode}`}
+                aria-label={
+                  viewMode === "table" ? t("View: table") : t("View: poster")
+                }
               >
-                View
+                {t("View")}
               </ToolboxIconButton>
             </Menu.Target>
             <Menu.Dropdown>
@@ -628,7 +644,7 @@ const ItemViewToolbox = ({
                 }
                 onClick={() => onViewModeChange("table")}
               >
-                Table view
+                {t("Table view")}
               </Menu.Item>
               <Menu.Item
                 leftSection={
@@ -641,7 +657,7 @@ const ItemViewToolbox = ({
                 }
                 onClick={() => onViewModeChange("poster")}
               >
-                Poster view
+                {t("Poster view")}
               </Menu.Item>
             </Menu.Dropdown>
           </Menu>
@@ -664,10 +680,10 @@ const ItemViewToolbox = ({
               >
                 <ToolboxIconButton
                   icon={faFilter}
-                  aria-label="Filters"
+                  aria-label={t("Filters")}
                   onClick={() => setFiltersOpened((opened) => !opened)}
                 >
-                  Filters
+                  {t("Filters")}
                 </ToolboxIconButton>
               </Indicator>
             </Popover.Target>
@@ -707,6 +723,7 @@ const ItemTableView = <T extends Item.Base>({
   columns: ColumnDef<T>[];
   usePageColumns?: UsePageColumns<T>;
 }) => {
+  const { t } = useTranslation();
   const tableQuery = usePaginationQuery(queryKey, queryFn, true, query);
   const pageColumns = usePageColumns(
     tableQuery.data?.data ?? EMPTY_ITEMS,
@@ -753,11 +770,17 @@ const ItemTableView = <T extends Item.Base>({
               <Tooltip
                 label={
                   <>
-                    Pending:{" "}
-                    <LanguageProfileName
-                      index={dirtyProfileId}
-                      empty="No profile"
-                    ></LanguageProfileName>
+                    <Trans
+                      i18nKey="Pending: <1></1>"
+                      components={{
+                        1: (
+                          <LanguageProfileName
+                            index={dirtyProfileId}
+                            empty={t("No profile")}
+                          />
+                        ),
+                      }}
+                    />
                   </>
                 }
               >
@@ -771,7 +794,7 @@ const ItemTableView = <T extends Item.Base>({
         );
       },
     }),
-    [bulkSelection, loadedIds],
+    [bulkSelection, loadedIds, t],
   );
 
   const tableColumns = useMemo(
@@ -841,7 +864,7 @@ const ItemTableView = <T extends Item.Base>({
       <QueryPageTable
         columns={tableColumns}
         query={tableQuery}
-        tableStyles={{ emptyText: "No items found", headersRenderer }}
+        tableStyles={{ emptyText: t("No items found"), headersRenderer }}
       ></QueryPageTable>
     </>
   );
@@ -859,6 +882,7 @@ const ItemPosterView = <T extends Item.Base>({
 }: ViewProps<T> & {
   renderPoster: (item: T, selection?: PosterCardSelection) => ReactNode;
 }) => {
+  const { t } = useTranslation();
   const posterQuery = useInfinitePaginationQuery(
     queryKey,
     queryFn,
@@ -907,7 +931,7 @@ const ItemPosterView = <T extends Item.Base>({
       <QueryPosterGrid
         query={posterQuery}
         renderPoster={renderPosterWithSelection}
-        emptyText="No items found"
+        emptyText={t("No items found")}
       ></QueryPosterGrid>
     </>
   );

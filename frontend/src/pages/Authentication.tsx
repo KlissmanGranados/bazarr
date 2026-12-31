@@ -1,4 +1,5 @@
 import { FunctionComponent, useState } from "react";
+import { useTranslation } from "react-i18next";
 import {
   Alert,
   Avatar,
@@ -20,7 +21,8 @@ import { Environment } from "@/utilities";
 import styles from "./Authentication.module.scss";
 
 const Authentication: FunctionComponent = () => {
-  useDocumentTitle("Login - Bazarr");
+  const { t } = useTranslation();
+  useDocumentTitle(t("Login - Bazarr"));
   const { login, isLoggingIn } = useSystem();
   const [error, setError] = useState<string | null>(null);
   const oidc = Environment.authType === "oidc";
@@ -39,9 +41,9 @@ const Authentication: FunctionComponent = () => {
     },
     validate: {
       username: (value) =>
-        value.trim().length === 0 ? "Username is required" : null,
+        value.trim().length === 0 ? t("Username is required") : null,
       password: (value) =>
-        value.trim().length === 0 ? "Password is required" : null,
+        value.trim().length === 0 ? t("Password is required") : null,
     },
   });
 
@@ -62,13 +64,13 @@ const Authentication: FunctionComponent = () => {
           <Stack gap="md">
             <Stack align="center" gap="xs">
               <Avatar
-                alt="Bazarr logo"
+                alt={t("Bazarr logo")}
                 size={64}
                 src={`${Environment.baseUrl}/images/logo128.png`}
               />
               <Title order={3}>Bazarr</Title>
               <Text c="dimmed" size="sm">
-                Sign in to continue
+                {t("Sign in to continue")}
               </Text>
             </Stack>
             <Divider />
@@ -77,12 +79,16 @@ const Authentication: FunctionComponent = () => {
                 {oidcError && (
                   <Alert aria-live="assertive" color="red" variant="light">
                     {oidcError === "denied"
-                      ? "Your account does not have access to Bazarr. Contact the administrator."
-                      : "Unable to sign in. Try again or contact the administrator."}
+                      ? t(
+                          "Your account does not have access to Bazarr. Contact the administrator.",
+                        )
+                      : t(
+                          "Unable to sign in. Try again or contact the administrator.",
+                        )}
                   </Alert>
                 )}
                 <Button component="a" href={oidcLoginUrl} fullWidth size="md">
-                  Sign in with OpenID Connect
+                  {t("Sign in with OpenID Connect")}
                 </Button>
               </Stack>
             ) : (
@@ -92,7 +98,7 @@ const Authentication: FunctionComponent = () => {
                   login(values, {
                     onError: (err) => {
                       setError(
-                        err instanceof Error ? err.message : "Login failed",
+                        err instanceof Error ? err.message : t("Login failed"),
                       );
                     },
                   });
@@ -108,18 +114,18 @@ const Authentication: FunctionComponent = () => {
                     autoComplete="username"
                     autoFocus
                     disabled={isLoggingIn}
-                    label="Username"
+                    label={t("Username")}
                     name="username"
-                    placeholder="Enter username"
+                    placeholder={t("Enter username")}
                     required
                     {...form.getInputProps("username")}
                   />
                   <PasswordInput
                     autoComplete="current-password"
                     disabled={isLoggingIn}
-                    label="Password"
+                    label={t("Password")}
                     name="password"
-                    placeholder="Enter password"
+                    placeholder={t("Enter password")}
                     required
                     {...form.getInputProps("password")}
                   />
@@ -130,7 +136,7 @@ const Authentication: FunctionComponent = () => {
                     tt="uppercase"
                     type="submit"
                   >
-                    Login
+                    {t("Login")}
                   </Button>
                 </Stack>
               </form>

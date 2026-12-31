@@ -1,5 +1,6 @@
 import { FunctionComponent, useMemo } from "react";
 import { Code, Text } from "@mantine/core";
+import { msg } from "@/i18n";
 import { withModal } from "@/modules/modals";
 
 interface Props {
@@ -21,6 +22,6 @@ const SystemLogModal: FunctionComponent<Props> = ({ stack }) => {
 };
 
 export default withModal(SystemLogModal, "system-log", {
-  title: "Stack Traceback",
+  title: msg("Stack Traceback"),
   size: "xl",
 });

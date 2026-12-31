@@ -1,4 +1,5 @@
 import { FunctionComponent, useCallback, useMemo } from "react";
+import { useTranslation } from "react-i18next";
 import { Link } from "react-router";
 import { Anchor, Container, Group, Progress, Tooltip } from "@mantine/core";
 import { useDocumentTitle } from "@mantine/hooks";
@@ -26,6 +27,7 @@ import SeriesFlowSummary from "@/components/bazarr/SeriesFlowSummary";
 import { PosterCardSelection } from "@/components/cards";
 import { ItemEditModal } from "@/components/forms/ItemEditForm";
 import { AppColumnDef as ColumnDef } from "@/components/tables/features";
+import { msg } from "@/i18n";
 import { useModals } from "@/modules/modals";
 import ItemView from "@/pages/views/ItemView";
 import { seriesViewModeKey } from "@/utilities/viewMode";
@@ -33,11 +35,11 @@ import SeriesPosterCard from "./PosterCard";
 
 const seriesFilterConfig = {
   sortFields: [
-    { value: "title", label: "Name" },
-    { value: "episodeFileCount", label: "Episodes" },
-    { value: "episodeMissingCount", label: "Missing" },
-    { value: "profileId", label: "Profile" },
-    { value: "createdAtTimestamp", label: "Added" },
+    { value: "title", label: msg("Name") },
+    { value: "episodeFileCount", label: msg("Episodes") },
+    { value: "episodeMissingCount", label: msg("Missing") },
+    { value: "profileId", label: msg("Profile") },
+    { value: "createdAtTimestamp", label: msg("Added") },
   ],
   filters: {
     monitored: true,
@@ -59,13 +61,14 @@ const useSeriesFlowColumns = (
     [series],
   );
   const { byId } = useSeriesFlowStatus(ids);
+  const { t } = useTranslation();
 
   return useMemo<ColumnDef<Item.Series>[]>(
     () => [
       // Before the row actions, which stay last.
       ...columns.slice(0, -1),
       {
-        header: "Flow status",
+        header: t("Flow status"),
         id: "flowStatus",
         cell: ({ row: { original } }) => (
           <SeriesFlowSummary status={byId.get(original.sonarrSeriesId)} />
@@ -73,11 +76,12 @@ const useSeriesFlowColumns = (
       },
       ...columns.slice(-1),
     ],
-    [columns, byId],
+    [columns, byId, t],
   );
 };
 
 const SeriesView: FunctionComponent = () => {
+  const { t, i18n } = useTranslation();
   const mutation = useSeriesModification();
 
   const modals = useModals();
@@ -88,13 +92,15 @@ const SeriesView: FunctionComponent = () => {
         id: "status",
         cell: ({ row: { original } }) => (
           <Group gap="xs" wrap="nowrap">
-            <Tooltip label={original.monitored ? "Monitored" : "Unmonitored"}>
+            <Tooltip
+              label={original.monitored ? t("Monitored") : t("Unmonitored")}
+            >
               <FontAwesomeIcon
                 icon={original.monitored ? faBookmark : farBookmark}
               ></FontAwesomeIcon>
             </Tooltip>
 
-            <Tooltip label={original.ended ? "Ended" : "Continuing"}>
+            <Tooltip label={original.ended ? t("Ended") : t("Continuing")}>
               <FontAwesomeIcon
                 icon={original.ended ? faStop : faPlay}
               ></FontAwesomeIcon>
@@ -103,7 +109,7 @@ const SeriesView: FunctionComponent = () => {
         ),
       },
       {
-        header: "Name",
+        header: t("Name"),
         accessorKey: "title",
         cell: ({ row: { original } }) => {
           const target = `/series/${original.sonarrSeriesId}`;
@@ -115,7 +121,7 @@ const SeriesView: FunctionComponent = () => {
         },
       },
       {
-        header: "Audio",
+        header: t("Audio"),
         accessorKey: "audioLanguage",
         cell: ({
           row: {
@@ -126,7 +132,7 @@ const SeriesView: FunctionComponent = () => {
         },
       },
       {
-        header: "Languages Profile",
+        header: t("Languages Profile"),
         accessorKey: "profileId",
         cell: ({ row: { original } }) => {
           return (
@@ -138,7 +144,7 @@ const SeriesView: FunctionComponent = () => {
         },
       },
       {
-        header: "Episodes",
+        header: t("Episodes"),
         accessorKey: "episodeFileCount",
         cell: (row) => {
           const { episodeFileCount, episodeMissingCount, profileId, title } =
@@ -176,12 +182,14 @@ const SeriesView: FunctionComponent = () => {
         },
       },
       {
-        header: "Added",
+        header: t("Added"),
         accessorKey: "createdAtTimestamp",
         cell: ({ row: { original } }) => (
           <>
             {original.createdAtTimestamp
-              ? new Date(original.createdAtTimestamp).toLocaleDateString()
+              ? new Date(original.createdAtTimestamp).toLocaleDateString(
+                  i18n.language === "en" ? undefined : i18n.language,
+                )
               : ""}
           </>
         ),
@@ -191,7 +199,7 @@ const SeriesView: FunctionComponent = () => {
         cell: ({ row: { original } }) => {
           return (
             <Action
-              label="Edit Series"
+              label={t("Edit Series")}
               tooltip={{ position: "left" }}
               onClick={() =>
                 modals.openContextModal(
@@ -211,7 +219,7 @@ const SeriesView: FunctionComponent = () => {
         },
       },
     ],
-    [mutation, modals],
+    [mutation, modals, t, i18n.language],
   );
 
   const renderPoster = useCallback(
@@ -237,7 +245,7 @@ const SeriesView: FunctionComponent = () => {
     [modals, mutation],
   );
 
-  useDocumentTitle(`Series - ${useInstanceName()}`);
+  useDocumentTitle(`${t("Series")} - ${useInstanceName()}`);
 
   return (
     <Container px={0} fluid>

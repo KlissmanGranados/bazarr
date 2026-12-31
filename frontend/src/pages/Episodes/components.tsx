@@ -1,4 +1,5 @@
 import { FunctionComponent, useMemo, useState } from "react";
+import { Trans, useTranslation } from "react-i18next";
 import { Badge, Group, MantineColor, Tooltip } from "@mantine/core";
 import { useEpisodeSubtitleModification, useLanguages } from "@/apis/hooks";
 import { AudioList } from "@/components/bazarr";
@@ -22,6 +23,8 @@ export const Subtitle: FunctionComponent<Props> = ({
   missing = false,
   subtitle,
 }) => {
+  // Re-renders the badge when the language changes.
+  useTranslation();
   const { remove, download } = useEpisodeSubtitleModification();
 
   const [opened, setOpen] = useState(false);
@@ -100,11 +103,18 @@ export const Subtitle: FunctionComponent<Props> = ({
       }}
     >
       <Badge variant={variant}>
-        <Language.Text span value={subtitle} long={false}></Language.Text>{" "}
         {missing ? (
-          "missing"
+          <Trans
+            i18nKey="<1></1> missing"
+            components={{
+              1: <Language.Text span value={subtitle} long={false} />,
+            }}
+          />
         ) : (
-          <SubtitleOrigin origin={subtitle.origin}></SubtitleOrigin>
+          <>
+            <Language.Text span value={subtitle} long={false}></Language.Text>{" "}
+            <SubtitleOrigin origin={subtitle.origin}></SubtitleOrigin>
+          </>
         )}
       </Badge>
     </SubtitleToolsMenu>
@@ -123,6 +133,7 @@ export const AudioCell: FunctionComponent<AudioCellProps> = ({
   episodeOverride,
   seriesOverride,
 }) => {
+  const { t } = useTranslation();
   const { data: languages } = useLanguages();
   const override = episodeOverride || seriesOverride;
 
@@ -137,9 +148,9 @@ export const AudioCell: FunctionComponent<AudioCellProps> = ({
   return (
     <Group gap="xs">
       <Badge color="info">{name}</Badge>
-      <Tooltip label="Set in Bazarr, overrides Sonarr">
+      <Tooltip label={t("Set in Bazarr, overrides Sonarr")}>
         <Badge variant="outline" color="info" size="xs">
-          edited
+          {t("edited")}
         </Badge>
       </Tooltip>
     </Group>

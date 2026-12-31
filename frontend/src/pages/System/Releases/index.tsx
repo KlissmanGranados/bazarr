@@ -1,4 +1,5 @@
 import { FunctionComponent, ReactNode, useMemo } from "react";
+import { useTranslation } from "react-i18next";
 import {
   Badge,
   Card,
@@ -36,10 +37,11 @@ const parseIssueLinks = (text: string): ReactNode[] => {
 };
 
 const SystemReleasesView: FunctionComponent = () => {
+  const { t } = useTranslation();
   const releases = useSystemReleases();
   const { data } = releases;
 
-  useDocumentTitle(`Releases - ${useInstanceName()} (System)`);
+  useDocumentTitle(`${t("Releases")} - ${useInstanceName()} (${t("System")})`);
 
   return (
     <Container size="md" py={12}>
@@ -61,6 +63,7 @@ const ReleaseCard: FunctionComponent<ReleaseInfo> = ({
   prerelease,
   current,
 }) => {
+  const { t } = useTranslation();
   const infos = useMemo(
     () => body.map((v) => v.replace(/(\s\[.*?\])\(.*?\)/, "")),
     [body],
@@ -71,12 +74,12 @@ const ReleaseCard: FunctionComponent<ReleaseInfo> = ({
         <Text fw="bold">{name}</Text>
         <Badge color="info">{date}</Badge>
         <Badge color={prerelease ? "warning" : "success"}>
-          {prerelease ? "Development" : "Master"}
+          {prerelease ? t("Development") : t("Master")}
         </Badge>
-        {current && <Badge color="info">Installed</Badge>}
+        {current && <Badge color="info">{t("Installed")}</Badge>}
       </Group>
       <Divider my="sm"></Divider>
-      <Text>From newest to oldest:</Text>
+      <Text>{t("From newest to oldest:")}</Text>
       <List>
         {infos.map((v, idx) => (
           <List.Item key={idx}>{parseIssueLinks(v)}</List.Item>
