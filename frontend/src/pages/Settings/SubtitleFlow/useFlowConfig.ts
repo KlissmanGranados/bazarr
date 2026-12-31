@@ -101,9 +101,7 @@ export const useFlowConfig = (): FlowConfig => {
   );
   const whisperEndpoint =
     useSettingValue<string>("settings-whisperai-endpoint") ?? "";
-  const engine = useSettingValue<string>("settings-whisperai-engine");
-  const whisperEngine =
-    engine === "groq" || engine === "antigravity" ? engine : "local";
+  const audioEngines = useSettingValue<string[]>("settings-whisperai-engines");
   const antigravityModel =
     useSettingValue<string>("settings-whisperai-antigravity_model") ?? "";
   const groqApiKey =
@@ -112,6 +110,12 @@ export const useFlowConfig = (): FlowConfig => {
     useSettingValue<string>("settings-whisperai-groq_model") ?? "";
   const geminiKeys = useSettingValue<string[]>(
     "settings-translator-gemini_keys",
+  );
+  const geminiModel = useSettingValue<string>(
+    "settings-translator-gemini_model",
+  );
+  const antigravityTranslationModel = useSettingValue<string>(
+    "settings-translator-antigravity_model",
   );
   const lingarrUrl = useSettingValue<string>("settings-translator-lingarr_url");
   const openaiBaseUrl = useSettingValue<string>(
@@ -201,13 +205,15 @@ export const useFlowConfig = (): FlowConfig => {
     translatorLabels,
     translatorSettings: {
       gemini_keys: geminiKeys,
+      gemini_model: geminiModel,
+      antigravity_model: antigravityTranslationModel,
       lingarr_url: lingarrUrl,
       openai_base_url: openaiBaseUrl,
       openai_model: openaiModel,
       libretranslate_url: libreUrl,
     },
     whisperEndpoint,
-    whisperEngine,
+    audioEngines: audioEngines?.length ? [...audioEngines] : ["local"],
     groqApiKey,
     groqModel,
     antigravityModel,

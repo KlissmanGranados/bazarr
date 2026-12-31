@@ -16,7 +16,7 @@ The flow runs for every missing subtitle, whatever started it: an import, the sc
 |---|---|---|
 | Obtain | Existing subtitles | Uses a subtitle already on disk or embedded in the video |
 | Obtain | Search online | Asks the subtitle providers |
-| Obtain | Generate from audio | Transcribes the audio with the configured audio engine |
+| Obtain | Generate from audio | Transcribes the audio with the first audio engine that answers |
 | Process | Timing sync | Synchronizes the subtitle with the audio |
 | Process | Translate | Translates into the wanted language |
 | Process | Fixes | Applies the configured modifications |
@@ -34,6 +34,20 @@ The flow runs for every missing subtitle, whatever started it: an import, the sc
 - **The order decides the input.** Timing sync before Translate adjusts the source; after it, the translated file. The same goes for Fixes.
 - **Timing sync** acts on downloads that score below the threshold of their media type (every download when the threshold option is off) and always on subtitles generated from audio. It never touches an embedded or already present subtitle.
 - A file that was on disk before the run is never synchronized or modified. A file is synchronized and fixed at most once per run.
+
+### Who translates and who transcribes
+
+Translate and Generate from audio each have one ordered list of services. The first one does the work; when it fails, the next one starts the same file again.
+
+| | Translate | Generate from audio |
+|---|---|---|
+| Services | Antigravity, Gemini, Google Translate, LibreTranslate, Lingarr, any OpenAI-compatible API | Antigravity, Groq, local Whisper |
+| When all fail | The subtitle stays missing and is tried again on a later search | The flow goes on with the next Obtain step; with none left, the subtitle stays missing |
+
+- A failure is a service that does not answer, takes too long, has no quota left or is missing a setting. Audio without speech is not a failure.
+- Each service shows whether it is ready, unavailable or missing a setting. **System > Services** lists the backups too.
+- **From which languages** says, for each wanted language, what it can be translated from. A named language is looked for on disk, inside the video and online. "Any other language", or an empty list, only uses what you already have.
+- Audio is always written in the language that is spoken, and that subtitle is translated whatever the language list says.
 
 ### What stays flexible
 
@@ -111,6 +125,7 @@ At the first start, once, the previous settings are carried over. Nothing is del
 
 - The flow's order and switches are derived from the previous options, including automatic sync and the modifications.
 - Each notification service that was enabled with a URL becomes an Apprise destination that receives what it received before.
+- The audio engine becomes a list (`whisperai.engines`): the engine you had, then local Whisper if it was its fallback, that is, if it has an endpoint. `whisperai.engine` is no longer read after that.
 - A connected Plex or Jellyfin becomes its destination, and an enabled external webhook becomes a webhook destination that sends the same request.
 
 - [ ] After upgrading, open Subtitle flow and read the summary: it should describe what you had.

@@ -245,7 +245,7 @@ declare namespace Settings {
     timeout: number;
     loglevel: string;
     pass_video_name: boolean;
-    engine: "local" | "groq" | "antigravity";
+    engines: string[];
     antigravity_model: string;
     groq_api_key: string;
     groq_model: string;

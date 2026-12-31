@@ -35,6 +35,10 @@ export const antigravityModelOptions: SelectorOption<string>[] = [
   { label: "Gemini Helium (XHigh)", value: "gemini-helium-xhigh" }, // i18n-ignore: model name
 ];
 
+/** The name of a value, or the value itself when it is not in the list. */
+export const optionLabel = (options: SelectorOption<string>[], value: string) =>
+  options.find((option) => option.value === value)?.label ?? value;
+
 export const antiCaptchaOption: SelectorOption<string>[] = [
   {
     // i18n-ignore: service name

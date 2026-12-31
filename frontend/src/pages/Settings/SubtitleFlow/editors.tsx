@@ -3,7 +3,7 @@
  * to its component here (for example `SearchEditor` or `AfterEditor`): the
  * editor pane and the guided setup render it through `PartEditor`.
  */
-import { FunctionComponent, PropsWithChildren } from "react";
+import { FunctionComponent, PropsWithChildren, ReactNode } from "react";
 import { Trans, useTranslation } from "react-i18next";
 import { Link } from "react-router";
 import {
@@ -15,12 +15,13 @@ import {
   Stack,
   Switch,
 } from "@mantine/core";
+import { faArrowRight } from "@fortawesome/free-solid-svg-icons";
+import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import { useLanguages } from "@/apis/hooks";
 import { SelectorOption } from "@/components";
 import { msg, useTranslatedOptions } from "@/i18n";
 import {
   Check,
-  CollapseBox,
   Message,
   Number,
   Password,
@@ -36,7 +37,10 @@ import { useLatestProfiles } from "@/pages/Settings/Languages/useLatestLanguages
 import ProviderAdvancedSection from "@/pages/Settings/Providers/Advanced";
 import { logLevelOptions } from "@/pages/Settings/Providers/list";
 import MetadataProvidersSection from "@/pages/Settings/Providers/Metadata";
-import { antigravityModelOptions } from "@/pages/Settings/Providers/options";
+import {
+  antigravityModelOptions,
+  optionLabel,
+} from "@/pages/Settings/Providers/options";
 import AntiCaptchaSection from "@/pages/Settings/Providers/Protection";
 import EnabledProvidersSection from "@/pages/Settings/Providers/Subtitles";
 import {
@@ -61,10 +65,13 @@ import {
 import { useSettingValue } from "@/pages/Settings/utilities/hooks";
 import {
   afterText,
+  audioEngineNames,
+  audioIntro,
   firstStep,
   flowGroups,
   FlowStep,
   groupOf,
+  missingAudioSettings,
   normalizeDependencies,
   PartId,
   partNames,
@@ -73,9 +80,11 @@ import {
   whenText,
 } from "./flow";
 import PlaybackTrigger from "./PlaybackTrigger";
+import { ServiceList, ServiceOption } from "./ServiceList";
 import { TranslateStep } from "./TranslateStep";
 import { useFlowConfig } from "./useFlowConfig";
-import { useFlowSettings } from "./useFlowSettings";
+import { useFlowSettings, useStaged } from "./useFlowSettings";
+import styles from "./SubtitleFlow.module.scss";
 
 const FlowLink: FunctionComponent<PropsWithChildren<{ to: string }>> = ({
   to,
@@ -251,12 +260,6 @@ const SearchEditor: FunctionComponent = () => {
   );
 };
 
-const whisperEngineOptions: SelectorOption<string>[] = [
-  { label: msg("Local Whisper"), value: "local" },
-  { label: msg("Groq (cloud)"), value: "groq" },
-  { label: msg("Antigravity (cloud)"), value: "antigravity" },
-];
-
 const groqModelOptions: SelectorOption<string>[] = [
   {
     label: msg("whisper-large-v3-turbo (faster, cheaper)"),
@@ -265,33 +268,86 @@ const groqModelOptions: SelectorOption<string>[] = [
   { label: msg("whisper-large-v3 (most accurate)"), value: "whisper-large-v3" },
 ];
 
-const AudioEditor: FunctionComponent = () => {
+const AudioEngineList: FunctionComponent = () => {
   const { t } = useTranslation();
-  const engines = useTranslatedOptions(whisperEngineOptions);
+  const config = useFlowConfig();
+  const engines = useStaged<string[]>("settings-whisperai-engines", ["local"]);
   const groqModels = useTranslatedOptions(groqModelOptions);
 
-  return (
-    <>
-      <Message>
-        {t(
-          "Series and movies share one audio queue. The engine writes what is spoken, in the audio's language; the translators then translate it.",
-        )}
-      </Message>
-      <Message>{t("Whisper is not a search provider.")}</Message>
-      <Selector
-        label={t("Engine")}
-        settingKey="settings-whisperai-engine"
-        options={engines}
-      ></Selector>
-      <Message>
-        {t(
-          "With Groq or Antigravity, a failed or rate-limited request falls back to the local Whisper endpoint when one is set.",
-        )}
-      </Message>
-      <CollapseBox
-        settingKey="settings-whisperai-engine"
-        on={(value) => value === "groq"}
-      >
+  const service = (
+    id: string,
+    detail: string,
+    settings: ReactNode,
+    statusName = id,
+  ): ServiceOption => ({
+    id,
+    name: t(audioEngineNames[id]),
+    detail,
+    missing: missingAudioSettings(config, id),
+    statusName,
+    settings,
+  });
+
+  const services = [
+    service(
+      "antigravity",
+      t("In the cloud, {{model}}", {
+        model: optionLabel(antigravityModelOptions, config.antigravityModel),
+      }),
+      <>
+        <Selector
+          label={t("Antigravity model")}
+          settingKey="settings-whisperai-antigravity_model"
+          options={antigravityModelOptions}
+        ></Selector>
+        <Message>
+          {t(
+            "Audio is sent to Google and uses the quota of your Antigravity account. Sign in once with: docker exec -it bazarr agy login --no-browser",
+          )}
+        </Message>
+      </>,
+    ),
+    service(
+      "local",
+      config.whisperEndpoint.trim()
+        ? t("On your network, {{endpoint}}", {
+            endpoint: config.whisperEndpoint.trim(),
+          })
+        : t("On your network"),
+      <>
+        <Text
+          label={t("Endpoint")}
+          settingKey="settings-whisperai-endpoint"
+        ></Text>
+        <Group>
+          <ProviderTestButton category="whisperai"></ProviderTestButton>
+        </Group>
+        <Number
+          label={t("Connect timeout")}
+          settingKey="settings-whisperai-response"
+          min={1}
+          rightSection={<UnitSuffix unit="s" />}
+        ></Number>
+        <Number
+          label={t("Transcription timeout")}
+          settingKey="settings-whisperai-timeout"
+          min={1}
+          rightSection={<UnitSuffix unit="s" />}
+        ></Number>
+        <Message>
+          {t(
+            "You are responsible for making sure only one local Whisper job runs at a time, unless your hardware can handle more.",
+          )}
+        </Message>
+      </>,
+      "whisperai",
+    ),
+    service(
+      "groq",
+      t("In the cloud, {{model}}", {
+        model: config.groqModel.trim() || "whisper-large-v3-turbo",
+      }),
+      <>
         <Password
           label={t("Groq API key")}
           settingKey="settings-whisperai-groq_api_key"
@@ -304,47 +360,90 @@ const AudioEditor: FunctionComponent = () => {
           settingKey="settings-whisperai-groq_model"
           options={groqModels}
         ></Selector>
-      </CollapseBox>
-      <CollapseBox
-        settingKey="settings-whisperai-engine"
-        on={(value) => value === "antigravity"}
-      >
-        <Selector
-          label={t("Antigravity model")}
-          settingKey="settings-whisperai-antigravity_model"
-          options={antigravityModelOptions}
-        ></Selector>
+      </>,
+    ),
+  ];
+
+  return (
+    <ServiceList
+      kind="audio"
+      services={services}
+      order={config.audioEngines}
+      onChange={engines.update}
+      whenAllFail={t(
+        "The flow goes on with the next step of Obtain. When none is left, the subtitle stays missing and is tried again on the next search.",
+      )}
+      failures={[
+        t("The service does not answer or takes too long."),
+        t("Its quota is used up, or it gets too many requests."),
+        t("A required setting is missing or wrong."),
+        t(
+          "An audio without speech is not a failure: the next service is not tried.",
+        ),
+      ]}
+    />
+  );
+};
+
+const AudioEditor: FunctionComponent<{ waitFor: ReactNode }> = ({
+  waitFor,
+}) => {
+  const { t } = useTranslation();
+  const config = useFlowConfig();
+  const names = config.wantedLanguages.map(({ name }) => name).join(", ");
+  const path = [
+    t("Audio in any language"),
+    t("Subtitle in that language"),
+    ...(config.enabled.translate
+      ? [
+          t("Translate"),
+          names
+            ? t("Subtitle in {{name}}", { name: names })
+            : t("Subtitle in your language"),
+        ]
+      : []),
+  ];
+
+  return (
+    <>
+      <MantineText size="sm">{audioIntro(config)}</MantineText>
+      <Section header={t("What it writes")}>
         <Message>
           {t(
-            "Audio is sent to Google and uses the quota of your Antigravity account. Sign in once with: docker exec -it bazarr agy login --no-browser",
+            "Always in the language that is spoken. The Translate step turns it into yours.",
           )}
         </Message>
-      </CollapseBox>
-      <Text
-        label={t("Endpoint")}
-        settingKey="settings-whisperai-endpoint"
-      ></Text>
-      <Group>
-        <ProviderTestButton category="whisperai"></ProviderTestButton>
-      </Group>
-      <Number
-        label={t("Connect timeout")}
-        settingKey="settings-whisperai-response"
-        min={1}
-        rightSection={<UnitSuffix unit="s" />}
-      ></Number>
-      <Number
-        label={t("Transcription timeout")}
-        settingKey="settings-whisperai-timeout"
-        min={1}
-        rightSection={<UnitSuffix unit="s" />}
-      ></Number>
-      <Message>
-        {t(
-          "You are responsible for making sure only one local Whisper job runs at a time, unless your hardware can handle more.",
-        )}
-      </Message>
-      <Section header={t("Advanced")} collapsible defaultCollapsed>
+        <ol className={styles.path}>
+          {path.map((stage, index) => (
+            <Group component="li" key={stage} gap="xs" wrap="nowrap">
+              {index > 0 && <FontAwesomeIcon icon={faArrowRight} aria-hidden />}
+              <Badge variant="light" size="lg" tt="none">
+                {stage}
+              </Badge>
+            </Group>
+          ))}
+        </ol>
+        <Message>
+          {t(
+            "The audio language is the one you set on the series or the episode. Without one, it is the one Sonarr or Radarr reports.",
+          )}
+        </Message>
+      </Section>
+      <Section header={t("Who transcribes")}>
+        <Message>
+          {t(
+            "Every video starts with the first one. If it fails, the next one transcribes the whole audio again.",
+          )}
+        </Message>
+        <AudioEngineList />
+      </Section>
+      <Section header={t("More settings")} collapsible defaultCollapsed>
+        {waitFor}
+        <Message>
+          {t(
+            "Series and movies share one audio queue: one video is transcribed at a time.",
+          )}
+        </Message>
         <Selector
           label={t("Log level")}
           settingKey="settings-whisperai-loglevel"
@@ -506,7 +605,6 @@ const StepEditor: FunctionComponent<PropsWithChildren<{ step: FlowStep }>> = ({
       />
       <Message>{t("When it is off, the flow skips it.")}</Message>
       {children}
-      <WaitForOptions step={step} />
     </>
   );
 };
@@ -519,16 +617,19 @@ export const PartEditor: FunctionComponent<{ part: PartId }> = ({ part }) => {
       return <AfterEditor />;
     case "when":
       return <WhenEditor />;
-    default:
+    default: {
+      const waitFor = <WaitForOptions step={part} />;
       return (
         <StepEditor step={part}>
           {part === "existing" && <ExistingEditor />}
           {part === "search" && <SearchEditor />}
-          {part === "audio" && <AudioEditor />}
+          {part === "audio" && <AudioEditor waitFor={waitFor} />}
           {part === "sync" && <SyncEditor />}
-          {part === "translate" && <TranslateStep />}
+          {part === "translate" && <TranslateStep waitFor={waitFor} />}
           {part === "fixes" && <FixesEditor />}
+          {part !== "audio" && part !== "translate" && waitFor}
         </StepEditor>
       );
+    }
   }
 };

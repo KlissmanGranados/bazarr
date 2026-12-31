@@ -23,6 +23,7 @@ vi.mock("@/apis/hooks/system", async (importOriginal) => {
     ...actual,
     useSystemSettings: vitest.fn(),
     useSettingsMutation: vitest.fn(),
+    useSystemServices: vitest.fn(() => ({ data: [] })),
     useSystemStatus: vitest.fn(() => ({ data: { cpu_cores: 4 } })),
   };
 });
@@ -432,6 +433,7 @@ describe("SettingsSubtitleFlowView", () => {
       renderPage({}, mutate);
 
       await open("Translate");
+      await toggle("More settings");
       expect(
         editor().getByRole("checkbox", { name: "Timing sync" }),
       ).toBeChecked();
@@ -448,6 +450,7 @@ describe("SettingsSubtitleFlowView", () => {
       renderPage({}, mutate);
 
       await open("Translate");
+      await toggle("More settings");
       await userEvent.click(
         editor().getByRole("checkbox", { name: "Timing sync" }),
       );
@@ -465,6 +468,7 @@ describe("SettingsSubtitleFlowView", () => {
         card("translate").getByText("Waits for Timing sync"),
       ).toBeInTheDocument();
       await open("Translate");
+      await toggle("More settings");
       await userEvent.click(editor().getByRole("checkbox", { name: "Fixes" }));
 
       expect((await save(mutate))["settings-flow-translate_wait_for"]).toEqual([
@@ -478,6 +482,7 @@ describe("SettingsSubtitleFlowView", () => {
       renderPage({}, mutate);
 
       await open("Generate from audio");
+      await toggle("More settings");
       await userEvent.click(
         editor().getByRole("checkbox", { name: "Search online" }),
       );
@@ -623,12 +628,14 @@ describe("SettingsSubtitleFlowView", () => {
       ).toBeInTheDocument();
     });
 
-    it("names Groq and the fallback", () => {
-      renderPage({ whisperai: { engine: "groq", groq_api_key: "k" } });
+    it("names Groq and its backup", () => {
+      renderPage({
+        whisperai: { engines: ["groq", "local"], groq_api_key: "k" },
+      });
 
       expect(
         summary().getByText(
-          "Generate from audio with Groq (whisper-large-v3-turbo), falling back to Whisper at http://asr:9000.",
+          "Generate from audio with Groq (whisper-large-v3-turbo) → Whisper at http://asr:9000.",
         ),
       ).toBeInTheDocument();
     });
@@ -769,15 +776,18 @@ describe("SettingsSubtitleFlowView", () => {
     });
 
     it("warns when Groq is selected without a key", () => {
-      renderPage({ whisperai: { engine: "groq", groq_api_key: "" } });
+      renderPage({ whisperai: { engines: ["groq"], groq_api_key: "" } });
 
-      expectWarning("audio", "Groq is selected but has no API key.");
+      expectWarning("audio", /Groq is in the list but has no API key/);
     });
 
     it("warns when Whisper is on without an endpoint", () => {
       renderPage({ whisperai: { endpoint: "" } });
 
-      expectWarning("audio", /Local Whisper is selected but has no endpoint/);
+      expectWarning(
+        "audio",
+        /Local Whisper is in the list but has no endpoint/,
+      );
     });
 
     it("warns about a translator in the chain missing its settings", () => {
@@ -798,12 +808,6 @@ describe("SettingsSubtitleFlowView", () => {
         "translate",
         "Gemini is in the translator chain but has no API key.",
       );
-    });
-
-    it("warns when a wanted language has no pair", () => {
-      renderPage({ translator: { auto_translate_pairs: ["en:fr"] } });
-
-      expectWarning("translate", /no pair translates into Spanish/);
     });
 
     it("warns when only auto sources are configured", () => {
@@ -981,6 +985,9 @@ describe("SettingsSubtitleFlowView", () => {
           name: "Generate from audio when nothing else is found",
         }),
       ).not.toBeInTheDocument();
+      await userEvent.click(
+        screen.getByRole("button", { name: "Settings of Local Whisper" }),
+      );
       expect(
         editor().getByRole("switch", { name: "Use this step" }),
       ).toBeChecked();
@@ -996,33 +1003,22 @@ describe("SettingsSubtitleFlowView", () => {
       expect(
         screen.getByText(/Series and movies share one audio queue/),
       ).toBeInTheDocument();
-      expect(
-        screen.getByText("Whisper is not a search provider."),
-      ).toBeInTheDocument();
     });
 
-    it("binds the engine select to whisperai.engine and hides Groq fields for local", async () => {
-      renderPage({ whisperai: { engine: "local" } });
-      await open("Generate from audio");
-
-      expect(screen.getByRole("combobox", { name: "Engine" })).toHaveValue(
-        "Local Whisper",
-      );
-      expect(screen.getByLabelText("Groq API key")).not.toBeVisible();
-    });
-
-    it("shows the Groq key (password) and model when the engine is groq", async () => {
+    it("shows the fields of the audio engine that is opened, and only those", async () => {
       renderPage({
         whisperai: {
-          engine: "groq",
+          engines: ["groq", "antigravity"],
           groq_api_key: "gsk_secret",
           groq_model: "whisper-large-v3",
+          antigravity_model: "gemini-helium-high",
         },
       });
       await open("Generate from audio");
+      expect(screen.queryByLabelText("Groq API key")).not.toBeInTheDocument();
 
-      expect(screen.getByRole("combobox", { name: "Engine" })).toHaveValue(
-        "Groq (cloud)",
+      await userEvent.click(
+        screen.getByRole("button", { name: "Settings of Groq" }),
       );
       const key = screen.getByLabelText("Groq API key");
       expect(key).toHaveAttribute("type", "password");
@@ -1030,39 +1026,47 @@ describe("SettingsSubtitleFlowView", () => {
       expect(screen.getByRole("combobox", { name: "Groq model" })).toHaveValue(
         "whisper-large-v3 (most accurate)",
       );
-      expect(
-        screen.getByText(/falls back to the local Whisper endpoint/),
-      ).toBeInTheDocument();
-      // the local endpoint stays visible as the fallback
-      expect(screen.getByRole("textbox", { name: "Endpoint" })).toBeVisible();
-    });
 
-    it("shows the Antigravity model only when that engine is selected", async () => {
-      renderPage({
-        whisperai: {
-          engine: "antigravity",
-          antigravity_model: "gemini-helium-high",
-        },
-      });
-      await open("Generate from audio");
-
-      expect(screen.getByRole("combobox", { name: "Engine" })).toHaveValue(
-        "Antigravity (cloud)",
+      await userEvent.click(
+        screen.getByRole("button", { name: "Settings of Antigravity" }),
       );
       expect(
         screen.getByRole("combobox", { name: "Antigravity model" }),
       ).toHaveValue("Gemini Helium (High)");
-      expect(screen.getByLabelText("Groq API key")).not.toBeVisible();
+      expect(screen.queryByLabelText("Groq API key")).not.toBeInTheDocument();
     });
 
-    it("uses the audio-language wording", async () => {
+    it("saves the audio engines in the order they are listed", async () => {
+      const mutate = vitest.fn();
+      renderPage({ whisperai: { engines: ["antigravity", "local"] } }, mutate);
+      await open("Generate from audio");
+
+      await userEvent.click(
+        screen.getByRole("combobox", { name: "Add a backup service" }),
+      );
+      fireEvent.click(
+        screen.getByRole("option", { hidden: true, name: "Groq" }),
+      );
+      await userEvent.click(
+        screen.getByRole("button", { name: "Add as backup" }),
+      );
+      await userEvent.click(
+        screen.getByRole("button", { name: "Move Groq up" }),
+      );
+
+      expect(await save(mutate)).toEqual({
+        "settings-whisperai-engines": ["antigravity", "groq", "local"],
+      });
+    });
+
+    it("says what is written and in which language", async () => {
       renderPage();
       await open("Generate from audio");
 
       expect(
-        screen.getByText(/writes what is spoken, in the audio's language/),
+        screen.getByText(/Always in the language that is spoken/),
       ).toBeInTheDocument();
-      expect(screen.queryByText(/written in English/)).not.toBeInTheDocument();
+      expect(screen.getByText("Subtitle in Spanish")).toBeInTheDocument();
     });
 
     it("does not render the retired per-media Whisper switches", async () => {
@@ -1077,11 +1081,11 @@ describe("SettingsSubtitleFlowView", () => {
       ).not.toBeInTheDocument();
     });
 
-    it("keeps log level and file name under a collapsed Advanced section", async () => {
+    it("keeps log level and file name under a collapsed section", async () => {
       renderPage();
       await open("Generate from audio");
 
-      const toggle = screen.getByTestId("section-toggle-Advanced");
+      const toggle = screen.getByTestId("section-toggle-More settings");
       expect(toggle).toHaveAttribute("aria-expanded", "false");
 
       await userEvent.click(toggle);
@@ -1101,6 +1105,9 @@ describe("SettingsSubtitleFlowView", () => {
       renderPage();
       await open("Generate from audio");
 
+      await userEvent.click(
+        screen.getByRole("button", { name: "Settings of Local Whisper" }),
+      );
       await userEvent.click(
         editor().getByRole("button", { name: "Test Connection" }),
       );

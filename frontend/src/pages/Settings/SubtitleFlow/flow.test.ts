@@ -1,11 +1,13 @@
 import {
   afterText,
+  audioIntro,
   buildLanguageSummary,
   effectiveOrder,
   FlowConfig,
   flowGroups,
   normalizeOrder,
   shapeOf,
+  translateIntro,
   validateFlow,
 } from "./flow";
 
@@ -51,7 +53,7 @@ const base: FlowConfig = {
   },
   translatorSettings: { gemini_keys: ["k"] },
   whisperEndpoint: "http://asr:9000",
-  whisperEngine: "local",
+  audioEngines: ["local"],
   groqApiKey: "",
   groqModel: "whisper-large-v3-turbo",
   antigravityModel: "gemini-helium-medium",
@@ -107,37 +109,33 @@ describe("buildLanguageSummary", () => {
     ]);
   });
 
-  it("names Groq and the local fallback in the audio line", () => {
-    const groq = { ...base, whisperEngine: "groq" as const };
-    expect(buildLanguageSummary(groq, spanish).obtain[3]).toBe(
-      "Generate from audio with Groq (whisper-large-v3-turbo), falling back to Whisper at http://asr:9000.",
-    );
-    expect(
-      buildLanguageSummary({ ...groq, whisperEndpoint: "" }, spanish).obtain[3],
-    ).toBe("Generate from audio with Groq (whisper-large-v3-turbo).");
-  });
+  it("names the engines that can run, in order", () => {
+    const line = (config: Partial<FlowConfig>) =>
+      buildLanguageSummary({ ...base, ...config }, spanish).obtain[3];
+    const audioEngines = ["groq", "local", "antigravity"];
 
-  it("names Antigravity and does not ask for an endpoint", () => {
-    const antigravity = {
-      ...base,
-      whisperEngine: "antigravity" as const,
-      whisperEndpoint: "",
-    };
-    expect(buildLanguageSummary(antigravity, spanish).obtain[3]).toBe(
+    expect(line({ audioEngines, groqApiKey: "k" })).toBe(
+      "Generate from audio with Groq (whisper-large-v3-turbo) → Whisper at http://asr:9000 → Antigravity (gemini-helium-medium).",
+    );
+    expect(line({ audioEngines, whisperEndpoint: "" })).toBe(
       "Generate from audio with Antigravity (gemini-helium-medium).",
     );
-    expect(messages(antigravity)).toEqual([]);
+    expect(line({ whisperEndpoint: "" })).toBe(
+      "Generate from audio: skipped, no engine is ready.",
+    );
   });
 
-  it("skips translation when no pair targets the language", () => {
+  it("translates any language already on disk when none is chosen", () => {
     const summary = buildLanguageSummary(
       { ...base, pairs: ["en:fr"] },
       spanish,
     );
 
-    expect(summary.obtain).toHaveLength(3);
-    expect(summary.process[1]).toBe(
-      "Translate: skipped, no pair targets Spanish.",
+    expect(summary.obtain[2]).toMatch(
+      /accepting any language already on disk to translate from/,
+    );
+    expect(summary.process[1]).toMatch(
+      /^Translate into Spanish from any language already on disk with/,
     );
   });
 
@@ -183,38 +181,29 @@ describe("validateFlow", () => {
     expect(messages(base)).toEqual([]);
   });
 
-  it("warns when Whisper is on without an endpoint", () => {
-    const warnings = messages({ ...base, whisperEndpoint: " " });
-
-    expect(warnings).toContain(
-      "Local Whisper is selected but has no endpoint. Generating from audio will be skipped.",
-    );
-  });
-
-  it("warns when Groq is selected without an API key", () => {
-    const warnings = messages({
-      ...base,
-      whisperEngine: "groq",
-      groqApiKey: " ",
-    });
-
-    expect(warnings).toContain("Groq is selected but has no API key.");
-  });
-
-  it("does not warn about the endpoint when Groq has a key", () => {
-    const warnings = messages({
-      ...base,
-      whisperEngine: "groq",
-      groqApiKey: "gsk_x",
-      whisperEndpoint: "",
-    });
-
-    expect(warnings).toEqual([]);
-  });
-
-  it("does not warn about Groq when Whisper is off", () => {
+  it("warns about each audio engine missing its settings", () => {
     expect(
-      messages({ ...base, enabled: audioOff, whisperEngine: "groq" }),
+      messages({
+        ...base,
+        audioEngines: ["groq", "local", "antigravity"],
+        whisperEndpoint: " ",
+      }),
+    ).toEqual([
+      "Groq is in the list but has no API key, so it is skipped.",
+      "Local Whisper is in the list but has no endpoint, so it is skipped.",
+    ]);
+  });
+
+  it("warns when no audio engine is left", () => {
+    expect(messages({ ...base, whisperEndpoint: "" })).toEqual([
+      "Local Whisper is in the list but has no endpoint, so it is skipped.",
+      "No audio engine is ready. Generating from audio will be skipped.",
+    ]);
+  });
+
+  it("does not warn about audio engines when the step is off", () => {
+    expect(
+      messages({ ...base, enabled: audioOff, audioEngines: ["groq"] }),
     ).toEqual([]);
   });
 
@@ -231,14 +220,6 @@ describe("validateFlow", () => {
         "OpenAI-compatible API is in the translator chain but has no base URL and model.",
         "Gemini is in the translator chain but has no API key.",
       ]),
-    );
-  });
-
-  it("warns when a wanted language has no pair", () => {
-    const warnings = messages({ ...base, pairs: ["en:fr"] });
-
-    expect(warnings).toContain(
-      "Translate is on but no pair translates into Spanish. Add one (for example English → Spanish).",
     );
   });
 
@@ -271,13 +252,14 @@ describe("validateFlow", () => {
     ]);
   });
 
-  it("warns when every source is auto", () => {
-    const warnings = messages({ ...base, pairs: ["auto:es"] });
-
-    expect(warnings).toContain(
-      "Online search will not look for other languages. Add pairs (pt → es…) to search more languages before generating from audio.",
-    );
-  });
+  it.each([[["auto:es"]], [[]], [["en:fr"]]])(
+    "warns that no other language is searched online with %j",
+    (pairs) => {
+      expect(messages({ ...base, pairs })).toEqual([
+        "Online search will not look for other languages to translate from. Choose them in Translate to search them too.",
+      ]);
+    },
+  );
 });
 
 describe("what sync syncs", () => {
@@ -330,6 +312,22 @@ describe("file name examples", () => {
   it("names example files in the wanted language", () => {
     expect(afterText(base)).toBe(
       "Save as Movie.es.srt (downloaded), Movie.Translated.es.srt (translated) or Movie.Whisper.en.srt (generated, named after the audio language).",
+    );
+  });
+});
+
+describe("the line that explains a step", () => {
+  it("names the first service, its backups and the languages", () => {
+    expect(translateIntro(base)).toBe(
+      "If Spanish is missing, it starts from a subtitle in English. Gemini translates it. If it fails, Google Translate takes over.",
+    );
+    expect(
+      audioIntro({ ...base, audioEngines: ["antigravity", "local", "groq"] }),
+    ).toBe(
+      "When the steps before it find no subtitle, Antigravity writes down what is said in the video. If it fails, these take over in order: Local Whisper and Groq.",
+    );
+    expect(audioIntro(base)).toBe(
+      "When the steps before it find no subtitle, Local Whisper writes down what is said in the video.",
     );
   });
 });

@@ -7,7 +7,11 @@ export interface StagedSetting<T> {
   update: (value: T) => void;
 }
 
-const useStaged = <T>(settingKey: string, fallback: T): StagedSetting<T> => {
+/** One setting of the form, staged like the flow ones. */
+export const useStaged = <T>(
+  settingKey: string,
+  fallback: T,
+): StagedSetting<T> => {
   const { value, update } = useBaseInput<object, T>({ settingKey });
   return { value: value ?? fallback, update };
 };

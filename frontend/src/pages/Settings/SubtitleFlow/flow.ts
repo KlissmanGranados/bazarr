@@ -51,11 +51,9 @@ export const partQuestions: Record<PartId, string> = {
   wanted: msg("Which subtitles do you want?"),
   existing: msg("Do the subtitles you already have count?"),
   search: msg("Where to search, and how close must a match be?"),
-  audio: msg("When nothing else works, should it be generated from audio?"),
+  audio: msg("Who writes the subtitle from the audio?"),
   sync: msg("Should the timing be adjusted to the audio?"),
-  translate: msg(
-    "If your language is not available, what can it be translated from?",
-  ),
+  translate: msg("How is a subtitle that is not in your language translated?"),
   fixes: msg("What should be fixed in the subtitle?"),
   after: msg("What happens to a subtitle once it is saved?"),
   when: msg("When should the flow run?"),
@@ -95,7 +93,8 @@ export interface FlowConfig {
   /** Values of the `translator` settings, keyed without the section prefix. */
   translatorSettings: Record<string, unknown>;
   whisperEndpoint: string;
-  whisperEngine: "local" | "groq" | "antigravity";
+  /** Audio engines in the order they are tried. */
+  audioEngines: string[];
   antigravityModel: string;
   groqApiKey: string;
   groqModel: string;
@@ -129,7 +128,15 @@ export interface FlowWarning {
   message: string;
 }
 
-const AUTO = "auto";
+/** The source of a pair that accepts any language already on disk. */
+export const ANY_LANGUAGE = "auto";
+
+/** The list with one of its items a place up or down. */
+export const moveItem = <T>(items: T[], index: number, delta: -1 | 1): T[] => {
+  const next = [...items];
+  next.splice(index + delta, 0, ...next.splice(index, 1));
+  return next;
+};
 
 const isStep = (value: string): value is FlowStep =>
   (flowSteps as string[]).includes(value);
@@ -224,7 +231,7 @@ const circleOf = (config: FlowShape): FlowStep[] => {
   return config.order.filter((step) => circle.includes(step));
 };
 
-const splitPair = (pair: string): [string, string] => {
+export const splitPair = (pair: string): [string, string] => {
   const [source = "", target = ""] = pair.split(":");
   return [source.trim().toLowerCase(), target.trim().toLowerCase()];
 };
@@ -267,11 +274,22 @@ const chainText = (config: FlowConfig) =>
     .map((key) => t(config.translatorLabels[key] ?? key))
     .join(" → ");
 
-/** Pairs whose target is the given language. */
-const pairsTargeting = (config: FlowConfig, code: string) =>
-  config.pairs
-    .map(splitPair)
-    .filter(([source, target]) => source && target === code.toLowerCase());
+/** The source languages chosen for a target, in order. */
+export const pairSources = (config: FlowConfig, code: string) =>
+  Array.from(
+    new Set(
+      config.pairs
+        .map(splitPair)
+        .filter(([source, target]) => source && target === code.toLowerCase())
+        .map(([source]) => source),
+    ),
+  );
+
+/** Without a choice, anything already on disk can be translated. */
+const usedSources = (config: FlowConfig, code: string) => {
+  const sources = pairSources(config, code);
+  return sources.length > 0 ? sources : [ANY_LANGUAGE];
+};
 
 /**
  * Which languages a translation can start from: the named ones, any language
@@ -279,58 +297,109 @@ const pairsTargeting = (config: FlowConfig, code: string) =>
  */
 const sourcesOf = (config: FlowConfig, sources: string[]) => ({
   names: sources
-    .filter((source) => source !== AUTO)
+    .filter((source) => source !== ANY_LANGUAGE)
     .map((source) => languageName(config, source))
     .join(", "),
-  any: sources.includes(AUTO),
+  any: sources.includes(ANY_LANGUAGE),
 });
 
-const audioEngine = (config: FlowConfig) => {
-  if (config.whisperEngine === "groq") {
-    return `Groq (${config.groqModel.trim() || "whisper-large-v3-turbo"})`;
-  }
-  if (config.whisperEngine === "antigravity") {
-    return `Antigravity (${config.antigravityModel.trim() || "gemini-helium-medium"})`;
-  }
-  return config.whisperEndpoint.trim()
-    ? t("Whisper at {{endpoint}}", {
-        endpoint: config.whisperEndpoint.trim(),
-      })
-    : null;
+/** Names of the audio engines in a sentence. */
+export const audioEngineNames: Record<string, string> = {
+  local: msg("Local Whisper"),
+  groq: "Groq",
+  antigravity: "Antigravity",
 };
 
-const audioSentence = (config: FlowConfig, language?: WantedLanguage) => {
-  const engine = audioEngine(config);
-  if (engine === null) {
-    return t("Generate from audio: skipped, Whisper has no endpoint.");
+/** The required settings an audio engine lacks, or an empty text. */
+export const missingAudioSettings = (config: FlowConfig, engine: string) => {
+  if (engine === "groq" && !config.groqApiKey.trim()) {
+    return t("API key");
   }
-  const endpoint = config.whisperEndpoint.trim();
-  const fallback = config.whisperEngine !== "local" && Boolean(endpoint);
-  const values = { engine, endpoint, name: language?.name };
-  if (fallback) {
-    return language
-      ? t(
-          "Generate from audio with {{engine}}, falling back to Whisper at {{endpoint}}, kept only if the audio is in {{name}}.",
-          values,
-        )
-      : t(
-          "Generate from audio with {{engine}}, falling back to Whisper at {{endpoint}}.",
-          values,
-        );
+  return engine === "local" && !config.whisperEndpoint.trim()
+    ? t("endpoint")
+    : "";
+};
+
+const audioEngineText = (config: FlowConfig, engine: string) => {
+  if (engine === "groq") {
+    return `Groq (${config.groqModel.trim() || "whisper-large-v3-turbo"})`;
+  }
+  if (engine === "antigravity") {
+    return `Antigravity (${config.antigravityModel.trim() || "gemini-helium-medium"})`;
+  }
+  return t("Whisper at {{endpoint}}", {
+    endpoint: config.whisperEndpoint.trim(),
+  });
+};
+
+/** The engines that can run, in order; null when none can. */
+const audioChainText = (config: FlowConfig) =>
+  config.audioEngines
+    .filter((engine) => !missingAudioSettings(config, engine))
+    .map((engine) => audioEngineText(config, engine))
+    .join(" → ") || null;
+
+const audioSentence = (config: FlowConfig, language?: WantedLanguage) => {
+  const engine = audioChainText(config);
+  if (engine === null) {
+    return t("Generate from audio: skipped, no engine is ready.");
   }
   return language
     ? t(
         "Generate from audio with {{engine}}, kept only if the audio is in {{name}}.",
-        values,
+        { engine, name: language.name },
       )
-    : t("Generate from audio with {{engine}}.", values);
+    : t("Generate from audio with {{engine}}.", { engine });
+};
+
+/** Who takes over when the first service of a list fails. */
+const backupText = (names: string[]) => {
+  if (names.length === 0) {
+    return "";
+  }
+  return names.length === 1
+    ? ` ${t("If it fails, {{name}} takes over.", { name: names[0] })}`
+    : ` ${t("If it fails, these take over in order: {{names}}.", { names: listText(names) })}`;
+};
+
+/** What the Generate from audio step does, in one line. */
+export const audioIntro = (config: FlowConfig) => {
+  const [name, ...backups] = config.audioEngines.map((engine) =>
+    t(audioEngineNames[engine] ?? engine),
+  );
+  return (
+    t(
+      "When the steps before it find no subtitle, {{name}} writes down what is said in the video.",
+      { name },
+    ) + backupText(backups)
+  );
+};
+
+/** What the Translate step does, in one line. */
+export const translateIntro = (config: FlowConfig) => {
+  const [name, ...backups] = config.translatorChain.map((key) =>
+    t(config.translatorLabels[key] ?? key),
+  );
+  const goals = config.wantedLanguages.map(
+    (language) =>
+      `${t(
+        "If {{name}} is missing, it starts from a subtitle in {{accepted}}.",
+        {
+          name: language.name,
+          accepted: acceptedText(config, usedSources(config, language.code)),
+        },
+      )} `,
+  );
+  return (
+    goals.join("") +
+    t("{{name}} translates it.", { name }) +
+    backupText(backups)
+  );
 };
 
 /** Sources a second round accepts: none when Translate cannot run. */
 const sourcesFor = (config: FlowConfig, language: WantedLanguage) =>
-  config.enabled.translate
-    ? pairsTargeting(config, language.code).map(([source]) => source)
-    : [];
+  config.enabled.translate ? usedSources(config, language.code) : [];
 
 const acceptedText = (config: FlowConfig, sources: string[]) => {
   const { names, any } = sourcesOf(config, sources);
@@ -431,9 +500,6 @@ const translateSentence = (
   sources: string[],
 ) => {
   const name = language.name;
-  if (sources.length === 0) {
-    return t("Translate: skipped, no pair targets {{name}}.", { name });
-  }
   const { names, any } = sourcesOf(config, sources);
   const values = { name, sources: names, chain: chainText(config) };
   if (!any) {
@@ -597,16 +663,13 @@ const translateSummary = (config: FlowConfig) => {
   const sources = Array.from(
     new Set(
       config.wantedLanguages.flatMap((language) =>
-        pairsTargeting(config, language.code).map(([source]) => source),
+        usedSources(config, language.code),
       ),
     ),
   );
-  if (sources.length === 0) {
-    return t("No translation pairs");
-  }
   const { names, any } = sourcesOf(config, sources);
   const values = { sources: names, chain: chainText(config) };
-  if (!any) {
+  if (names && !any) {
     return t("From {{sources}} with {{chain}}", values);
   }
   return names
@@ -658,7 +721,7 @@ export const partSummary = (config: FlowConfig, part: PartId): string => {
           )
         : t("No provider enabled");
     case "audio":
-      return audioEngine(config) ?? t("No endpoint");
+      return audioChainText(config) ?? t("No engine is ready");
     case "sync":
       return syncSummary(config);
     case "translate":
@@ -696,6 +759,16 @@ const translatorRequirements: Record<
   ],
   libretranslate: [{ keys: ["libretranslate_url"], label: msg("URL") }],
 };
+
+/** The required settings a translator lacks, or an empty text. */
+export const missingTranslatorSettings = (config: FlowConfig, key: string) =>
+  listText(
+    (translatorRequirements[key] ?? [])
+      .filter((req) =>
+        req.keys.every((k) => isBlank(config.translatorSettings[k])),
+      )
+      .map((req) => t(req.label)),
+  );
 
 const dependencyWarnings = (config: FlowShape): FlowWarning[] => {
   const circle = circleOf(config);
@@ -772,42 +845,39 @@ export const validateFlow = (config: FlowConfig): FlowWarning[] => {
   const warn = (part: PartId, message: string) =>
     warnings.push({ parts: [part], message });
 
-  if (
-    config.enabled.audio &&
-    config.whisperEngine === "groq" &&
-    !config.groqApiKey.trim()
-  ) {
-    warn("audio", t("Groq is selected but has no API key."));
-  }
-  if (
-    config.enabled.audio &&
-    config.whisperEngine === "local" &&
-    !config.whisperEndpoint.trim()
-  ) {
-    warn(
-      "audio",
-      t(
-        "Local Whisper is selected but has no endpoint. Generating from audio will be skipped.",
-      ),
-    );
+  if (config.enabled.audio) {
+    config.audioEngines.forEach((engine) => {
+      const missing = missingAudioSettings(config, engine);
+      if (missing) {
+        warn(
+          "audio",
+          t(
+            "{{engine}} is in the list but has no {{missing}}, so it is skipped.",
+            { engine: t(audioEngineNames[engine] ?? engine), missing },
+          ),
+        );
+      }
+    });
+    if (audioChainText(config) === null) {
+      warn(
+        "audio",
+        t("No audio engine is ready. Generating from audio will be skipped."),
+      );
+    }
   }
 
   // Manual translation uses the chain too, so pairs are enough to check it.
   if (config.enabled.translate || config.pairs.length > 0) {
     config.translatorChain.forEach((key) => {
-      const missing = (translatorRequirements[key] ?? [])
-        .filter((req) =>
-          req.keys.every((k) => isBlank(config.translatorSettings[k])),
-        )
-        .map((req) => t(req.label));
-      if (missing.length > 0) {
+      const missing = missingTranslatorSettings(config, key);
+      if (missing) {
         warn(
           "translate",
           t(
             "{{translator}} is in the translator chain but has no {{missing}}.",
             {
               translator: t(config.translatorLabels[key] ?? key),
-              missing: listText(missing),
+              missing,
             },
           ),
         );
@@ -816,28 +886,19 @@ export const validateFlow = (config: FlowConfig): FlowWarning[] => {
   }
 
   if (config.enabled.translate) {
-    config.wantedLanguages.forEach((language) => {
-      if (pairsTargeting(config, language.code).length === 0) {
-        const example = language.code === "en" ? t("Spanish") : t("English");
-        warn(
-          "translate",
-          t(
-            "Translate is on but no pair translates into {{name}}. Add one (for example {{example}} → {{name}}).",
-            { name: language.name, example },
-          ),
-        );
-      }
-    });
-
     if (
       config.enabled.search &&
-      config.pairs.length > 0 &&
-      config.pairs.every((pair) => splitPair(pair)[0] === AUTO)
+      config.wantedLanguages.length > 0 &&
+      config.wantedLanguages.every((language) =>
+        usedSources(config, language.code).every(
+          (source) => source === ANY_LANGUAGE,
+        ),
+      )
     ) {
       warn(
         "search",
         t(
-          "Online search will not look for other languages. Add pairs (pt → es…) to search more languages before generating from audio.",
+          "Online search will not look for other languages to translate from. Choose them in Translate to search them too.",
         ),
       );
     }
