@@ -36,3 +36,16 @@ export const formatTime = (
     { formattedTime: "", remainingSeconds: timeInSeconds },
   ).formattedTime;
 };
+
+/** A react-timeago formatter for the interface language. English keeps the
+ * library's own wording. */
+export const timeAgoFormatter = (language: string) => {
+  if (language === "en") {
+    return undefined;
+  }
+
+  const format = new Intl.RelativeTimeFormat(language);
+
+  return (value: number, unit: Intl.RelativeTimeFormatUnit, suffix: string) =>
+    format.format(suffix === "ago" ? -value : value, unit);
+};

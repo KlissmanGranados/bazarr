@@ -1,4 +1,5 @@
 import { FunctionComponent, useMemo } from "react";
+import { useTranslation } from "react-i18next";
 import { useNavigate } from "react-router";
 import { Image, rem } from "@mantine/core";
 import {
@@ -14,6 +15,8 @@ import { buildNavActions } from "./buildNavActions";
 import { spotlightStore } from "./spotlight";
 
 const AppSpotlight: FunctionComponent = () => {
+  const { t } = useTranslation();
+
   const navigate = useNavigate();
   const routes = useRouteItems();
   const { query } = useSpotlight(spotlightStore);
@@ -24,8 +27,8 @@ const AppSpotlight: FunctionComponent = () => {
   );
 
   const navActions = useMemo(
-    () => buildNavActions(routes, navigate),
-    [routes, navigate],
+    () => buildNavActions(routes, navigate, t),
+    [routes, navigate, t],
   );
 
   const searchActions = useMemo<SpotlightActionData[]>(() => {
@@ -37,7 +40,7 @@ const AppSpotlight: FunctionComponent = () => {
         acc.push({
           id: link,
           label: `${v.title} (${v.year})`,
-          description: "Series",
+          description: t("Series"),
           leftSection: <Image src={v.poster} w={55} h={78} fit="cover" />,
           onClick: () => navigate(link),
         });
@@ -49,7 +52,7 @@ const AppSpotlight: FunctionComponent = () => {
         acc.push({
           id: link,
           label: `${v.title} (${v.year})`,
-          description: "Movie",
+          description: t("Movie"),
           leftSection: <Image src={v.poster} w={55} h={78} fit="cover" />,
           onClick: () => navigate(link),
         });
@@ -58,7 +61,7 @@ const AppSpotlight: FunctionComponent = () => {
 
       return acc;
     }, []);
-  }, [searchResults, navigate]);
+  }, [searchResults, navigate, t]);
 
   const actions = useMemo<
     (SpotlightActionData | SpotlightActionGroupData)[]
@@ -66,21 +69,21 @@ const AppSpotlight: FunctionComponent = () => {
     const result: (SpotlightActionData | SpotlightActionGroupData)[] = [];
 
     if (navActions.length > 0) {
-      result.push({ group: "Navigation", actions: navActions });
+      result.push({ group: t("Navigation"), actions: navActions });
     }
 
     if (searchActions.length > 0) {
-      result.push({ group: "Series & Movies", actions: searchActions });
+      result.push({ group: t("Series & Movies"), actions: searchActions });
     }
 
     return result;
-  }, [navActions, searchActions]);
+  }, [navActions, searchActions, t]);
 
   return (
     <Spotlight
       store={spotlightStore}
       actions={actions}
-      nothingFound="No results found"
+      nothingFound={t("No results found")}
       scrollable
       // Uniform row height so actions without a description (e.g. Series,
       // Movies) match the taller two-line ones; content stays centered and

@@ -12,6 +12,7 @@ import { useBadges } from "@/apis/hooks";
 import { useEnabledStatus } from "@/apis/hooks/site";
 import App from "@/App";
 import { Lazy } from "@/components/async";
+import { msg } from "@/i18n";
 import ActivityLayout from "@/pages/Activity/Layout";
 import ActivityQueueView from "@/pages/Activity/Queue";
 import Authentication from "@/pages/Authentication";
@@ -118,7 +119,7 @@ const useRoutes = (): CustomRouteObject[] => {
           },
           {
             icon: faPlay,
-            name: "Series",
+            name: msg("Series"),
             path: "series",
             badge: data?.sonarr_signalr,
             hidden: !sonarr,
@@ -135,7 +136,7 @@ const useRoutes = (): CustomRouteObject[] => {
           },
           {
             icon: faFilm,
-            name: "Movies",
+            name: msg("Movies"),
             path: "movies",
             badge: data?.radarr_signalr,
             hidden: !radarr,
@@ -152,7 +153,7 @@ const useRoutes = (): CustomRouteObject[] => {
           },
           {
             icon: faClock,
-            name: "Activity",
+            name: msg("Activity"),
             path: "activity",
             element: <ActivityLayout></ActivityLayout>,
             children: [
@@ -162,12 +163,12 @@ const useRoutes = (): CustomRouteObject[] => {
               },
               {
                 path: "queue",
-                name: "Queue",
+                name: msg("Queue"),
                 element: <ActivityQueueView></ActivityQueueView>,
               },
               {
                 path: "history",
-                name: "History",
+                name: msg("History"),
                 hidden: !sonarr && !radarr,
                 element: <HistoryLayout></HistoryLayout>,
                 children: [
@@ -182,19 +183,19 @@ const useRoutes = (): CustomRouteObject[] => {
                   },
                   {
                     path: "series",
-                    name: "Episodes",
+                    name: msg("Episodes"),
                     hidden: true,
                     element: <SeriesHistoryView></SeriesHistoryView>,
                   },
                   {
                     path: "movies",
-                    name: "Movies",
+                    name: msg("Movies"),
                     hidden: true,
                     element: <MoviesHistoryView></MoviesHistoryView>,
                   },
                   {
                     path: "stats",
-                    name: "Statistics",
+                    name: msg("Statistics"),
                     hidden: true,
                     element: (
                       <Lazy>
@@ -206,7 +207,7 @@ const useRoutes = (): CustomRouteObject[] => {
               },
               {
                 path: "blacklist",
-                name: "Blacklist",
+                name: msg("Blacklist"),
                 hidden: !sonarr && !radarr,
                 element: <BlacklistLayout></BlacklistLayout>,
                 children: [
@@ -221,13 +222,13 @@ const useRoutes = (): CustomRouteObject[] => {
                   },
                   {
                     path: "series",
-                    name: "Episodes",
+                    name: msg("Episodes"),
                     hidden: true,
                     element: <BlacklistSeriesView></BlacklistSeriesView>,
                   },
                   {
                     path: "movies",
-                    name: "Movies",
+                    name: msg("Movies"),
                     hidden: true,
                     element: <BlacklistMoviesView></BlacklistMoviesView>,
                   },
@@ -238,19 +239,19 @@ const useRoutes = (): CustomRouteObject[] => {
           movedToActivity("history", ["series", "movies", "stats"]),
           {
             icon: faExclamationTriangle,
-            name: "Wanted",
+            name: msg("Wanted"),
             path: "wanted",
             hidden: !sonarr && !radarr,
             children: [
               {
-                name: "Episodes",
+                name: msg("Episodes"),
                 path: "series",
                 badge: data?.episodes,
                 hidden: !sonarr,
                 element: <WantedSeriesView></WantedSeriesView>,
               },
               {
-                name: "Movies",
+                name: msg("Movies"),
                 path: "movies",
                 badge: data?.movies,
                 hidden: !radarr,
@@ -261,12 +262,12 @@ const useRoutes = (): CustomRouteObject[] => {
           movedToActivity("blacklist", ["series", "movies"]),
           {
             icon: faCogs,
-            name: "Settings",
+            name: msg("Settings"),
             path: "settings",
             children: [
               {
                 path: "library",
-                name: "Library",
+                name: msg("Library"),
                 element: <SettingsLibraryView></SettingsLibraryView>,
                 children: [
                   {
@@ -327,7 +328,7 @@ const useRoutes = (): CustomRouteObject[] => {
               },
               {
                 path: "languages",
-                name: "Languages",
+                name: msg("Languages"),
                 element: <SettingsLanguagesLayout></SettingsLanguagesLayout>,
                 children: [
                   {
@@ -336,7 +337,7 @@ const useRoutes = (): CustomRouteObject[] => {
                   },
                   {
                     path: "general",
-                    name: "Selection",
+                    name: msg("Selection"),
                     hidden: true,
                     element: (
                       <SettingsLanguagesGeneralView></SettingsLanguagesGeneralView>
@@ -349,7 +350,7 @@ const useRoutes = (): CustomRouteObject[] => {
                   },
                   {
                     path: "profiles",
-                    name: "Profiles",
+                    name: msg("Profiles"),
                     hidden: true,
                     element: (
                       <SettingsLanguageProfilesView></SettingsLanguageProfilesView>
@@ -359,7 +360,7 @@ const useRoutes = (): CustomRouteObject[] => {
               },
               {
                 path: "subtitle-flow",
-                name: "Subtitle flow",
+                name: msg("Subtitle flow"),
                 element: <SettingsSubtitleFlowView></SettingsSubtitleFlowView>,
               },
               // Old addresses of the settings that live in the flow steps now.
@@ -379,7 +380,7 @@ const useRoutes = (): CustomRouteObject[] => {
               }),
               {
                 path: "notifications",
-                name: "Notifications",
+                name: msg("Notifications"),
                 children: [
                   {
                     index: true,
@@ -403,7 +404,7 @@ const useRoutes = (): CustomRouteObject[] => {
               },
               {
                 path: "application",
-                name: "Application",
+                name: msg("Application"),
                 element: <SettingsApplicationView></SettingsApplicationView>,
                 children: [
                   {
@@ -412,25 +413,25 @@ const useRoutes = (): CustomRouteObject[] => {
                   },
                   {
                     path: "general",
-                    name: "General",
+                    name: msg("General"),
                     hidden: true,
                     element: <SettingsGeneralView></SettingsGeneralView>,
                   },
                   {
                     path: "ui",
-                    name: "UI",
+                    name: msg("UI"),
                     hidden: true,
                     element: <SettingsUIView></SettingsUIView>,
                   },
                   {
                     path: "scheduler",
-                    name: "Scheduler",
+                    name: msg("Scheduler"),
                     hidden: true,
                     element: <SettingsSchedulerView></SettingsSchedulerView>,
                   },
                   {
                     path: "maintenance",
-                    name: "Maintenance",
+                    name: msg("Maintenance"),
                     hidden: true,
                     element: (
                       <SettingsMaintenanceView></SettingsMaintenanceView>
@@ -503,22 +504,22 @@ const useRoutes = (): CustomRouteObject[] => {
           },
           {
             icon: faLaptop,
-            name: "System",
+            name: msg("System"),
             path: "system",
             children: [
               {
                 path: "tasks",
-                name: "Tasks",
+                name: msg("Tasks"),
                 element: <SystemTasksView></SystemTasksView>,
               },
               {
                 path: "logs",
-                name: "Logs",
+                name: msg("Logs"),
                 element: <SystemLogsView></SystemLogsView>,
               },
               {
                 path: "services",
-                name: "Services",
+                name: msg("Services"),
                 badge: data?.providers,
                 element: <SystemServicesView></SystemServicesView>,
               },
@@ -529,12 +530,12 @@ const useRoutes = (): CustomRouteObject[] => {
               },
               {
                 path: "backup",
-                name: "Backups",
+                name: msg("Backups"),
                 element: <SystemBackupsView></SystemBackupsView>,
               },
               {
                 path: "status",
-                name: "Status",
+                name: msg("Status"),
                 badge: data?.status,
                 element: (
                   <Lazy>
@@ -544,12 +545,12 @@ const useRoutes = (): CustomRouteObject[] => {
               },
               {
                 path: "releases",
-                name: "Releases",
+                name: msg("Releases"),
                 element: <SystemReleasesView></SystemReleasesView>,
               },
               {
                 path: "announcements",
-                name: "Announcements",
+                name: msg("Announcements"),
                 badge: data?.announcements,
                 element: <SystemAnnouncementsView></SystemAnnouncementsView>,
               },

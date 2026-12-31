@@ -1,4 +1,5 @@
 import { FunctionComponent, useState } from "react";
+import { useTranslation } from "react-i18next";
 import {
   Badge,
   List,
@@ -8,8 +9,10 @@ import {
   UnstyledButton,
 } from "@mantine/core";
 import { useUncontrolled } from "@mantine/hooks";
+import i18next from "i18next";
 import { useLanguages } from "@/apis/hooks";
 import { LANE_STEP, stepOf } from "@/components/bazarr/flowSteps";
+import { t } from "@/i18n";
 import { createLanguageNameResolver } from "@/utilities/languages";
 
 interface Props {
@@ -46,9 +49,15 @@ const detailStep = (status: FlowStatus.Item) => {
   const active = status.state === "running" || status.state === "queued";
   const id = active ? currentStep(status) : status.last?.stage;
   const { label, group } = stepOf(id);
-  return group
-    ? `${active ? "Step" : "Last step"}: ${label}, in ${group}`
-    : null;
+  if (!group) {
+    return null;
+  }
+
+  const names = { step: t(label), group: t(group) };
+
+  return active
+    ? t("Step: {{step}}, in {{group}}", names)
+    : t("Last step: {{step}}, in {{group}}", names);
 };
 
 const formatRelative = (target: string, now: Date) => {
@@ -68,26 +77,31 @@ const describe = (status: FlowStatus.Item, now: Date) => {
     case "running":
     case "queued": {
       const step = stepOf(currentStep(status));
-      const position =
-        status.state === "queued" && status.position
-          ? ` #${status.position}`
-          : "";
+      const name = t(step.label);
+      const position = status.state === "queued" ? status.position : null;
       return {
         color: step.color,
-        text: `${step.label}: ${status.state}${position}`,
+        text:
+          status.state === "running"
+            ? t("{{step}}: running", { step: name })
+            : position
+              ? t("{{step}}: queued #{{position}}", { step: name, position })
+              : t("{{step}}: queued", { step: name }),
       };
     }
     case "backoff":
       return {
         color: "gray",
         text: status.nextAttemptAt
-          ? `Next attempt in ${formatRelative(status.nextAttemptAt, now)}`
-          : "Waiting for the next attempt",
+          ? t("Next attempt in {{time}}", {
+              time: formatRelative(status.nextAttemptAt, now),
+            })
+          : t("Waiting for the next attempt"),
       };
     case "idle":
       return NO_RESULT_STATUSES.has(status.last?.status ?? "")
-        ? { color: "red", text: "No result" }
-        : { color: "gray", text: "Waiting for search" };
+        ? { color: "red", text: t("No result") }
+        : { color: "gray", text: t("Waiting for search") };
     case "resolved": {
       // Found is only claimed for what a step of the flow reported.
       const last = status.last;
@@ -99,12 +113,12 @@ const describe = (status: FlowStatus.Item, now: Date) => {
           last.status === "already_resolved" ||
           last.stage === "sync" ||
           last.stage === "fixes"
-            ? "Found"
-            : `${stepOf(last.stage).label}: found`,
+            ? t("Found")
+            : t("{{step}}: found", { step: t(stepOf(last.stage).label) }),
       };
     }
     default:
-      return { color: "gray", text: "Status unknown" };
+      return { color: "gray", text: t("Status unknown") };
   }
 };
 
@@ -112,16 +126,24 @@ const describe = (status: FlowStatus.Item, now: Date) => {
 const MissingLanguages: FunctionComponent<{ missing: string[] }> = ({
   missing,
 }) => {
+  const { t } = useTranslation();
   const { data: languages } = useLanguages();
   const nameOf = createLanguageNameResolver(languages ?? []);
 
   const names = missing.map((item) => {
     const [code, flag] = item.split(":");
-    const suffix = flag === "hi" ? " HI" : flag === "forced" ? " Forced" : "";
-    return nameOf(code) + suffix;
+    const language = nameOf(code);
+    if (flag === "forced") {
+      return t("{{language}} Forced", { language });
+    }
+    return flag === "hi" ? `${language} HI` : language;
   });
 
-  return <Text size="sm">Missing: {names.join(", ")}</Text>;
+  return (
+    <Text size="sm">
+      {t("Missing: {{languages}}", { languages: names.join(", ") })}
+    </Text>
+  );
 };
 
 const FlowStatusBadge: FunctionComponent<Props> = ({
@@ -130,6 +152,8 @@ const FlowStatusBadge: FunctionComponent<Props> = ({
   opened,
   onOpenedChange,
 }) => {
+  // Re-renders the badge, and so its helpers, on a language change.
+  const { t } = useTranslation();
   const [isOpened, setOpened] = useUncontrolled({
     value: opened,
     defaultValue: false,
@@ -186,7 +210,12 @@ const FlowStatusBadge: FunctionComponent<Props> = ({
           )}
           {status.state === "backoff" && status.nextAttemptAt && (
             <Text size="sm">
-              Next attempt: {new Date(status.nextAttemptAt).toLocaleString()}
+              {t("Next attempt: {{date}}", {
+                date: new Date(status.nextAttemptAt).toLocaleString(
+                  // English keeps the format of the browser, as it always did.
+                  i18next.language === "en" ? undefined : i18next.language,
+                ),
+              })}
             </Text>
           )}
           {status.reasons.length > 0 ? (
@@ -198,7 +227,7 @@ const FlowStatusBadge: FunctionComponent<Props> = ({
           ) : (
             !step && (
               <Text size="sm" c="dimmed">
-                No subtitle flow step has run for this item yet.
+                {t("No subtitle flow step has run for this item yet.")}
               </Text>
             )
           )}

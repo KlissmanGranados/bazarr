@@ -1,4 +1,5 @@
 import { FunctionComponent, ReactNode, useState } from "react";
+import { useTranslation } from "react-i18next";
 import { Link } from "react-router";
 import { Box, Checkbox, Image, Text, UnstyledButton } from "@mantine/core";
 import { faImage } from "@fortawesome/free-solid-svg-icons";
@@ -36,6 +37,7 @@ const PosterCard: FunctionComponent<PosterCardProps> = ({
   selection,
   children,
 }) => {
+  const { t } = useTranslation();
   const [loadFailed, setLoadFailed] = useState(false);
 
   const showPlaceholder = !poster || loadFailed;
@@ -77,7 +79,7 @@ const PosterCard: FunctionComponent<PosterCardProps> = ({
       {selection ? (
         <UnstyledButton
           aria-pressed={selection.checked}
-          aria-label={`Select ${title}`}
+          aria-label={t("Select {{title}}", { title })}
           className={styles.link}
           onClick={selection.onChange}
         >

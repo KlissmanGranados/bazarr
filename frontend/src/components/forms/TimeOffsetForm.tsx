@@ -1,9 +1,11 @@
 import { FunctionComponent } from "react";
+import { useTranslation } from "react-i18next";
 import { Button, Divider, Group, NumberInput, Stack } from "@mantine/core";
 import { useForm } from "@mantine/form";
 import { faMinus, faPlus } from "@fortawesome/free-solid-svg-icons";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import { useSubtitleAction } from "@/apis/hooks";
+import { msg } from "@/i18n";
 import { useModals, withModal } from "@/modules/modals";
 import { task } from "@/modules/task";
 import FormUtils from "@/utilities/form";
@@ -21,6 +23,7 @@ interface Props {
 const TimeOffsetForm: FunctionComponent<Props> = ({ selections, onSubmit }) => {
   const { mutateAsync } = useSubtitleAction();
   const modals = useModals();
+  const { t } = useTranslation();
 
   const form = useForm({
     initialValues: {
@@ -95,28 +98,28 @@ const TimeOffsetForm: FunctionComponent<Props> = ({ selections, onSubmit }) => {
           </Button>
           <NumberInput
             min={0}
-            label="hour"
+            label={t("hour")}
             {...form.getInputProps("hour")}
           ></NumberInput>
           <NumberInput
             min={0}
-            label="min"
+            label={t("min")}
             {...form.getInputProps("min")}
           ></NumberInput>
           <NumberInput
             min={0}
-            label="sec"
+            label={t("sec")}
             {...form.getInputProps("sec")}
           ></NumberInput>
           <NumberInput
             min={0}
-            label="ms"
+            label={t("ms")}
             {...form.getInputProps("ms")}
           ></NumberInput>
         </Group>
         <Divider></Divider>
         <Button disabled={!enabled} type="submit">
-          Start
+          {t("Start")}
         </Button>
       </Stack>
     </form>
@@ -124,7 +127,7 @@ const TimeOffsetForm: FunctionComponent<Props> = ({ selections, onSubmit }) => {
 };
 
 export const TimeOffsetModal = withModal(TimeOffsetForm, "time-offset", {
-  title: "Change Time",
+  title: msg("Change Time"),
 });
 
 export default TimeOffsetForm;

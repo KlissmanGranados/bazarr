@@ -1,4 +1,5 @@
 import { FunctionComponent, useEffect, useMemo, useRef, useState } from "react";
+import { useTranslation } from "react-i18next";
 import {
   Autocomplete,
   AutocompleteProps,
@@ -44,6 +45,7 @@ export const FileBrowser: FunctionComponent<FileBrowserProps> = ({
 }) => {
   const [isShow, setIsShow] = useState(false);
   const [value, setValue] = useState(defaultValue ?? "");
+  const { t } = useTranslation();
   const path = useMemo(() => extractPath(value), [value]);
 
   const { data: tree } = useFileSystem(type, path, isShow);
@@ -92,7 +94,7 @@ export const FileBrowser: FunctionComponent<FileBrowserProps> = ({
       {...props}
       ref={ref}
       leftSection={<FontAwesomeIcon icon={faFolder}></FontAwesomeIcon>}
-      placeholder="Click to start"
+      placeholder={t("Click to start")}
       data={data}
       value={value}
       // Temporary solution of infinite dropdown items, fix later

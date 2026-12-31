@@ -13,6 +13,7 @@ import AppSpotlight from "@/components/AppSpotlight";
 import ErrorBoundary from "@/components/ErrorBoundary";
 import NavbarProvider from "@/contexts/Navbar";
 import OnlineProvider from "@/contexts/Online";
+import { t } from "@/i18n";
 import { notification } from "@/modules/task";
 import CriticalError from "@/pages/errors/CriticalError";
 import OnboardingTour from "@/pages/Onboarding/OnboardingTour";
@@ -55,8 +56,8 @@ const App: FunctionComponent = () => {
     if (Environment.hasUpdate) {
       showNotification(
         notification.info(
-          "Update available",
-          "A new version of Bazarr is ready, restart is required",
+          t("Update available"),
+          t("A new version of Bazarr is ready, restart is required"),
         ),
       );
     }

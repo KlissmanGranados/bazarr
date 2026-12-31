@@ -1,4 +1,5 @@
 import { SelectorOption } from "@/components";
+import { msg } from "@/i18n";
 
 // Shared by the languages profile editor and the profile rules display.
 
@@ -7,34 +8,34 @@ export const anyCutoff = 65535;
 
 export const subtitlesTypeOptions: SelectorOption<string>[] = [
   {
-    label: "Full subtitles · hearing-impaired allowed",
+    label: msg("Full subtitles · hearing-impaired allowed"),
     value: "normal",
   },
   {
-    label: "Hearing-impaired required",
+    label: msg("Hearing-impaired required"),
     value: "hi",
   },
   {
-    label: "Exclude hearing-impaired",
+    label: msg("Exclude hearing-impaired"),
     value: "nonHi",
   },
   {
-    label: "Forced subtitles · foreign dialogue only",
+    label: msg("Forced subtitles · foreign dialogue only"),
     value: "forced",
   },
 ];
 
 export const inclusionOptions: SelectorOption<string>[] = [
   {
-    label: "Always",
+    label: msg("Always"),
     value: "always_include",
   },
   {
-    label: "Only when a matching audio track is present",
+    label: msg("Only when a matching audio track is present"),
     value: "audioOnlyInclude",
   },
   {
-    label: "Only when no matching audio track is present",
+    label: msg("Only when no matching audio track is present"),
     value: "audioExclude",
   },
 ];
@@ -42,11 +43,11 @@ export const inclusionOptions: SelectorOption<string>[] = [
 // Readable relationship wording for the AND/OR operator stored on each group.
 export const relationshipOptions: SelectorOption<string>[] = [
   {
-    label: "All languages",
+    label: msg("All languages"),
     value: "AND",
   },
   {
-    label: "Any language",
+    label: msg("Any language"),
     value: "OR",
   },
 ];

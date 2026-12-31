@@ -1,16 +1,17 @@
 import { SelectorOption } from "@/components";
+import { msg } from "@/i18n";
 
 export const subtitlesTypeOptions: SelectorOption<string>[] = [
   {
-    label: "Normal",
+    label: msg("Normal"),
     value: "normal",
   },
   {
-    label: "Hearing-Impaired",
+    label: msg("Hearing-Impaired"),
     value: "hi",
   },
   {
-    label: "Forced",
+    label: msg("Forced"),
     value: "forced",
   },
 ];

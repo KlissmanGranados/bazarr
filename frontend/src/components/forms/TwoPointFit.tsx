@@ -1,4 +1,5 @@
 import { FunctionComponent, useEffect, useMemo } from "react";
+import { useTranslation } from "react-i18next";
 import {
   Alert,
   Button,
@@ -12,6 +13,7 @@ import {
 import { useForm } from "@mantine/form";
 import { useSubtitleAction, useSubtitleContents } from "@/apis/hooks";
 import { Selector } from "@/components/inputs";
+import { msg } from "@/i18n";
 import { useModals, withModal } from "@/modules/modals";
 import { task } from "@/modules/task";
 import { useSelectorOptions } from "@/utilities";
@@ -49,6 +51,7 @@ const TwoPointFitForm: FunctionComponent<Props> = ({
 }) => {
   const { mutateAsync } = useSubtitleAction();
   const modals = useModals();
+  const { t } = useTranslation();
 
   const query = useSubtitleContents(selections[0].path!);
   const lines = useMemo(() => query.data ?? [], [query.data]);
@@ -151,20 +154,22 @@ const TwoPointFitForm: FunctionComponent<Props> = ({
       />
       <Stack>
         <Alert>
-          Select two sentences and the time for when they should appear. This
-          will fit (offset and scale) every sentence.
+          {t(
+            "Select two sentences and the time for when they should appear. This will fit (offset and scale) every sentence.",
+          )}
         </Alert>
         {wrongOrder && (
           <Alert color="warning" variant="filled">
-            The first sentence appears after the last sentence in the subtitle
-            file. Are the selections correct?
+            {t(
+              "The first sentence appears after the last sentence in the subtitle file. Are the selections correct?",
+            )}
           </Alert>
         )}
         <Card>
           <Stack gap="md">
-            <header>First sentence</header>
+            <header>{t("First sentence")}</header>
             <Alert variant="outline">
-              The closer to the beginning, the better.
+              {t("The closer to the beginning, the better.")}
             </Alert>
             <Stack gap="0">
               <Selector
@@ -183,23 +188,23 @@ const TwoPointFitForm: FunctionComponent<Props> = ({
             <Stack gap="0">
               <Group align="end" gap="xs" wrap="nowrap">
                 <NumberInput
-                  label="hour"
+                  label={t("hour")}
                   min={0}
                   {...form.getInputProps("first.to.hour")}
                 ></NumberInput>
                 <NumberInput
                   min={0}
-                  label="min"
+                  label={t("min")}
                   {...form.getInputProps("first.to.min")}
                 ></NumberInput>
                 <NumberInput
                   min={0}
-                  label="sec"
+                  label={t("sec")}
                   {...form.getInputProps("first.to.sec")}
                 ></NumberInput>
                 <NumberInput
                   min={0}
-                  label="ms"
+                  label={t("ms")}
                   {...form.getInputProps("first.to.ms")}
                 ></NumberInput>
               </Group>
@@ -209,8 +214,10 @@ const TwoPointFitForm: FunctionComponent<Props> = ({
 
         <Card>
           <Stack gap="md">
-            <header>Last sentence</header>
-            <Alert variant="outline">The closer to the end, the better.</Alert>
+            <header>{t("Last sentence")}</header>
+            <Alert variant="outline">
+              {t("The closer to the end, the better.")}
+            </Alert>
             <Stack gap="0">
               <Selector
                 {...options}
@@ -229,22 +236,22 @@ const TwoPointFitForm: FunctionComponent<Props> = ({
               <Group align="end" gap="xs" wrap="nowrap">
                 <NumberInput
                   min={0}
-                  label="hour"
+                  label={t("hour")}
                   {...form.getInputProps("last.to.hour")}
                 ></NumberInput>
                 <NumberInput
                   min={0}
-                  label="min"
+                  label={t("min")}
                   {...form.getInputProps("last.to.min")}
                 ></NumberInput>
                 <NumberInput
                   min={0}
-                  label="sec"
+                  label={t("sec")}
                   {...form.getInputProps("last.to.sec")}
                 ></NumberInput>
                 <NumberInput
                   min={0}
-                  label="ms"
+                  label={t("ms")}
                   {...form.getInputProps("last.to.ms")}
                 ></NumberInput>
               </Group>
@@ -254,7 +261,7 @@ const TwoPointFitForm: FunctionComponent<Props> = ({
 
         <Divider></Divider>
         <Button disabled={query.isLoading} type="submit">
-          Align
+          {t("Align")}
         </Button>
       </Stack>
     </form>
@@ -265,7 +272,7 @@ export const TwoPointFitModal = withModal(
   TwoPointFitForm,
   "two-point-alignment",
   {
-    title: "Two-Point Fit",
+    title: msg("Two-Point Fit"),
   },
 );
 

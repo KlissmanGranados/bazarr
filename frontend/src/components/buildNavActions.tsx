@@ -2,6 +2,7 @@ import { useNavigate } from "react-router";
 import { SpotlightActionData } from "@mantine/spotlight";
 import { IconDefinition } from "@fortawesome/fontawesome-common-types";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
+import { t as currentTranslation } from "@/i18n";
 import {
   FlowStep,
   flowSteps,
@@ -27,6 +28,8 @@ const PAGE_KEYWORDS: Record<string, string[]> = {
 export const buildNavActions = (
   routes: CustomRouteObject[],
   navigate: ReturnType<typeof useNavigate>,
+  // The palette passes its own, so that its actions follow a language change.
+  t: typeof currentTranslation = currentTranslation,
 ): SpotlightActionData[] => {
   const actions: SpotlightActionData[] = [];
 
@@ -67,8 +70,13 @@ export const buildNavActions = (
         actions.push({
           id: fullPath,
           // "Episodes" alone does not say which list it opens.
-          label: isActivityPage ? `${parentName}: ${route.name}` : route.name,
-          description: parentName,
+          label: isActivityPage
+            ? t("{{section}}: {{page}}", {
+                section: t(parentName ?? ""),
+                page: t(route.name),
+              })
+            : t(route.name),
+          description: parentName && t(parentName),
           keywords: PAGE_KEYWORDS[fullPath],
           leftSection: icon ? <FontAwesomeIcon icon={icon} /> : undefined,
           onClick: () => navigate(fullPath),
@@ -78,8 +86,8 @@ export const buildNavActions = (
           flowSteps.forEach((step) =>
             actions.push({
               id: `${fullPath}?step=${step}`,
-              label: partNames[step],
-              description: route.name,
+              label: t(partNames[step]),
+              description: route.name && t(route.name),
               keywords: STEP_KEYWORDS[step],
               leftSection: icon ? <FontAwesomeIcon icon={icon} /> : undefined,
               onClick: () => navigate(`${fullPath}?step=${step}`),

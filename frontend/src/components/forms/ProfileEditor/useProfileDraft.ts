@@ -1,5 +1,6 @@
 import { useCallback, useMemo, useState } from "react";
 import { isEqual } from "lodash";
+import { msg } from "@/i18n";
 import {
   collectGroupItems,
   createProfileItem,
@@ -35,8 +36,9 @@ export interface ProfileDraftController {
   dismissCutoffResetNotice: () => void;
 }
 
-const cutoffRemovedNotice =
-  "The stopping rule was reset because its requirement was removed.";
+const cutoffRemovedNotice = msg(
+  "The stopping rule was reset because its requirement was removed.",
+);
 
 export const useProfileDraft = (
   profile: Language.Profile,

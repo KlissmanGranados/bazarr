@@ -1,4 +1,5 @@
 import React, { useCallback, useMemo, useState } from "react";
+import { useTranslation } from "react-i18next";
 import {
   Alert,
   Anchor,
@@ -24,6 +25,7 @@ import Language from "@/components/bazarr/Language";
 import StateIcon from "@/components/StateIcon";
 import { AppColumnDef as ColumnDef } from "@/components/tables/features";
 import PageTable from "@/components/tables/PageTable";
+import { msg } from "@/i18n";
 import { withModal } from "@/modules/modals";
 import { providerName } from "@/pages/Settings/Providers/list";
 import { GetItemId } from "@/utilities";
@@ -38,6 +40,7 @@ interface Props<T extends SupportType> {
 
 const ManualSearchView = <T extends SupportType>(props: Props<T>) => {
   const { download, query: useSearch, item } = props;
+  const { t } = useTranslation();
 
   const [searchStarted, setSearchStarted] = useState(false);
 
@@ -63,7 +66,7 @@ const ManualSearchView = <T extends SupportType>(props: Props<T>) => {
       );
 
       if (releaseInfo.length === 0) {
-        return <Text c="dimmed">Cannot get release info</Text>;
+        return <Text c="dimmed">{t("Cannot get release info")}</Text>;
       }
 
       return (
@@ -90,7 +93,7 @@ const ManualSearchView = <T extends SupportType>(props: Props<T>) => {
   const columns = useMemo<ColumnDef<SearchResultType>[]>(
     () => [
       {
-        header: "Score",
+        header: t("Score"),
         accessorKey: "score",
         cell: ({
           row: {
@@ -101,7 +104,7 @@ const ManualSearchView = <T extends SupportType>(props: Props<T>) => {
         },
       },
       {
-        header: "Language",
+        header: t("Language"),
         accessorKey: "language",
         cell: ({
           row: {
@@ -122,7 +125,7 @@ const ManualSearchView = <T extends SupportType>(props: Props<T>) => {
         },
       },
       {
-        header: "Provider",
+        header: t("Provider"),
         accessorKey: "provider",
         cell: ({
           row: {
@@ -148,7 +151,7 @@ const ManualSearchView = <T extends SupportType>(props: Props<T>) => {
         },
       },
       {
-        header: "Release",
+        header: t("Release"),
         accessorKey: "releaseInfo",
         cell: ({
           row: {
@@ -159,7 +162,7 @@ const ManualSearchView = <T extends SupportType>(props: Props<T>) => {
         },
       },
       {
-        header: "Uploader",
+        header: t("Uploader"),
         accessorKey: "uploader",
         cell: ({
           row: {
@@ -170,7 +173,7 @@ const ManualSearchView = <T extends SupportType>(props: Props<T>) => {
         },
       },
       {
-        header: "Match",
+        header: t("Match"),
         accessorKey: "matches",
         cell: (row) => {
           const { matches, dontMatches: dont } = row.row.original;
@@ -184,14 +187,14 @@ const ManualSearchView = <T extends SupportType>(props: Props<T>) => {
         },
       },
       {
-        header: "Get",
+        header: t("Get"),
         accessorKey: "subtitle",
         cell: ({ row }) => {
           const result = row.original;
           const isDownloaded = Downloaded.id === row.id && Downloaded.state;
           return (
             <Action
-              label="Download"
+              label={t("Download")}
               icon={isDownloaded ? faCloudDownloadAlt : faDownload}
               color={isDownloaded ? "brand" : "secondary"}
               disabled={item === null}
@@ -206,7 +209,7 @@ const ManualSearchView = <T extends SupportType>(props: Props<T>) => {
         },
       },
     ],
-    [download, item, ReleaseInfoCell, Downloaded],
+    [download, item, ReleaseInfoCell, Downloaded, t],
   );
 
   const bSceneNameAvailable =
@@ -214,16 +217,16 @@ const ManualSearchView = <T extends SupportType>(props: Props<T>) => {
 
   const searchButtonText = useMemo(() => {
     if (results.isFetching) {
-      return "Searching";
+      return t("Searching");
     }
 
-    return searchStarted ? "Search Again" : "Search";
-  }, [results.isFetching, searchStarted]);
+    return searchStarted ? t("Search Again") : t("Search");
+  }, [results.isFetching, searchStarted, t]);
 
   return (
     <Stack>
       <Alert
-        title="Resource"
+        title={t("Resource")}
         color="secondary"
         icon={<FontAwesomeIcon icon={faInfoCircle}></FontAwesomeIcon>}
         styles={{ body: { minWidth: 0 } }}
@@ -243,7 +246,7 @@ const ManualSearchView = <T extends SupportType>(props: Props<T>) => {
       <Collapse expanded={haveResult && !results.isFetching}>
         <PageTable
           autoScroll={false}
-          tableStyles={{ emptyText: "No result", placeholder: 10 }}
+          tableStyles={{ emptyText: t("No result"), placeholder: 10 }}
           columns={columns}
           data={results.data ?? []}
         ></PageTable>
@@ -259,10 +262,10 @@ const ManualSearchView = <T extends SupportType>(props: Props<T>) => {
 export const MovieSearchModal = withModal<Props<Item.Movie>>(
   ManualSearchView,
   "movie-manual-search",
-  { title: "Search Subtitles", size: "calc(100vw - 4rem)" },
+  { title: msg("Search Subtitles"), size: "calc(100vw - 4rem)" },
 );
 export const EpisodeSearchModal = withModal<Props<Item.Episode>>(
   ManualSearchView,
   "episode-manual-search",
-  { title: "Search Subtitles", size: "calc(100vw - 4rem)" },
+  { title: msg("Search Subtitles"), size: "calc(100vw - 4rem)" },
 );

@@ -1,4 +1,5 @@
 import { FunctionComponent, useMemo } from "react";
+import { useTranslation } from "react-i18next";
 import {
   Badge,
   Button,
@@ -18,6 +19,7 @@ import {
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import { Action } from "@/components";
 import { relationshipOptions } from "@/components/forms/profileOptions";
+import { msg, useTranslatedOptions } from "@/i18n";
 import { describeLanguageCondition } from "@/utilities/languageProfileSummary";
 import LanguageRequirementRow, {
   LanguageOption,
@@ -49,8 +51,8 @@ const relationshipDescription = (
   operator: Language.EnhancedGroup["operator"],
 ): string =>
   operator === "AND"
-    ? "Every language below must be found."
-    : "Any single language below is enough.";
+    ? msg("Every language below must be found.")
+    : msg("Any single language below is enough.");
 
 const RequirementCard: FunctionComponent<RequirementCardProps> = ({
   count,
@@ -71,6 +73,8 @@ const RequirementCard: FunctionComponent<RequirementCardProps> = ({
   onUpdateItem,
   resolveLanguageName,
 }) => {
+  const { t } = useTranslation();
+  const operators = useTranslatedOptions(relationshipOptions);
   const groupIssues = useMemo(
     () => issues.filter((issue) => issue.itemId === undefined),
     [issues],
@@ -86,7 +90,9 @@ const RequirementCard: FunctionComponent<RequirementCardProps> = ({
     return map;
   }, [issues]);
 
-  const title = isBasic ? "Languages" : `Requirement ${index + 1}`;
+  const title = isBasic
+    ? t("Languages")
+    : t("Requirement {{number}}", { number: index + 1 });
 
   return (
     <Card
@@ -121,7 +127,7 @@ const RequirementCard: FunctionComponent<RequirementCardProps> = ({
                 variant="light"
                 leftSection={<FontAwesomeIcon icon={faBullseye} />}
               >
-                Stops searching
+                {t("Stops searching")}
               </Badge>
             )}
           </Group>
@@ -130,8 +136,8 @@ const RequirementCard: FunctionComponent<RequirementCardProps> = ({
               <Action
                 label={
                   isCutoffGroup
-                    ? "Stop searching after this requirement"
-                    : "Stop searching when this requirement is satisfied"
+                    ? t("Stop searching after this requirement")
+                    : t("Stop searching when this requirement is satisfied")
                 }
                 icon={faBullseye}
                 className={styles.touchAction}
@@ -140,21 +146,21 @@ const RequirementCard: FunctionComponent<RequirementCardProps> = ({
                 onClick={onToggleCutoff}
               ></Action>
               <Action
-                label={`Move ${title} up`}
+                label={t("Move {{name}} up", { name: title })}
                 icon={faArrowUp}
                 className={styles.touchAction}
                 disabled={index === 0}
                 onClick={() => onMove(-1)}
               ></Action>
               <Action
-                label={`Move ${title} down`}
+                label={t("Move {{name}} down", { name: title })}
                 icon={faArrowDown}
                 className={styles.touchAction}
                 disabled={index === count - 1}
                 onClick={() => onMove(1)}
               ></Action>
               <Action
-                label={`Remove ${title}`}
+                label={t("Remove {{name}}", { name: title })}
                 icon={faTrash}
                 c="danger"
                 className={styles.touchAction}
@@ -169,15 +175,15 @@ const RequirementCard: FunctionComponent<RequirementCardProps> = ({
             <SegmentedControl
               size="sm"
               className={styles.relationship}
-              aria-label={`${title} match rule`}
-              data={relationshipOptions}
+              aria-label={t("{{name}} match rule", { name: title })}
+              data={operators}
               value={group.operator}
               onChange={(value) =>
                 onOperator(value as Language.EnhancedGroup["operator"])
               }
             ></SegmentedControl>
             <Text size="xs" c="dimmed">
-              {relationshipDescription(group.operator)}
+              {t(relationshipDescription(group.operator))}
             </Text>
           </Group>
         )}
@@ -209,7 +215,7 @@ const RequirementCard: FunctionComponent<RequirementCardProps> = ({
           leftSection={<FontAwesomeIcon icon={faPlus} />}
           onClick={onAddItem}
         >
-          Add language
+          {t("Add language")}
         </Button>
 
         {groupIssues.map((issue) => (

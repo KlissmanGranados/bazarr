@@ -1,4 +1,5 @@
 import { FunctionComponent } from "react";
+import { useTranslation } from "react-i18next";
 import {
   Alert,
   em,
@@ -31,6 +32,7 @@ const StateIcon: FunctionComponent<StateIconProps> = ({
   dont,
   isHistory,
 }) => {
+  const { t } = useTranslation();
   const hasIssues = dont.length > 0;
 
   const [opened, { close, open }] = useDisclosure(false);
@@ -68,7 +70,7 @@ const StateIcon: FunctionComponent<StateIconProps> = ({
       </Popover.Target>
       <Popover.Dropdown>
         <Text size={titleSize} fw="bold" ta="center">
-          Scoring Criteria
+          {t("Scoring Criteria")}
         </Text>
         <Group justify="left" gap="xl" wrap="nowrap" grow>
           <Stack align="flex-start" justify="flex-start" gap="xs" mb="auto">
@@ -77,7 +79,7 @@ const StateIcon: FunctionComponent<StateIconProps> = ({
                 <FontAwesomeIcon icon={faPlus}></FontAwesomeIcon>
               </Text>
               <Text size={itemSize} c="success">
-                Matching
+                {t("Matching")}
               </Text>
             </Flex>
             <List size={itemSize} c="success">
@@ -92,7 +94,7 @@ const StateIcon: FunctionComponent<StateIconProps> = ({
                 <FontAwesomeIcon icon={faMinus}></FontAwesomeIcon>
               </Text>
               <Text size={itemSize} c="warning">
-                Not Matching
+                {t("Not Matching")}
               </Text>
             </Flex>
             <List size={itemSize} c="warning">
@@ -104,9 +106,9 @@ const StateIcon: FunctionComponent<StateIconProps> = ({
         </Group>
         <Alert variant="light" color="info" mb="sm">
           <Text size={itemSize}>
-            These criteria are used to determine relative rankings. They will
-            not prevent automatic downloading of a subtitle unless the score
-            falls below your set threshold.
+            {t(
+              "These criteria are used to determine relative rankings. They will not prevent automatic downloading of a subtitle unless the score falls below your set threshold.",
+            )}
           </Text>
         </Alert>
       </Popover.Dropdown>

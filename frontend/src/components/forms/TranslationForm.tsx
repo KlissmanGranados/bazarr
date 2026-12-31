@@ -1,4 +1,5 @@
 import { FunctionComponent, useMemo } from "react";
+import { useTranslation } from "react-i18next";
 import {
   Alert,
   Button,
@@ -12,6 +13,7 @@ import { showNotification } from "@mantine/notifications";
 import { isObject } from "lodash";
 import { useSubtitleAction, useSystemSettings } from "@/apis/hooks";
 import { Selector } from "@/components/inputs";
+import { msg } from "@/i18n";
 import { useModals, withModal } from "@/modules/modals";
 import { notification } from "@/modules/task";
 import {
@@ -171,6 +173,7 @@ const TranslationForm: FunctionComponent<Props> = ({
   const settings = useSystemSettings();
   const { mutateAsync, isPending } = useSubtitleAction();
   const modals = useModals();
+  const { t } = useTranslation();
 
   const { data: languages } = useEnabledLanguages();
 
@@ -180,7 +183,7 @@ const TranslationForm: FunctionComponent<Props> = ({
       originalFormat: true,
     },
     validate: {
-      language: FormUtils.validation(isObject, "Please select a language"),
+      language: FormUtils.validation(isObject, t("Please select a language")),
     },
   });
 
@@ -284,8 +287,10 @@ const TranslationForm: FunctionComponent<Props> = ({
             );
             showNotification(
               notification.info(
-                "Translation started",
-                `${selections.length} subtitle(s) submitted for translation`,
+                t("Translation started"),
+                t("{{total}} subtitle(s) submitted for translation", {
+                  total: selections.length,
+                }),
               ),
             );
             onSubmit?.();
@@ -293,8 +298,8 @@ const TranslationForm: FunctionComponent<Props> = ({
           } catch {
             showNotification(
               notification.error(
-                "Translation failed",
-                "An error occurred while translating subtitles",
+                t("Translation failed"),
+                t("An error occurred while translating subtitles"),
               ),
             );
           }
@@ -305,45 +310,54 @@ const TranslationForm: FunctionComponent<Props> = ({
         <LoadingOverlay visible={isPending} />
         <Alert>
           <div>
-            {translatorService}
-            {translatorModel} will be used.
+            {t("{{service}} will be used.", {
+              service: `${translatorService}${translatorModel}`,
+            })}
           </div>
           {translatorChain.length > 1 && (
             <div>
-              Fallback order:{" "}
-              {translatorChain
-                .slice(1)
-                .map((provider) =>
-                  formatProviderLabel(
-                    provider,
-                    settings?.data?.translator?.gemini_model,
-                    settings?.data?.translator?.openai_model,
-                    settings?.data?.translator?.antigravity_model,
-                  ),
-                )
-                .join(" -> ")}
+              {t("Fallback order: {{chain}}", {
+                chain: translatorChain
+                  .slice(1)
+                  .map((provider) =>
+                    formatProviderLabel(
+                      provider,
+                      settings?.data?.translator?.gemini_model,
+                      settings?.data?.translator?.openai_model,
+                      settings?.data?.translator?.antigravity_model,
+                    ),
+                  )
+                  .join(" -> "),
+              })}
             </div>
           )}
           <div>
-            You can choose the translation service in Settings → Subtitle flow →
-            Translate.
+            {t(
+              "You can choose the translation service in Settings → Subtitle flow → Translate.",
+            )}
           </div>
         </Alert>
         {isGoogleOnly && (
           <Alert variant="outline">
-            Enabled languages not listed here are unsupported by{" "}
-            {translatorService}.
+            {t(
+              "Enabled languages not listed here are unsupported by {{service}}.",
+              {
+                service: translatorService,
+              },
+            )}
           </Alert>
         )}
         <Selector {...options} {...form.getInputProps("language")}></Selector>
         <Switch
-          label="Preserve original format"
-          description="Keep the source subtitle format (e.g. .ass, .vtt) instead of converting to .srt."
+          label={t("Preserve original format")}
+          description={t(
+            "Keep the source subtitle format (e.g. .ass, .vtt) instead of converting to .srt.",
+          )}
           {...form.getInputProps("originalFormat", { type: "checkbox" })}
         ></Switch>
         <Divider></Divider>
         <Button type="submit" loading={isPending}>
-          Start
+          {t("Start")}
         </Button>
       </Stack>
     </form>
@@ -351,7 +365,7 @@ const TranslationForm: FunctionComponent<Props> = ({
 };
 
 export const TranslationModal = withModal(TranslationForm, "translation-tool", {
-  title: "Translate Subtitle(s)",
+  title: msg("Translate Subtitle(s)"),
 });
 
 export default TranslationForm;

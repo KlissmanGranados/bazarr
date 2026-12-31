@@ -1,4 +1,5 @@
 import { FunctionComponent, useMemo } from "react";
+import { useTranslation } from "react-i18next";
 import { Badge, Group, Text, TextProps } from "@mantine/core";
 import { BuildKey } from "@/utilities";
 
@@ -17,13 +18,20 @@ const LanguageText: FunctionComponent<LanguageTextProps> = ({
   long,
   ...props
 }) => {
+  const { t } = useTranslation();
   const result = useMemo(() => {
     const lang = long ? value.name : value.code2;
     const hi = long ? " HI" : ":HI";
-    const forced = long ? " Forced" : ":Forced";
-    const res = lang + (value.hi ? hi : value.forced ? forced : "");
-    return res;
-  }, [value, long]);
+    if (value.hi) {
+      return lang + hi;
+    }
+    if (!value.forced) {
+      return lang;
+    }
+    return long
+      ? t("{{language}} Forced", { language: lang })
+      : `${lang}:Forced`;
+  }, [value, long, t]);
 
   return (
     <Text inherit {...props}>

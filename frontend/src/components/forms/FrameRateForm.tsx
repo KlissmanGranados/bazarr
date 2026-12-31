@@ -1,7 +1,9 @@
 import { FunctionComponent } from "react";
+import { useTranslation } from "react-i18next";
 import { Button, Divider, Group, NumberInput, Stack } from "@mantine/core";
 import { useForm } from "@mantine/form";
 import { useSubtitleAction } from "@/apis/hooks";
+import { msg } from "@/i18n";
 import { useModals, withModal } from "@/modules/modals";
 import { task } from "@/modules/task";
 import FormUtils from "@/utilities/form";
@@ -19,6 +21,7 @@ interface Props {
 const FrameRateForm: FunctionComponent<Props> = ({ selections, onSubmit }) => {
   const { mutateAsync } = useSubtitleAction();
   const modals = useModals();
+  const { t } = useTranslation();
 
   const form = useForm({
     initialValues: {
@@ -28,11 +31,11 @@ const FrameRateForm: FunctionComponent<Props> = ({ selections, onSubmit }) => {
     validate: {
       from: FormUtils.validation(
         (value: number) => value > 0,
-        "The From value must be larger than 0",
+        t("The From value must be larger than 0"),
       ),
       to: FormUtils.validation(
         (value: number) => value > 0,
-        "The To value must be larger than 0",
+        t("The To value must be larger than 0"),
       ),
     },
   });
@@ -61,27 +64,27 @@ const FrameRateForm: FunctionComponent<Props> = ({ selections, onSubmit }) => {
       <Stack>
         <Group gap="xs" grow>
           <NumberInput
-            placeholder="From"
+            placeholder={t("From")}
             decimalScale={2}
             fixedDecimalScale
             {...form.getInputProps("from")}
           ></NumberInput>
           <NumberInput
-            placeholder="To"
+            placeholder={t("To")}
             decimalScale={2}
             fixedDecimalScale
             {...form.getInputProps("to")}
           ></NumberInput>
         </Group>
         <Divider></Divider>
-        <Button type="submit">Start</Button>
+        <Button type="submit">{t("Start")}</Button>
       </Stack>
     </form>
   );
 };
 
 export const FrameRateModal = withModal(FrameRateForm, "frame-rate-tool", {
-  title: "Change Frame Rate",
+  title: msg("Change Frame Rate"),
 });
 
 export default FrameRateForm;

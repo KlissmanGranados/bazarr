@@ -3,6 +3,7 @@
 import { useEffect, useRef } from "react";
 import { useBlocker } from "react-router";
 import { modals } from "@mantine/modals";
+import { t } from "@/i18n";
 
 export const usePrompt = (when: boolean, message: string) => {
   const blocker = useBlocker(
@@ -15,9 +16,9 @@ export const usePrompt = (when: boolean, message: string) => {
   useEffect(() => {
     if (blocker.state === "blocked" && prevWhen.current === when) {
       modals.openConfirmModal({
-        title: "Unsaved Changes",
+        title: t("Unsaved Changes"),
         children: message,
-        labels: { confirm: "Leave", cancel: "Stay" },
+        labels: { confirm: t("Leave"), cancel: t("Stay") },
         confirmProps: { color: "red" },
         onConfirm: () => blocker.proceed(),
         onCancel: () => blocker.reset(),

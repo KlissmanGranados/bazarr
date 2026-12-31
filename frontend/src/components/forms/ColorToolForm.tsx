@@ -1,8 +1,10 @@
 import { FunctionComponent } from "react";
+import { useTranslation } from "react-i18next";
 import { Button, Divider, Stack } from "@mantine/core";
 import { useForm } from "@mantine/form";
 import { useSubtitleAction } from "@/apis/hooks";
 import { Selector, SelectorOption } from "@/components";
+import { msg, useTranslatedOptions } from "@/i18n";
 import { useModals, withModal } from "@/modules/modals";
 import { task } from "@/modules/task";
 import FormUtils from "@/utilities/form";
@@ -13,67 +15,67 @@ const convertToAction = (color: string) => `color(name=${color})`;
 
 const colorOptions: SelectorOption<string>[] = [
   {
-    label: "White",
+    label: msg("White"),
     value: "white",
   },
   {
-    label: "Light Gray",
+    label: msg("Light Gray"),
     value: "light-gray",
   },
   {
-    label: "Red",
+    label: msg("Red"),
     value: "red",
   },
   {
-    label: "Green",
+    label: msg("Green"),
     value: "green",
   },
   {
-    label: "Yellow",
+    label: msg("Yellow"),
     value: "yellow",
   },
   {
-    label: "Blue",
+    label: msg("Blue"),
     value: "blue",
   },
   {
-    label: "Magenta",
+    label: msg("Magenta"),
     value: "magenta",
   },
   {
-    label: "Cyan",
+    label: msg("Cyan"),
     value: "cyan",
   },
   {
-    label: "Black",
+    label: msg("Black"),
     value: "black",
   },
   {
-    label: "Dark Red",
+    label: msg("Dark Red"),
     value: "dark-red",
   },
   {
-    label: "Dark Green",
+    label: msg("Dark Green"),
     value: "dark-green",
   },
   {
-    label: "Dark Yellow",
+    label: msg("Dark Yellow"),
     value: "dark-yellow",
   },
   {
-    label: "Dark Blue",
+    label: msg("Dark Blue"),
     value: "dark-blue",
   },
   {
-    label: "Dark Magenta",
+    label: msg("Dark Magenta"),
     value: "dark-magenta",
   },
   {
-    label: "Dark Cyan",
+    label: msg("Dark Cyan"),
     value: "dark-cyan",
   },
   {
-    label: "Dark Grey",
+    label: msg("Dark Grey"),
     value: "dark-grey",
   },
 ];
@@ -86,6 +88,8 @@ interface Props {
 const ColorToolForm: FunctionComponent<Props> = ({ selections, onSubmit }) => {
   const { mutateAsync } = useSubtitleAction();
   const modals = useModals();
+  const { t } = useTranslation();
+  const colors = useTranslatedOptions(colorOptions);
 
   const form = useForm({
     initialValues: {
@@ -94,7 +98,7 @@ const ColorToolForm: FunctionComponent<Props> = ({ selections, onSubmit }) => {
     validate: {
       color: FormUtils.validation(
         (value) => colorOptions.find((op) => op.value === value) !== undefined,
-        "Must select a color",
+        t("Must select a color"),
       ),
     },
   });
@@ -123,18 +127,18 @@ const ColorToolForm: FunctionComponent<Props> = ({ selections, onSubmit }) => {
       <Stack>
         <Selector
           required
-          options={colorOptions}
+          options={colors}
           {...form.getInputProps("color")}
         ></Selector>
         <Divider></Divider>
-        <Button type="submit">Start</Button>
+        <Button type="submit">{t("Start")}</Button>
       </Stack>
     </form>
   );
 };
 
 export const ColorToolModal = withModal(ColorToolForm, "color-tool", {
-  title: "Change Color",
+  title: msg("Change Color"),
 });
 
 export default ColorToolForm;

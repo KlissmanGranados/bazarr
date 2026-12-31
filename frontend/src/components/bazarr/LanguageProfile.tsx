@@ -1,4 +1,5 @@
 import { FunctionComponent, useMemo } from "react";
+import { useTranslation } from "react-i18next";
 import { useLanguageProfiles } from "@/apis/hooks";
 
 interface Props {
@@ -6,15 +7,16 @@ interface Props {
   empty?: string;
 }
 
-const LanguageProfileName: FunctionComponent<Props> = ({
-  index,
-  empty = "Unknown Profile",
-}) => {
+const LanguageProfileName: FunctionComponent<Props> = ({ index, empty }) => {
+  const { t } = useTranslation();
   const { data } = useLanguageProfiles();
 
   const name = useMemo(
-    () => data?.find((v) => v.profileId === index)?.name ?? empty,
-    [data, empty, index],
+    () =>
+      data?.find((v) => v.profileId === index)?.name ??
+      empty ??
+      t("Unknown Profile"),
+    [data, empty, index, t],
   );
 
   return <>{name}</>;

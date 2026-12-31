@@ -1,10 +1,12 @@
 import { FunctionComponent, useMemo } from "react";
+import { useTranslation } from "react-i18next";
 import { Button, Divider, Group, LoadingOverlay, Stack } from "@mantine/core";
 import { useForm } from "@mantine/form";
 import { showNotification } from "@mantine/notifications";
 import { UseMutationResult } from "@tanstack/react-query";
 import { useLanguageProfiles } from "@/apis/hooks";
 import { MultiSelector, Selector } from "@/components/inputs";
+import { msg } from "@/i18n";
 import { useModals, withModal } from "@/modules/modals";
 import { notification } from "@/modules/task";
 import { GetItemId, useSelectorOptions } from "@/utilities";
@@ -27,10 +29,11 @@ const ItemEditForm: FunctionComponent<Props> = ({
   const { data, isFetching } = useLanguageProfiles();
   const { isPending, mutate } = mutation;
   const modals = useModals();
+  const { t } = useTranslation();
 
   const profileOptions = useSelectorOptions(
     data ?? [],
-    (v) => v.name ?? "Unknown",
+    (v) => v.name ?? t("Unknown"),
     (v) => v.profileId.toString() ?? "-1",
   );
 
@@ -76,8 +79,8 @@ const ItemEditForm: FunctionComponent<Props> = ({
                 onSuccess: () => {
                   showNotification(
                     notification.info(
-                      "Profile Saved",
-                      "Languages profile updated successfully",
+                      t("Profile Saved"),
+                      t("Languages profile updated successfully"),
                     ),
                   );
                   onComplete?.();
@@ -86,8 +89,8 @@ const ItemEditForm: FunctionComponent<Props> = ({
                 onError: () => {
                   showNotification(
                     notification.error(
-                      "Save Failed",
-                      "Could not update languages profile",
+                      t("Save Failed"),
+                      t("Could not update languages profile"),
                     ),
                   );
                 },
@@ -97,13 +100,13 @@ const ItemEditForm: FunctionComponent<Props> = ({
           }
         }
 
-        form.setErrors({ profile: "Invalid profile" });
+        form.setErrors({ profile: t("Invalid profile") });
       })}
     >
       <LoadingOverlay visible={isOverlayVisible}></LoadingOverlay>
       <Stack>
         <MultiSelector
-          label="Audio Languages"
+          label={t("Audio Languages")}
           disabled
           {...options}
           value={item?.audioLanguage ?? []}
@@ -112,7 +115,7 @@ const ItemEditForm: FunctionComponent<Props> = ({
           {...profileOptions}
           {...form.getInputProps("profile")}
           clearable
-          label="Languages Profile"
+          label={t("Languages Profile")}
         ></Selector>
         {showAudioOverride && (
           <AudioLanguageField
@@ -131,10 +134,10 @@ const ItemEditForm: FunctionComponent<Props> = ({
             color="secondary"
             variant="subtle"
           >
-            Cancel
+            {t("Cancel")}
           </Button>
           <Button disabled={isOverlayVisible} type="submit">
-            Save
+            {t("Save")}
           </Button>
         </Group>
       </Stack>
@@ -143,7 +146,7 @@ const ItemEditForm: FunctionComponent<Props> = ({
 };
 
 export const ItemEditModal = withModal(ItemEditForm, "item-editor", {
-  title: "Editor",
+  title: msg("Editor"),
   size: "md",
 });
 

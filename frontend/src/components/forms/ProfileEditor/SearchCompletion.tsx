@@ -1,4 +1,5 @@
 import { FunctionComponent, useMemo } from "react";
+import { useTranslation } from "react-i18next";
 import { Alert, Select, Stack, Text } from "@mantine/core";
 import { anyCutoff } from "@/components/forms/profileOptions";
 import {
@@ -30,24 +31,27 @@ const SearchCompletion: FunctionComponent<SearchCompletionProps> = ({
   onDismissNotice,
   resolveLanguageName,
 }) => {
+  const { t } = useTranslation();
   const options = useMemo(() => {
     const result = [
       {
         value: noCutoffValue,
-        label: "Keep searching for all unmet requirements",
+        label: t("Keep searching for all unmet requirements"),
       },
     ];
 
     if (isEnhanced) {
       result.push({
         value: String(anyCutoff),
-        label: "When any requirement is satisfied",
+        label: t("When any requirement is satisfied"),
       });
 
       for (const group of groups) {
         result.push({
           value: String(group.id),
-          label: `When ${describeGroupLanguages(group, resolveLanguageName)} is satisfied`,
+          label: t("When {{languages}} is satisfied", {
+            languages: describeGroupLanguages(group, resolveLanguageName),
+          }),
         });
       }
 
@@ -56,23 +60,25 @@ const SearchCompletion: FunctionComponent<SearchCompletionProps> = ({
 
     result.push({
       value: String(anyCutoff),
-      label: "When any of these languages is found",
+      label: t("When any of these languages is found"),
     });
 
     for (const item of items) {
       result.push({
         value: String(item.id),
-        label: `When ${describeLanguage(item, resolveLanguageName)} is found`,
+        label: t("When {{language}} is found", {
+          language: describeLanguage(item, resolveLanguageName),
+        }),
       });
     }
 
     return result;
-  }, [groups, isEnhanced, items, resolveLanguageName]);
+  }, [groups, isEnhanced, items, resolveLanguageName, t]);
 
   return (
     <Stack gap="xs">
       <Select
-        label="When should Bazarr stop searching?"
+        label={t("When should Bazarr stop searching?")}
         data={options}
         allowDeselect={false}
         value={cutoff === null ? noCutoffValue : String(cutoff)}
@@ -83,13 +89,14 @@ const SearchCompletion: FunctionComponent<SearchCompletionProps> = ({
         }
       ></Select>
       <Text size="sm" c="dimmed">
-        The stopping rule applies to the whole profile. Once it is satisfied,
-        Bazarr stops searching for every remaining requirement, not only the
-        later ones.
+        {t(
+          "The stopping rule applies to the whole profile. Once it is satisfied, Bazarr stops searching for every remaining requirement, not only the later ones.",
+        )}
       </Text>
       <Text size="sm" c="dimmed">
-        A requirement with an audio condition counts as satisfied when the audio
-        track does not match, even without downloading a subtitle.
+        {t(
+          "A requirement with an audio condition counts as satisfied when the audio track does not match, even without downloading a subtitle.",
+        )}
       </Text>
       {notice && (
         <Alert
@@ -99,7 +106,7 @@ const SearchCompletion: FunctionComponent<SearchCompletionProps> = ({
           withCloseButton
           onClose={onDismissNotice}
         >
-          {notice}
+          {t(notice)}
         </Alert>
       )}
     </Stack>

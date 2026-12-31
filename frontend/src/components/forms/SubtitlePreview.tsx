@@ -1,4 +1,5 @@
 import { FunctionComponent, memo, useMemo, useState } from "react";
+import { useTranslation } from "react-i18next";
 import {
   Alert,
   Badge,
@@ -23,6 +24,7 @@ import {
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import DOMPurify from "dompurify";
 import { useSubtitleContents } from "@/apis/hooks";
+import { msg } from "@/i18n";
 import { withModal } from "@/modules/modals";
 import { toRenderable } from "@/utilities/subtitles";
 import styles from "./SubtitlePreview.module.scss";
@@ -101,7 +103,8 @@ const PreviewHeader: FunctionComponent<PreviewHeaderProps> = ({
         {selection.hi === "True"
           ? ":HI"
           : selection.forced === "True"
-            ? ":Forced"
+            ? // i18n-ignore: language code suffix
+              ":Forced"
             : ""}
       </Badge>
     )}
@@ -122,6 +125,7 @@ const SubtitlePreviewView: FunctionComponent<Props> = ({ selections }) => {
   const path = selection?.path ?? null;
 
   const isMobile = useMediaQuery(MOBILE_QUERY);
+  const { t } = useTranslation();
 
   const [search, setSearch] = useState("");
   const [view, setView] = useState<ViewMode>("rendered");
@@ -142,8 +146,11 @@ const SubtitlePreviewView: FunctionComponent<Props> = ({ selections }) => {
     query.isLoading || query.isError
       ? null
       : term
-        ? `${filtered.length} / ${lines.length} lines`
-        : `${lines.length} lines`;
+        ? t("{{filtered}} / {{total}} lines", {
+            filtered: filtered.length,
+            total: lines.length,
+          })
+        : t("{{count}} lines", { count: lines.length });
 
   const header =
     path !== null ? (
@@ -171,14 +178,15 @@ const SubtitlePreviewView: FunctionComponent<Props> = ({ selections }) => {
           color="red"
           variant="light"
           icon={<FontAwesomeIcon icon={faCircleExclamation} />}
-          title="Unable to read subtitle"
+          title={t("Unable to read subtitle")}
         >
-          This subtitle could not be read. Only SRT, SSA or ASS files can be
-          previewed.
+          {t(
+            "This subtitle could not be read. Only SRT, SSA or ASS files can be previewed.",
+          )}
         </Alert>
       ) : lines.length === 0 ? (
         <Alert color="yellow" variant="light">
-          No content could be read from this subtitle file.
+          {t("No content could be read from this subtitle file.")}
         </Alert>
       ) : (
         <>
@@ -187,14 +195,14 @@ const SubtitlePreviewView: FunctionComponent<Props> = ({ selections }) => {
             onChange={(value) => setView((value as ViewMode) ?? "rendered")}
           >
             <Tabs.List>
-              <Tabs.Tab value="rendered">Rendered</Tabs.Tab>
-              <Tabs.Tab value="raw">Raw</Tabs.Tab>
+              <Tabs.Tab value="rendered">{t("Rendered")}</Tabs.Tab>
+              <Tabs.Tab value="raw">{t("Raw")}</Tabs.Tab>
             </Tabs.List>
           </Tabs>
           {!isMobile && (
             <TextInput
               data-autofocus
-              placeholder="Search text..."
+              placeholder={t("Search text...")}
               value={search}
               onChange={(e) => setSearch(e.currentTarget.value)}
               leftSection={<FontAwesomeIcon icon={faMagnifyingGlass} />}
@@ -202,7 +210,7 @@ const SubtitlePreviewView: FunctionComponent<Props> = ({ selections }) => {
                 search ? (
                   <CloseButton
                     size="sm"
-                    aria-label="Clear search"
+                    aria-label={t("Clear search")}
                     onClick={() => setSearch("")}
                   />
                 ) : null
@@ -217,7 +225,7 @@ const SubtitlePreviewView: FunctionComponent<Props> = ({ selections }) => {
             {filtered.length === 0 ? (
               <Center py="xl">
                 <Text c="dimmed" size="sm">
-                  No lines match &quot;{term}&quot;.
+                  {t('No lines match "{{term}}".', { term })}
                 </Text>
               </Center>
             ) : (
@@ -243,7 +251,7 @@ export const SubtitlePreviewModal = withModal(
   SubtitlePreviewView,
   "subtitle-preview",
   {
-    title: "Preview Subtitle",
+    title: msg("Preview Subtitle"),
     size: "xl",
   },
 );

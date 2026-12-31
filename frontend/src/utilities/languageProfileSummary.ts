@@ -1,4 +1,5 @@
 import { anyCutoff } from "@/components/forms/profileOptions";
+import { t } from "@/i18n";
 import { LanguageNameResolver } from "@/utilities/languages";
 
 // Plain-language summaries of a languages profile configuration. These describe
@@ -25,55 +26,50 @@ export interface LanguageProfileSummary {
 export const isAudioConditional = (item: Language.ProfileItem): boolean =>
   item.audioOnlyInclude === "True" || item.audioExclude === "True";
 
-const subtitleTypePhrase = (item: Language.ProfileItem): string | undefined => {
+const nameWithType = (item: Language.ProfileItem, name: string): string => {
   if (item.forced === "True") {
-    return "forced";
+    return t("{{name}} (forced)", { name });
   }
 
   if (item.hi === "True") {
-    return "hearing-impaired";
+    return t("{{name}} (hearing-impaired)", { name });
   }
 
   if (item.hi === "Excluded") {
-    return "non hearing-impaired";
+    return t("{{name}} (non hearing-impaired)", { name });
   }
 
-  return undefined;
-};
-
-const audioConditionPhrase = (
-  item: Language.ProfileItem,
-): string | undefined => {
-  if (item.audioOnlyInclude === "True") {
-    return "when a matching audio track is present";
-  }
-
-  if (item.audioExclude === "True") {
-    return "when no matching audio track is present";
-  }
-
-  return undefined;
+  return name;
 };
 
 export const describeLanguage = (
   item: Language.ProfileItem,
   resolveLanguageName: LanguageNameResolver,
 ): string => {
-  const name = resolveLanguageName(item.language);
-  const type = subtitleTypePhrase(item);
-
-  return type ? `${name} (${type})` : name;
+  return nameWithType(item, resolveLanguageName(item.language));
 };
 
 export const describeLanguageCondition = (
   item: Language.ProfileItem,
   resolveLanguageName: LanguageNameResolver,
 ): string | undefined => {
-  const condition = audioConditionPhrase(item);
+  const language = resolveLanguageName(item.language);
 
-  return condition
-    ? `${resolveLanguageName(item.language)} is only searched ${condition}.`
-    : undefined;
+  if (item.audioOnlyInclude === "True") {
+    return t(
+      "{{language}} is only searched when a matching audio track is present.",
+      { language },
+    );
+  }
+
+  if (item.audioExclude === "True") {
+    return t(
+      "{{language}} is only searched when no matching audio track is present.",
+      { language },
+    );
+  }
+
+  return undefined;
 };
 
 export const describeGroupLanguages = (
@@ -85,14 +81,14 @@ export const describeGroupLanguages = (
   );
 
   if (languages.length === 0) {
-    return "no languages";
+    return t("no languages");
   }
 
-  if (languages.length === 1) {
-    return languages[0];
-  }
-
-  return languages.join(group.operator === "AND" ? " and " : " or ");
+  return languages.reduce((first, second) =>
+    group.operator === "AND"
+      ? t("{{first}} and {{second}}", { first, second })
+      : t("{{first}} or {{second}}", { first, second }),
+  );
 };
 
 const requirementSentence = (
@@ -100,8 +96,8 @@ const requirementSentence = (
   languages: string,
 ): string =>
   operator === "OR"
-    ? `Any one of ${languages} subtitles is required.`
-    : `${languages} subtitles are required.`;
+    ? t("Any one of {{languages}} subtitles is required.", { languages })
+    : t("{{languages}} subtitles are required.", { languages });
 
 const groupItems = (
   profile: Language.Profile,
@@ -119,30 +115,34 @@ const completionSentence = (
   const { cutoff } = profile;
 
   if (cutoff === null) {
-    return "Keep searching until every unmet requirement is satisfied.";
+    return t("Keep searching until every unmet requirement is satisfied.");
   }
 
   if (profile.profileType === "enhanced") {
     if (cutoff === anyCutoff) {
-      return "Stop searching as soon as any requirement is satisfied.";
+      return t("Stop searching as soon as any requirement is satisfied.");
     }
 
     const group = groups.find((value) => value.id === cutoff);
 
     return group
-      ? `Stop searching once ${describeGroupLanguages(group, resolveLanguageName)} is satisfied.`
-      : "Stop searching once the selected requirement is satisfied.";
+      ? t("Stop searching once {{languages}} is satisfied.", {
+          languages: describeGroupLanguages(group, resolveLanguageName),
+        })
+      : t("Stop searching once the selected requirement is satisfied.");
   }
 
   if (cutoff === anyCutoff) {
-    return "Stop searching as soon as any of these languages is found.";
+    return t("Stop searching as soon as any of these languages is found.");
   }
 
   const item = profile.items.find((value) => value.id === cutoff);
 
   return item
-    ? `Stop searching once ${describeLanguage(item, resolveLanguageName)} subtitles are found.`
-    : "Stop searching once the selected language is found.";
+    ? t("Stop searching once {{language}} subtitles are found.", {
+        language: describeLanguage(item, resolveLanguageName),
+      })
+    : t("Stop searching once the selected language is found.");
 };
 
 const summaryCaveats = (
@@ -153,13 +153,17 @@ const summaryCaveats = (
 
   if (groupItems(profile, groups).some(isAudioConditional)) {
     caveats.push(
-      "A requirement with an audio condition counts as satisfied when the audio track does not match, even without downloading a subtitle.",
+      t(
+        "A requirement with an audio condition counts as satisfied when the audio track does not match, even without downloading a subtitle.",
+      ),
     );
   }
 
   if (profile.cutoff !== null) {
     caveats.push(
-      "Satisfying the stopping rule ends all remaining searches, not only later requirements.",
+      t(
+        "Satisfying the stopping rule ends all remaining searches, not only later requirements.",
+      ),
     );
   }
 
@@ -170,23 +174,27 @@ export const restrictionSummaries = (profile: Language.Profile): string[] => {
   const restrictions: string[] = [];
 
   if (profile.tag) {
-    restrictions.push(`Applies to the "${profile.tag}" tag`);
+    restrictions.push(t('Applies to the "{{tag}}" tag', { tag: profile.tag }));
   }
 
   if (profile.mustContain.length > 0) {
     restrictions.push(
-      `Release name must contain: ${profile.mustContain.join(", ")}`,
+      t("Release name must contain: {{words}}", {
+        words: profile.mustContain.join(", "),
+      }),
     );
   }
 
   if (profile.mustNotContain.length > 0) {
     restrictions.push(
-      `Release name must not contain: ${profile.mustNotContain.join(", ")}`,
+      t("Release name must not contain: {{words}}", {
+        words: profile.mustNotContain.join(", "),
+      }),
     );
   }
 
   if (profile.originalFormat) {
-    restrictions.push("Keep the original subtitle format");
+    restrictions.push(t("Keep the original subtitle format"));
   }
 
   return restrictions;
@@ -206,7 +214,7 @@ export const summarizeProfile = (
     const languages = describeGroupLanguages(group, resolveLanguageName);
 
     return {
-      label: index === 0 ? "Requirement" : "Additional requirement",
+      label: index === 0 ? t("Requirement") : t("Additional requirement"),
       operator: group.operator,
       languages,
       text: requirementSentence(group.operator, languages),

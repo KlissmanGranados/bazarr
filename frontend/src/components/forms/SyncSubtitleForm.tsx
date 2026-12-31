@@ -1,4 +1,5 @@
 import { FunctionComponent } from "react";
+import { useTranslation } from "react-i18next";
 import {
   Alert,
   Button,
@@ -23,6 +24,7 @@ import {
   GroupedSelectorOptions,
   Selector,
 } from "@/components/inputs";
+import { msg, useTranslatedOptions } from "@/i18n";
 import { useModals, withModal } from "@/modules/modals";
 import { notification } from "@/modules/task";
 import {
@@ -38,6 +40,7 @@ const useReferencedSubtitles = (
   id: number,
   subtitlesPath: string,
 ) => {
+  const { t } = useTranslation();
   // We cannot call hooks conditionally, we rely on useQuery "enabled" option to do only the required API call
   const episodeData = useRefTracksByEpisodeId(
     subtitlesPath,
@@ -59,7 +62,7 @@ const useReferencedSubtitles = (
   } else {
     if (mediaData.data.audioTracks.length > 0) {
       const embeddedAudioGroup: GroupedSelectorOptions<string> = {
-        group: "Embedded audio tracks",
+        group: t("Embedded audio tracks"),
         items: [],
       };
 
@@ -75,7 +78,7 @@ const useReferencedSubtitles = (
 
     if (mediaData.data.embeddedSubtitlesTracks.length > 0) {
       const embeddedSubtitlesTrackGroup: GroupedSelectorOptions<string> = {
-        group: "Embedded subtitles tracks",
+        group: t("Embedded subtitles tracks"),
         items: [],
       };
 
@@ -91,7 +94,7 @@ const useReferencedSubtitles = (
 
     if (mediaData.data.externalSubtitlesTracks.length > 0) {
       const externalSubtitlesFilesGroup: GroupedSelectorOptions<string> = {
-        group: "External Subtitles files",
+        group: t("External Subtitles files"),
         items: [],
       };
 
@@ -138,6 +141,15 @@ const SyncSubtitleForm: FunctionComponent<Props> = ({
 
   const { mutateAsync, isPending } = useSubtitleAction();
   const modals = useModals();
+  const { t } = useTranslation();
+  const maxOffsetOptions = useTranslatedOptions(syncMaxOffsetSecondsOptions);
+  const framerateOptions = useTranslatedOptions(
+    qualityMaxFramerateDeviationOptions,
+  );
+  const minScoreOptions = useTranslatedOptions(qualityMinScoreOptions);
+  const qualityOffsetOptions = useTranslatedOptions(
+    qualityMaxOffsetSecondsOptions,
+  );
   const settings = useSystemSettings();
   const isLapse = settings.data?.subsync.engine === "lapse";
 
@@ -179,8 +191,10 @@ const SyncSubtitleForm: FunctionComponent<Props> = ({
           );
           showNotification(
             notification.info(
-              "Subtitles synced",
-              `${selections.length} subtitle(s) synced successfully`,
+              t("Subtitles synced"),
+              t("{{total}} subtitle(s) synced successfully", {
+                total: selections.length,
+              }),
             ),
           );
           onSubmit?.();
@@ -188,8 +202,8 @@ const SyncSubtitleForm: FunctionComponent<Props> = ({
         } catch {
           showNotification(
             notification.error(
-              "Sync failed",
-              "An error occurred while syncing subtitles",
+              t("Sync failed"),
+              t("An error occurred while syncing subtitles"),
             ),
           );
         }
@@ -198,17 +212,19 @@ const SyncSubtitleForm: FunctionComponent<Props> = ({
       <Stack pos="relative">
         <LoadingOverlay visible={isPending} />
         <Alert
-          title="Subtitles"
+          title={t("Subtitles")}
           color="secondary"
           icon={<FontAwesomeIcon icon={faInfoCircle}></FontAwesomeIcon>}
         >
-          <Text size="sm">{selections.length} subtitles selected</Text>
+          <Text size="sm">
+            {t("{{total}} subtitles selected", { total: selections.length })}
+          </Text>
         </Alert>
         <GroupedSelector
           clearable
           disabled={subtitles.length === 0 || selections.length !== 1}
-          label="Reference"
-          placeholder="Default: choose automatically within video file"
+          label={t("Reference")}
+          placeholder={t("Default: choose automatically within video file")}
           options={subtitles}
           {...form.getInputProps("reference")}
         ></GroupedSelector>
@@ -216,58 +232,58 @@ const SyncSubtitleForm: FunctionComponent<Props> = ({
           <>
             <Selector
               clearable
-              label="Max Offset Seconds"
-              options={syncMaxOffsetSecondsOptions}
-              placeholder="Use default from settings"
+              label={t("Max Offset Seconds")}
+              options={maxOffsetOptions}
+              placeholder={t("Use default from settings")}
               {...form.getInputProps("maxOffsetSeconds")}
             ></Selector>
             <Checkbox
-              label="No Fix Framerate"
+              label={t("No Fix Framerate")}
               {...form.getInputProps("noFixFramerate")}
             ></Checkbox>
             {!form.values.noFixFramerate && (
               <>
                 <Checkbox
-                  label="Golden-Section Search"
+                  label={t("Golden-Section Search")}
                   {...form.getInputProps("gss")}
                 ></Checkbox>
                 <Selector
                   clearable
-                  label="Max Framerate Deviation"
-                  options={qualityMaxFramerateDeviationOptions}
-                  placeholder="Use default from settings"
+                  label={t("Max Framerate Deviation")}
+                  options={framerateOptions}
+                  placeholder={t("Use default from settings")}
                   {...form.getInputProps("qualityMaxFramerateDev")}
                 ></Selector>
               </>
             )}
             <Divider></Divider>
             <Text size="sm" fw={500}>
-              Quality Checks
+              {t("Quality Checks")}
             </Text>
             <Text size="xs" c="dimmed">
-              Alignments failing these checks are rejected and the original
-              subtitles are left untouched. Leave empty to use defaults from
-              settings.
+              {t(
+                "Alignments failing these checks are rejected and the original subtitles are left untouched. Leave empty to use defaults from settings.",
+              )}
             </Text>
             <Selector
               clearable
-              label="Minimum Quality Score"
-              options={qualityMinScoreOptions}
-              placeholder="Use default from settings"
+              label={t("Minimum Quality Score")}
+              options={minScoreOptions}
+              placeholder={t("Use default from settings")}
               {...form.getInputProps("qualityMinScore")}
             ></Selector>
             <Selector
               clearable
-              label="Quality Max Offset Seconds"
-              options={qualityMaxOffsetSecondsOptions}
-              placeholder="Use default from settings"
+              label={t("Quality Max Offset Seconds")}
+              options={qualityOffsetOptions}
+              placeholder={t("Use default from settings")}
               {...form.getInputProps("qualityMaxOffsetSeconds")}
             ></Selector>
           </>
         )}
         <Divider></Divider>
         <Button type="submit" loading={isPending}>
-          Sync
+          {t("Sync")}
         </Button>
       </Stack>
     </form>
@@ -275,7 +291,7 @@ const SyncSubtitleForm: FunctionComponent<Props> = ({
 };
 
 export const SyncSubtitleModal = withModal(SyncSubtitleForm, "sync-subtitle", {
-  title: "Sync Subtitle Options",
+  title: msg("Sync Subtitle Options"),
   size: "lg",
 });
 

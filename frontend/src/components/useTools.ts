@@ -1,4 +1,5 @@
 import { useMemo } from "react";
+import { useTranslation } from "react-i18next";
 import {
   faAlignJustify,
   faClock,
@@ -34,86 +35,89 @@ export interface ToolOptions {
   }>;
 }
 
-export const useTools = () =>
-  useMemo<ToolOptions[]>(
+export const useTools = () => {
+  const { t } = useTranslation();
+
+  return useMemo<ToolOptions[]>(
     () => [
       {
         key: "preview",
         icon: faEye,
-        name: "Preview...",
+        name: t("Preview..."),
         modal: SubtitlePreviewModal,
       },
       {
         key: "sync",
         icon: faPlay,
-        name: "Sync...",
+        name: t("Sync..."),
         modal: SyncSubtitleModal,
       },
       {
         key: "remove_HI",
         icon: faDeaf,
-        name: "Remove HI Tags",
+        name: t("Remove HI Tags"),
       },
       {
         key: "remove_tags",
         icon: faCode,
-        name: "Remove Style Tags",
+        name: t("Remove Style Tags"),
       },
       {
         key: "emoji",
         icon: faFaceGrinStars,
-        name: "Remove Emoji",
+        name: t("Remove Emoji"),
       },
       {
         key: "OCR_fixes",
         icon: faImage,
-        name: "OCR Fixes",
+        name: t("OCR Fixes"),
       },
       {
         key: "common",
         icon: faMagic,
-        name: "Common Fixes",
+        name: t("Common Fixes"),
       },
       {
         key: "fix_uppercase",
         icon: faTextHeight,
-        name: "Fix Uppercase",
+        name: t("Fix Uppercase"),
       },
       {
         key: "reverse_rtl",
         icon: faExchangeAlt,
-        name: "Reverse RTL",
+        name: t("Reverse RTL"),
       },
       {
         key: "add_color",
         icon: faPaintBrush,
-        name: "Add Color...",
+        name: t("Add Color..."),
         modal: ColorToolModal,
       },
       {
         key: "change_frame_rate",
         icon: faFilm,
-        name: "Change Frame Rate...",
+        name: t("Change Frame Rate..."),
         modal: FrameRateModal,
       },
       {
         key: "adjust_time",
         icon: faClock,
-        name: "Adjust Times...",
+        name: t("Adjust Times..."),
         modal: TimeOffsetModal,
       },
       {
         key: "two_point_fit",
         icon: faAlignJustify,
-        name: "Two-Point Fit...",
+        name: t("Two-Point Fit..."),
         modal: TwoPointFitModal,
       },
       {
         key: "translation",
         icon: faLanguage,
-        name: "Translate...",
+        name: t("Translate..."),
         modal: TranslationModal,
       },
     ],
-    [],
+    [t],
   );
+};

@@ -1,5 +1,6 @@
 import { showNotification } from "@mantine/notifications";
 import Axios, { AxiosError, AxiosInstance, CancelTokenSource } from "axios";
+import { t } from "@/i18n";
 import socketio from "@/modules/socketio";
 import { notification } from "@/modules/task";
 import { Environment } from "@/utilities";
@@ -15,7 +16,7 @@ declare module "axios" {
 
 const GetErrorMessage = (
   data: unknown,
-  defaultMsg = "Unknown error",
+  defaultMsg = t("Unknown error"),
 ): string => {
   if (typeof data === "string" && data.length > 0) {
     return data;
@@ -80,7 +81,7 @@ class BazarrClient {
       (error: AxiosError) => {
         const message = GetErrorMessage(
           error.response?.data,
-          "You have disconnected from the server",
+          t("You have disconnected from the server"),
         );
 
         const backendError: BackendError = {
@@ -109,7 +110,9 @@ class BazarrClient {
     }
     LOG("error", "A error has occurred", code);
 
-    showNotification(notification.error(`Error ${code}`, message));
+    showNotification(
+      notification.error(t("Error {{code}}", { code }), message),
+    );
   }
 }
 

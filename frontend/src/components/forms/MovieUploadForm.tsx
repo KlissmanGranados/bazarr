@@ -1,4 +1,5 @@
 import React, { FunctionComponent, useEffect, useMemo } from "react";
+import { useTranslation } from "react-i18next";
 import {
   Button,
   Divider,
@@ -23,6 +24,7 @@ import { Action, Selector } from "@/components/inputs";
 import { AppColumnDef as ColumnDef } from "@/components/tables/features";
 import SimpleTable from "@/components/tables/SimpleTable";
 import TextPopover from "@/components/TextPopover";
+import { msg, useTranslatedOptions } from "@/i18n";
 import { useModals, withModal } from "@/modules/modals";
 import { useArrayAction, useSelectorOptions } from "@/utilities";
 import FormUtils from "@/utilities/form";
@@ -51,7 +53,7 @@ const validator = (
   if (file.language === null) {
     return {
       state: "error",
-      messages: "Language is not selected",
+      messages: msg("Language is not selected"),
     };
   } else {
     const { subtitles } = movie;
@@ -61,7 +63,7 @@ const validator = (
     if (existing !== undefined) {
       return {
         state: "warning",
-        messages: "Override existing subtitle",
+        messages: msg("Override existing subtitle"),
       };
     }
   }
@@ -83,6 +85,8 @@ const MovieUploadForm: FunctionComponent<Props> = ({
   onComplete,
 }) => {
   const modals = useModals();
+  const { t } = useTranslation();
+  const typeOptions = useTranslatedOptions(subtitlesTypeOptions);
 
   const profile = useLanguageProfileBy(movie.profileId);
 
@@ -122,7 +126,7 @@ const MovieUploadForm: FunctionComponent<Props> = ({
               v.validateResult.state === "error",
           ) === undefined
         );
-      }, "Some files cannot be uploaded, please check"),
+      }, t("Some files cannot be uploaded, please check")),
     },
   });
 
@@ -148,6 +152,8 @@ const MovieUploadForm: FunctionComponent<Props> = ({
   }: {
     validateResult: SubtitleValidateResult | undefined;
   }) => {
+    const { t } = useTranslation();
+
     const icon = useMemo(() => {
       switch (validateResult?.state) {
         case "valid":
@@ -175,7 +181,9 @@ const MovieUploadForm: FunctionComponent<Props> = ({
     }, [validateResult?.state]);
 
     return (
-      <TextPopover text={validateResult?.messages}>
+      <TextPopover
+        text={validateResult?.messages && t(validateResult.messages)}
+      >
         <Text c={color} inline>
           <FontAwesomeIcon icon={icon} />
         </Text>
@@ -196,7 +204,7 @@ const MovieUploadForm: FunctionComponent<Props> = ({
         },
       },
       {
-        header: "File",
+        header: t("File"),
         id: "filename",
         accessorKey: "file",
         cell: ({
@@ -208,7 +216,7 @@ const MovieUploadForm: FunctionComponent<Props> = ({
         },
       },
       {
-        header: "Language",
+        header: t("Language"),
         accessorKey: "language",
         cell: ({ row: { original, index } }) => {
           return (
@@ -226,9 +234,9 @@ const MovieUploadForm: FunctionComponent<Props> = ({
       {
         header: () => (
           <Selector
-            options={subtitlesTypeOptions}
+            options={typeOptions}
             value={null}
-            placeholder="Type"
+            placeholder={t("Type")}
             onChange={(value) => {
               if (value) {
                 action.update((item) => {
@@ -264,7 +272,7 @@ const MovieUploadForm: FunctionComponent<Props> = ({
                   return s.value === "normal";
                 })?.value
               }
-              data={subtitlesTypeOptions}
+              data={typeOptions}
               onChange={(value) => {
                 if (value) {
                   action.mutate(index, {
@@ -283,7 +291,7 @@ const MovieUploadForm: FunctionComponent<Props> = ({
         cell: ({ row: { index } }) => {
           return (
             <Action
-              label="Remove"
+              label={t("Remove")}
               icon={faTrash}
               c="danger"
               onClick={() => action.remove(index)}
@@ -292,7 +300,7 @@ const MovieUploadForm: FunctionComponent<Props> = ({
         },
       },
     ],
-    [action, languageOptions],
+    [action, languageOptions, typeOptions, t],
   );
 
   const { upload } = useMovieSubtitleModification();
@@ -320,7 +328,7 @@ const MovieUploadForm: FunctionComponent<Props> = ({
       <Stack className="table-long-break">
         <SimpleTable columns={columns} data={form.values.files}></SimpleTable>
         <Divider></Divider>
-        <Button type="submit">Upload</Button>
+        <Button type="submit">{t("Upload")}</Button>
       </Stack>
     </form>
   );
@@ -330,7 +338,7 @@ export const MovieUploadModal = withModal(
   MovieUploadForm,
   "upload-movie-subtitle",
   {
-    title: "Upload Subtitles",
+    title: msg("Upload Subtitles"),
     size: "xl",
   },
 );

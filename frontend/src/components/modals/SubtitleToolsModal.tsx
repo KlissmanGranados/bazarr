@@ -1,4 +1,5 @@
 import { FunctionComponent, useCallback, useMemo, useState } from "react";
+import { useTranslation } from "react-i18next";
 import {
   Badge,
   Button,
@@ -32,6 +33,7 @@ import {
   AppHeader as Header,
 } from "@/components/tables/features";
 import SimpleTable from "@/components/tables/SimpleTable";
+import { msg, useTranslatedOptions } from "@/i18n";
 import { useModals, withModal } from "@/modules/modals";
 import { fromPython, isMovie, toPython } from "@/utilities";
 
@@ -57,11 +59,11 @@ type SubtitleFilter = {
 };
 
 const filterOptions: { label: string; value: FilterCategory }[] = [
-  { label: "Language", value: "language" },
-  { label: "Season", value: "season" },
-  { label: "Episode", value: "episode" },
-  { label: "Title", value: "item" },
-  { label: "File", value: "file" },
+  { label: msg("Language"), value: "language" },
+  { label: msg("Season"), value: "season" },
+  { label: msg("Episode"), value: "episode" },
+  { label: msg("Title"), value: "item" },
+  { label: msg("File"), value: "file" },
 ];
 
 type LocalisedType = {
@@ -140,6 +142,8 @@ export const SubtitleToolView: FunctionComponent<SubtitleToolViewProps> = ({
   const { download: downloadMovie, remove: removeMovie } =
     useMovieSubtitleModification();
   const modals = useModals();
+  const { t } = useTranslation();
+  const categories = useTranslatedOptions(filterOptions);
 
   const columns = useMemo<ColumnDef<TableColumnType>[]>(
     () => [
@@ -171,7 +175,7 @@ export const SubtitleToolView: FunctionComponent<SubtitleToolViewProps> = ({
         },
       },
       {
-        header: "Language",
+        header: t("Language"),
         accessorKey: "language",
         cell: ({
           row: {
@@ -184,16 +188,16 @@ export const SubtitleToolView: FunctionComponent<SubtitleToolViewProps> = ({
         ),
       },
       {
-        header: "Episode",
+        header: t("Episode"),
         accessorKey: "episodeLabel",
       },
       {
-        header: "Title",
+        header: t("Title"),
         accessorKey: "name",
       },
       {
         id: "file",
-        header: "File",
+        header: t("File"),
         accessorKey: "path",
         cell: ({
           row: {
@@ -212,7 +216,7 @@ export const SubtitleToolView: FunctionComponent<SubtitleToolViewProps> = ({
         },
       },
     ],
-    [],
+    [t],
   );
 
   const data = useMemo<TableColumnType[]>(
@@ -266,7 +270,10 @@ export const SubtitleToolView: FunctionComponent<SubtitleToolViewProps> = ({
       item.set(row.name.toLowerCase(), row.name);
 
       if (row.season !== undefined) {
-        season.set(row.season.toString(), `Season ${row.season}`);
+        season.set(
+          row.season.toString(),
+          t("Season {{season}}", { season: row.season }),
+        );
       }
 
       if (row.episodeLabel) {
@@ -283,7 +290,7 @@ export const SubtitleToolView: FunctionComponent<SubtitleToolViewProps> = ({
         .sort(([a], [b]) => Number(a) - Number(b))
         .map(([value, label]) => ({ label, value })),
     };
-  }, [data]);
+  }, [data, t]);
 
   const currentFilterOptions = filterValues[filterCategory];
   const selectedFilterOption = currentFilterOptions.find(
@@ -355,7 +362,7 @@ export const SubtitleToolView: FunctionComponent<SubtitleToolViewProps> = ({
     <Stack>
       <SimpleTable
         tableStyles={{
-          emptyText: "No external subtitles found",
+          emptyText: t("No external subtitles found"),
           headersRenderer: renderHeaders,
         }}
         enableRowSelection={true}
@@ -438,13 +445,13 @@ export const SubtitleToolView: FunctionComponent<SubtitleToolViewProps> = ({
               }}
             >
               <Button disabled={selections.length === 0} variant="light">
-                Select Action
+                {t("Select Action")}
               </Button>
             </SubtitleToolsMenu>
             <Group gap="xs" align="end">
               <Select
-                data={filterOptions}
-                label="Filter"
+                data={categories}
+                label={t("Filter")}
                 value={filterCategory}
                 onChange={(value) => {
                   setFilterCategory((value as FilterCategory) ?? "language");
@@ -454,7 +461,7 @@ export const SubtitleToolView: FunctionComponent<SubtitleToolViewProps> = ({
               ></Select>
               {filterCategory === "file" ? (
                 <TextInput
-                  label="Value"
+                  label={t("Value")}
                   value={selectedFilterValue}
                   onChange={(event) => {
                     setSelectedFilterValue(event.currentTarget.value);
@@ -469,7 +476,7 @@ export const SubtitleToolView: FunctionComponent<SubtitleToolViewProps> = ({
                 <Select
                   searchable
                   data={currentFilterOptions}
-                  label="Value"
+                  label={t("Value")}
                   value={selectedFilterValue}
                   searchValue={filterSearchText}
                   onSearchChange={setFilterSearchText}
@@ -483,7 +490,7 @@ export const SubtitleToolView: FunctionComponent<SubtitleToolViewProps> = ({
                 disabled={selectedFilterValue.length === 0}
                 onClick={addFilter}
               >
-                Add
+                {t("Add")}
               </Button>
             </Group>
           </Group>
@@ -491,11 +498,11 @@ export const SubtitleToolView: FunctionComponent<SubtitleToolViewProps> = ({
           <Group gap="xs">
             {filters.length === 0 ? (
               <Text c="dimmed" size="sm">
-                No filters applied
+                {t("No filters applied")}
               </Text>
             ) : (
               filters.map((filter) => {
-                const category = filterOptions.find(
+                const category = categories.find(
                   (option) => option.value === filter.category,
                 );
 
@@ -522,6 +529,6 @@ export const SubtitleToolView: FunctionComponent<SubtitleToolViewProps> = ({
 };
 
 export default withModal(SubtitleToolView, "subtitle-tools", {
-  title: "Subtitle Tools",
+  title: msg("Subtitle Tools"),
   size: "xl",
 });

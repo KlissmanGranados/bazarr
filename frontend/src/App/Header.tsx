@@ -1,4 +1,5 @@
 import { FunctionComponent } from "react";
+import { useTranslation } from "react-i18next";
 import {
   Anchor,
   AppShell,
@@ -31,6 +32,8 @@ import styles from "./Header.module.scss";
 import styleVars from "@/assets/_variables.module.scss";
 
 const AppHeader: FunctionComponent = () => {
+  const { t } = useTranslation();
+
   const { data: settings } = useSystemSettings();
   const hasLogout =
     settings?.auth.type === "form" || settings?.auth.type === "oidc";
@@ -67,7 +70,7 @@ const AppHeader: FunctionComponent = () => {
             onClick={() => show(!showed)}
             size="sm"
             hiddenFrom="sm"
-            aria-label="Toggle navigation"
+            aria-label={t("Toggle navigation")}
             aria-expanded={showed}
             className={styles.control}
           ></Burger>
@@ -93,7 +96,7 @@ const AppHeader: FunctionComponent = () => {
           </Box>
           <Group gap="xs" justify="right" wrap="nowrap">
             <Action
-              label="Jobs Manager"
+              label={t("Jobs Manager")}
               className={styles.control}
               tooltip={{ position: "left", openDelay: 2000 }}
               icon={faListCheck}
@@ -106,7 +109,7 @@ const AppHeader: FunctionComponent = () => {
             <Menu>
               <Menu.Target>
                 <Action
-                  label="System"
+                  label={t("System")}
                   className={styles.control}
                   tooltip={{ position: "left", openDelay: 2000 }}
                   loading={offline}
@@ -120,24 +123,24 @@ const AppHeader: FunctionComponent = () => {
                   leftSection={<FontAwesomeIcon icon={faGraduationCap} />}
                   onClick={() => startTour()}
                 >
-                  App tour
+                  {t("App tour")}
                 </Menu.Item>
                 <Divider></Divider>
                 <Menu.Item
                   leftSection={<FontAwesomeIcon icon={faArrowRotateLeft} />}
                   onClick={() => restart()}
                 >
-                  Restart
+                  {t("Restart")}
                 </Menu.Item>
                 <Menu.Item
                   leftSection={<FontAwesomeIcon icon={faPowerOff} />}
                   onClick={() => shutdown()}
                 >
-                  Shutdown
+                  {t("Shutdown")}
                 </Menu.Item>
                 <Divider hidden={!hasLogout}></Divider>
                 <Menu.Item hidden={!hasLogout} onClick={() => logout()}>
-                  Logout
+                  {t("Logout")}
                 </Menu.Item>
               </Menu.Dropdown>
             </Menu>

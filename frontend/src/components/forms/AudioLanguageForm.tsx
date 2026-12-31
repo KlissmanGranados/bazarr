@@ -1,8 +1,10 @@
 import { FunctionComponent } from "react";
+import { useTranslation } from "react-i18next";
 import { Button, Divider, Group, Stack } from "@mantine/core";
 import { useForm } from "@mantine/form";
 import { showNotification } from "@mantine/notifications";
 import { UseMutationResult } from "@tanstack/react-query";
+import { msg } from "@/i18n";
 import { useModals, withModal } from "@/modules/modals";
 import { notification } from "@/modules/task";
 import AudioLanguageField from "./AudioLanguageField";
@@ -25,6 +27,7 @@ const AudioLanguageForm: FunctionComponent<Props> = ({
 }) => {
   const { mutateAsync, isPending } = mutation;
   const modals = useModals();
+  const { t } = useTranslation();
 
   const form = useForm({
     initialValues: {
@@ -42,8 +45,8 @@ const AudioLanguageForm: FunctionComponent<Props> = ({
           });
           showNotification(
             notification.info(
-              "Audio Language Saved",
-              "The audio language was updated successfully",
+              t("Audio Language Saved"),
+              t("The audio language was updated successfully"),
             ),
           );
           onComplete?.();
@@ -51,8 +54,8 @@ const AudioLanguageForm: FunctionComponent<Props> = ({
         } catch {
           showNotification(
             notification.error(
-              "Save Failed",
-              "Could not update the audio language",
+              t("Save Failed"),
+              t("Could not update the audio language"),
             ),
           );
         }
@@ -70,10 +73,10 @@ const AudioLanguageForm: FunctionComponent<Props> = ({
             color="secondary"
             variant="subtle"
           >
-            Cancel
+            {t("Cancel")}
           </Button>
           <Button disabled={isPending} type="submit">
-            Save
+            {t("Save")}
           </Button>
         </Group>
       </Stack>
@@ -85,7 +88,7 @@ export const AudioLanguageModal = withModal(
   AudioLanguageForm,
   "episode-audio-language",
   {
-    title: "Audio language",
+    title: msg("Audio language"),
     size: "md",
   },
 );

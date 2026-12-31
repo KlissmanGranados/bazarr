@@ -1,4 +1,5 @@
 import { FunctionComponent, useMemo } from "react";
+import { useTranslation } from "react-i18next";
 import { Badge, Center, Text } from "@mantine/core";
 import { faFileExcel, faInfoCircle } from "@fortawesome/free-solid-svg-icons";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
@@ -16,8 +17,10 @@ import StateIcon from "@/components/StateIcon";
 import { AppColumnDef as ColumnDef } from "@/components/tables/features";
 import PageTable from "@/components/tables/PageTable";
 import TextPopover from "@/components/TextPopover";
+import { msg } from "@/i18n";
 import { withModal } from "@/modules/modals";
 import { providerName } from "@/pages/Settings/Providers/list";
+import { localizeTime } from "@/utilities/backendText";
 
 interface MovieHistoryViewProps {
   movie: Item.Movie;
@@ -31,6 +34,7 @@ const MovieHistoryView: FunctionComponent<MovieHistoryViewProps> = ({
   const { data } = history;
 
   const addMovieToBlacklist = useMovieAddBlacklist();
+  const { t } = useTranslation();
 
   const columns = useMemo<ColumnDef<History.Movie>[]>(
     () => [
@@ -47,7 +51,7 @@ const MovieHistoryView: FunctionComponent<MovieHistoryViewProps> = ({
         ),
       },
       {
-        header: "Language",
+        header: t("Language"),
         accessorKey: "language",
         cell: ({
           row: {
@@ -66,13 +70,13 @@ const MovieHistoryView: FunctionComponent<MovieHistoryViewProps> = ({
         },
       },
       {
-        header: "Provider",
+        header: t("Provider"),
         accessorKey: "provider",
         cell: ({ row: { original } }) =>
           original.provider && providerName(original.provider),
       },
       {
-        header: "Score",
+        header: t("Score"),
         accessorKey: "score",
       },
       {
@@ -96,7 +100,7 @@ const MovieHistoryView: FunctionComponent<MovieHistoryViewProps> = ({
         },
       },
       {
-        header: "Date",
+        header: t("Date"),
         accessorKey: "timestamp",
         cell: ({
           row: {
@@ -105,7 +109,7 @@ const MovieHistoryView: FunctionComponent<MovieHistoryViewProps> = ({
         }) => {
           return (
             <TextPopover text={parsedTimestamp}>
-              <Text>{timestamp}</Text>
+              <Text>{localizeTime(timestamp)}</Text>
             </TextPopover>
           );
         },
@@ -142,7 +146,7 @@ const MovieHistoryView: FunctionComponent<MovieHistoryViewProps> = ({
           if (subsId && provider && language) {
             return (
               <MutateAction
-                label="Add to Blacklist"
+                label={t("Add to Blacklist")}
                 disabled={blacklisted}
                 icon={faFileExcel}
                 mutation={addMovieToBlacklist}
@@ -163,7 +167,7 @@ const MovieHistoryView: FunctionComponent<MovieHistoryViewProps> = ({
         },
       },
     ],
-    [addMovieToBlacklist],
+    [addMovieToBlacklist, t],
   );
 
   return (
@@ -171,7 +175,7 @@ const MovieHistoryView: FunctionComponent<MovieHistoryViewProps> = ({
       <PageTable
         columns={columns}
         data={data ?? []}
-        tableStyles={{ emptyText: "No history found" }}
+        tableStyles={{ emptyText: t("No history found") }}
       ></PageTable>
     </QueryOverlay>
   );
@@ -179,7 +183,7 @@ const MovieHistoryView: FunctionComponent<MovieHistoryViewProps> = ({
 
 export const MovieHistoryModal = withModal(MovieHistoryView, "movie-history", {
   size: "xl",
-  title: "Movie History",
+  title: msg("Movie History"),
 });
 
 interface EpisodeHistoryViewProps {
@@ -194,6 +198,7 @@ const EpisodeHistoryView: FunctionComponent<EpisodeHistoryViewProps> = ({
   const { data } = history;
 
   const addEpisodeToBlacklist = useEpisodeAddBlacklist();
+  const { t } = useTranslation();
 
   const columns = useMemo<ColumnDef<History.Episode>[]>(
     () => [
@@ -210,7 +215,7 @@ const EpisodeHistoryView: FunctionComponent<EpisodeHistoryViewProps> = ({
         ),
       },
       {
-        header: "Language",
+        header: t("Language"),
         accessorKey: "language",
         cell: ({
           row: {
@@ -229,13 +234,13 @@ const EpisodeHistoryView: FunctionComponent<EpisodeHistoryViewProps> = ({
         },
       },
       {
-        header: "Provider",
+        header: t("Provider"),
         accessorKey: "provider",
         cell: ({ row: { original } }) =>
           original.provider && providerName(original.provider),
       },
       {
-        header: "Score",
+        header: t("Score"),
         accessorKey: "score",
       },
       {
@@ -256,7 +261,7 @@ const EpisodeHistoryView: FunctionComponent<EpisodeHistoryViewProps> = ({
         },
       },
       {
-        header: "Date",
+        header: t("Date"),
         accessorKey: "timestamp",
         cell: ({
           row: {
@@ -265,7 +270,7 @@ const EpisodeHistoryView: FunctionComponent<EpisodeHistoryViewProps> = ({
         }) => {
           return (
             <TextPopover text={parsedTimestamp}>
-              <Text>{timestamp}</Text>
+              <Text>{localizeTime(timestamp)}</Text>
             </TextPopover>
           );
         },
@@ -303,7 +308,7 @@ const EpisodeHistoryView: FunctionComponent<EpisodeHistoryViewProps> = ({
           if (subsId && provider && language) {
             return (
               <MutateAction
-                label="Add to Blacklist"
+                label={t("Add to Blacklist")}
                 disabled={blacklisted}
                 icon={faFileExcel}
                 mutation={addEpisodeToBlacklist}
@@ -325,14 +330,14 @@ const EpisodeHistoryView: FunctionComponent<EpisodeHistoryViewProps> = ({
         },
       },
     ],
-    [addEpisodeToBlacklist],
+    [addEpisodeToBlacklist, t],
   );
 
   return (
     <QueryOverlay result={history}>
       <PageTable
         autoScroll={false}
-        tableStyles={{ emptyText: "No history found", placeholder: 5 }}
+        tableStyles={{ emptyText: t("No history found"), placeholder: 5 }}
         columns={columns}
         data={data ?? []}
       ></PageTable>

@@ -1,4 +1,5 @@
 import { FunctionComponent } from "react";
+import { useTranslation } from "react-i18next";
 import { Tooltip } from "@mantine/core";
 import { IconDefinition } from "@fortawesome/fontawesome-svg-core";
 import {
@@ -14,6 +15,7 @@ import {
   faUser,
 } from "@fortawesome/free-solid-svg-icons";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
+import { msg } from "@/i18n";
 
 enum HistoryAction {
   Delete = 0,
@@ -31,32 +33,33 @@ const HistoryIcon: FunctionComponent<{
   action: number;
   title?: string;
 }> = ({ action, title }) => {
+  const { t } = useTranslation();
   const actionMap: Record<number, { icon: IconDefinition; label: string }> = {
-    [HistoryAction.Delete]: { icon: faTrash, label: "Delete" },
-    [HistoryAction.Download]: { icon: faDownload, label: "Download" },
-    [HistoryAction.Manual]: { icon: faUser, label: "Manual" },
-    [HistoryAction.Sync]: { icon: faClock, label: "Sync" },
-    [HistoryAction.Upgrade]: { icon: faRecycle, label: "Upgrade" },
-    [HistoryAction.Upload]: { icon: faCloudUploadAlt, label: "Upload" },
-    [HistoryAction.Translated]: { icon: faLanguage, label: "Translated" },
-    [HistoryAction.Extracted]: { icon: faFileExport, label: "Extracted" },
+    [HistoryAction.Delete]: { icon: faTrash, label: msg("Delete") },
+    [HistoryAction.Download]: { icon: faDownload, label: msg("Download") },
+    [HistoryAction.Manual]: { icon: faUser, label: msg("Manual") },
+    [HistoryAction.Sync]: { icon: faClock, label: msg("Sync") },
+    [HistoryAction.Upgrade]: { icon: faRecycle, label: msg("Upgrade") },
+    [HistoryAction.Upload]: { icon: faCloudUploadAlt, label: msg("Upload") },
+    [HistoryAction.Translated]: { icon: faLanguage, label: msg("Translated") },
+    [HistoryAction.Extracted]: { icon: faFileExport, label: msg("Extracted") },
     [HistoryAction.Generated]: {
       icon: faMicrophone,
-      label: "Generated from audio",
+      label: msg("Generated from audio"),
     },
   };
-  const { icon = faClosedCaptioning, label = "Unknown" } =
+  const { icon = faClosedCaptioning, label = msg("Unknown") } =
     actionMap[action] ?? {};
 
   if (icon) {
     return (
       <Tooltip
-        label={title ?? label}
+        label={title ?? t(label)}
         openDelay={500}
         position="right"
         events={{ hover: true, focus: false, touch: true }}
       >
-        <FontAwesomeIcon aria-label={label} icon={icon}></FontAwesomeIcon>
+        <FontAwesomeIcon aria-label={t(label)} icon={icon}></FontAwesomeIcon>
       </Tooltip>
     );
   } else {

@@ -1,4 +1,5 @@
 import { FunctionComponent, useMemo } from "react";
+import { useTranslation } from "react-i18next";
 import { useLanguages } from "@/apis/hooks";
 import { Selector } from "@/components/inputs";
 import { useSelectorOptions } from "@/utilities";
@@ -17,6 +18,7 @@ const AudioLanguageField: FunctionComponent<Props> = ({
   sonarrAudio,
 }) => {
   const { data } = useLanguages();
+  const { t } = useTranslation();
 
   const languages = useMemo(() => (data ?? []).filter((v) => v.code2), [data]);
 
@@ -37,10 +39,14 @@ const AudioLanguageField: FunctionComponent<Props> = ({
       onChange={(v) => onChange(v?.code2 ?? null)}
       searchable
       clearable
-      clearButtonProps={{ "aria-label": "Clear audio language" }}
-      label="Audio language"
-      description="Set in Bazarr, overrides the language reported by Sonarr"
-      placeholder={`Use Sonarr's (${sonarr || "Unknown"})`}
+      clearButtonProps={{ "aria-label": t("Clear audio language") }}
+      label={t("Audio language")}
+      description={t(
+        "Set in Bazarr, overrides the language reported by Sonarr",
+      )}
+      placeholder={t("Use Sonarr's ({{language}})", {
+        language: sonarr || t("Unknown"),
+      })}
     ></Selector>
   );
 };

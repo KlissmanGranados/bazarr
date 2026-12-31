@@ -1,4 +1,5 @@
 import { FunctionComponent } from "react";
+import { useTranslation } from "react-i18next";
 import { Group, Stack, Text } from "@mantine/core";
 import { Dropzone } from "@mantine/dropzone";
 import {
@@ -10,6 +11,8 @@ import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import styles from "./DropContent.module.scss";
 
 export const DropContent: FunctionComponent = () => {
+  const { t } = useTranslation();
+
   return (
     <Group justify="center" gap="xl" className={styles.container}>
       <Dropzone.Idle>
@@ -22,10 +25,11 @@ export const DropContent: FunctionComponent = () => {
         <FontAwesomeIcon icon={faXmark} size="2x" />
       </Dropzone.Reject>
       <Stack gap={0}>
-        <Text size="lg">Upload Subtitles</Text>
+        <Text size="lg">{t("Upload Subtitles")}</Text>
         <Text c="dimmed" size="sm">
-          Attach as many files as you like, you will need to select file
-          metadata before uploading
+          {t(
+            "Attach as many files as you like, you will need to select file metadata before uploading",
+          )}
         </Text>
       </Stack>
     </Group>

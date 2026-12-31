@@ -1,4 +1,5 @@
 import { FunctionComponent, useMemo } from "react";
+import { useTranslation } from "react-i18next";
 import {
   Accordion,
   Badge,
@@ -36,30 +37,30 @@ const AdvancedSettings: FunctionComponent<AdvancedSettingsProps> = ({
   tag,
   tagError,
 }) => {
-  const activeSummary = useMemo(() => {
+  const { t } = useTranslation();
+  const activeParts = useMemo(() => {
     const parts: string[] = [];
 
     if (tag) {
-      parts.push("tag");
+      parts.push(t("tag"));
     }
 
     if (mustContain.length > 0) {
-      parts.push("must contain");
+      parts.push(t("must contain"));
     }
 
     if (mustNotContain.length > 0) {
-      parts.push("must not contain");
+      parts.push(t("must not contain"));
     }
 
     if (originalFormat) {
-      parts.push("original format");
+      parts.push(t("original format"));
     }
 
-    return parts.join(", ");
-  }, [mustContain, mustNotContain, originalFormat, tag]);
+    return parts;
+  }, [mustContain, mustNotContain, originalFormat, tag, t]);
 
-  const activeCount =
-    activeSummary.length > 0 ? activeSummary.split(", ").length : 0;
+  const activeSummary = activeParts.join(", ");
 
   return (
     <Accordion variant="separated" chevronPosition="right">
@@ -67,9 +68,9 @@ const AdvancedSettings: FunctionComponent<AdvancedSettingsProps> = ({
         <Accordion.Control>
           <Stack gap={2}>
             <Group gap="xs" wrap="nowrap">
-              <Text fw={600}>Advanced settings</Text>
+              <Text fw={600}>{t("Advanced settings")}</Text>
               <Badge size="xs" variant="light" color="secondary">
-                {activeCount} configured
+                {t("{{total}} configured", { total: activeParts.length })}
               </Badge>
             </Group>
             {activeSummary.length > 0 && (
@@ -83,8 +84,8 @@ const AdvancedSettings: FunctionComponent<AdvancedSettingsProps> = ({
           <Stack gap="sm">
             <TextInput
               id="profile-tag"
-              label="Tag"
-              placeholder="Optional tag"
+              label={t("Tag")}
+              placeholder={t("Optional tag")}
               value={tag ?? ""}
               error={tagError}
               onChange={(event) =>
@@ -97,36 +98,39 @@ const AdvancedSettings: FunctionComponent<AdvancedSettingsProps> = ({
               }
             ></TextInput>
             <Text size="sm" c="dimmed">
-              Used to assign this profile automatically from Sonarr/Radarr tags.
+              {t(
+                "Used to assign this profile automatically from Sonarr/Radarr tags.",
+              )}
             </Text>
             <ChipInput
-              label="Must contain"
+              label={t("Must contain")}
               value={mustContain}
               onChange={onMustContainChange}
             ></ChipInput>
             <Text size="sm" c="dimmed">
-              Subtitles release info must include one of those words or they
-              will be excluded from search results (regex supported).
+              {t(
+                "Subtitles release info must include one of those words or they will be excluded from search results (regex supported).",
+              )}
             </Text>
             <ChipInput
-              label="Must not contain"
+              label={t("Must not contain")}
               value={mustNotContain}
               onChange={onMustNotContainChange}
             ></ChipInput>
             <Text size="sm" c="dimmed">
-              Subtitles release info including one of those words (case
-              insensitive) will be excluded from search results (regex
-              supported).
+              {t(
+                "Subtitles release info including one of those words (case insensitive) will be excluded from search results (regex supported).",
+              )}
             </Text>
             <Switch
-              label="Use original format"
+              label={t("Use original format")}
               checked={originalFormat}
               onChange={(event) =>
                 onOriginalFormatChange(event.currentTarget.checked)
               }
             ></Switch>
             <Text size="sm" c="dimmed">
-              Download subtitle file without format conversion.
+              {t("Download subtitle file without format conversion.")}
             </Text>
           </Stack>
         </Accordion.Panel>

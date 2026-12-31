@@ -1,0 +1,20 @@
+{
+  "{{step}}: {{count}} episodes running_one": "{{step}}: {{count}} episode running",
+  "{{step}}: {{count}} episodes running_other": "{{step}}: {{count}} episodes running",
+  "{{count}} episodes queued_one": "{{count}} episode queued",
+  "{{count}} episodes queued_other": "{{count}} episodes queued",
+  "{{count}} episodes waiting for the next attempt_one": "{{count}} episode waiting for the next attempt",
+  "{{count}} episodes waiting for the next attempt_other": "{{count}} episodes waiting for the next attempt",
+  "{{count}} episodes with no result_one": "{{count}} episode with no result",
+  "{{count}} episodes with no result_other": "{{count}} episodes with no result",
+  "{{count}} episodes waiting for search_one": "{{count}} episode waiting for search",
+  "{{count}} episodes waiting for search_other": "{{count}} episodes waiting for search",
+  "{{count}} lines_one": "{{count}} lines",
+  "{{count}} lines_other": "{{count}} lines",
+  "{{count}} requirements_one": "{{count}} requirement",
+  "{{count}} requirements_other": "{{count}} requirements",
+  "This removes {{count}} languages from the profile. You can still cancel the edit afterwards._one": "This removes {{count}} language from the profile. You can still cancel the edit afterwards.",
+  "This removes {{count}} languages from the profile. You can still cancel the edit afterwards._other": "This removes {{count}} languages from the profile. You can still cancel the edit afterwards.",
+  "{{count}} issues to fix_one": "{{count}} issue to fix",
+  "{{count}} issues to fix_other": "{{count}} issues to fix"
+}

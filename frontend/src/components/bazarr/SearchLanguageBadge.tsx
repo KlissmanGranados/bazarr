@@ -1,4 +1,5 @@
 import { FunctionComponent } from "react";
+import { Trans } from "react-i18next";
 import { Badge } from "@mantine/core";
 import { faSearch } from "@fortawesome/free-solid-svg-icons";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
@@ -26,7 +27,12 @@ const SearchLanguageBadge: FunctionComponent<Props> = ({
     style={{ cursor: "pointer" }}
     onClick={onClick}
   >
-    <Language.Text span value={language}></Language.Text> missing
+    <Trans
+      i18nKey="<1></1> missing"
+      components={{
+        1: <Language.Text span value={language}></Language.Text>,
+      }}
+    />
   </Badge>
 );
 

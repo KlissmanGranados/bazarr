@@ -1,4 +1,5 @@
 import { NotificationData } from "@mantine/notifications";
+import { t } from "@/i18n";
 
 export const notification = {
   info: (title: string, message: string): NotificationData => {
@@ -46,7 +47,7 @@ export const notification = {
       return {
         id,
         title: header,
-        message: "Starting Tasks...",
+        message: t("Starting Tasks..."),
         color: "gray",
         loading: true,
       };
@@ -70,7 +71,7 @@ export const notification = {
       return {
         id,
         title: header,
-        message: "All Tasks Completed",
+        message: t("All Tasks Completed"),
         color: "green",
         autoClose: 2 * 1000,
       };

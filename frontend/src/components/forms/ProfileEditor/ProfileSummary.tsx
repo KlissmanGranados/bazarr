@@ -1,4 +1,5 @@
 import { FunctionComponent } from "react";
+import { useTranslation } from "react-i18next";
 import { Card, Divider, List, Stack, Text, Title } from "@mantine/core";
 import {
   faBullseye,
@@ -19,10 +20,12 @@ const ProfileSummary: FunctionComponent<ProfileSummaryProps> = ({
   highlightedRequirementIndex = null,
   summary,
 }) => {
+  const { t } = useTranslation();
+
   return (
-    <Card withBorder padding="md" aria-label="What this means">
+    <Card withBorder padding="md" aria-label={t("What this means")}>
       <Stack gap="sm">
-        <Title order={4}>What this means</Title>
+        <Title order={4}>{t("What this means")}</Title>
 
         <Stack gap="xs">
           {summary.requirements.map((requirement, index) => {
@@ -59,7 +62,7 @@ const ProfileSummary: FunctionComponent<ProfileSummaryProps> = ({
             className={styles.summaryHeading}
           >
             <FontAwesomeIcon icon={faBullseye} />
-            Search completion
+            {t("Search completion")}
           </Text>
           <Text size="sm">{summary.completion}</Text>
         </div>
@@ -75,7 +78,7 @@ const ProfileSummary: FunctionComponent<ProfileSummaryProps> = ({
                 className={styles.summaryHeading}
               >
                 <FontAwesomeIcon icon={faSliders} />
-                Active restrictions
+                {t("Active restrictions")}
               </Text>
               <List size="sm" spacing={2}>
                 {summary.restrictions.map((restriction) => (
@@ -98,8 +101,7 @@ const ProfileSummary: FunctionComponent<ProfileSummaryProps> = ({
 
         <Text size="xs" c="dimmed" className={styles.summaryHeading}>
           <FontAwesomeIcon icon={faListCheck} />
-          {summary.requirements.length} requirement
-          {summary.requirements.length === 1 ? "" : "s"}
+          {t("{{count}} requirements", { count: summary.requirements.length })}
         </Text>
       </Stack>
     </Card>

@@ -1,3 +1,4 @@
+import { t } from "@/i18n";
 import { isLanguageRepeated } from "@/pages/Settings/Languages/profileModel";
 import { ProfileDraft } from "./profileDraft";
 
@@ -21,7 +22,7 @@ const validateItems = (
     issues.push({
       field: "requirements",
       groupId,
-      message: "Add at least one language.",
+      message: t("Add at least one language."),
     });
     return issues;
   }
@@ -32,7 +33,7 @@ const validateItems = (
         field: "requirements",
         groupId,
         itemId: item.id,
-        message: "Choose a language.",
+        message: t("Choose a language."),
       });
     }
   }
@@ -52,14 +53,15 @@ export const validateProfileDraft = (
   const issues: ProfileValidationIssue[] = [];
 
   if (draft.name.trim().length === 0) {
-    issues.push({ field: "name", message: "Give this profile a name." });
+    issues.push({ field: "name", message: t("Give this profile a name.") });
   }
 
   if (draft.tag && !tagPattern.test(draft.tag)) {
     issues.push({
       field: "tag",
-      message:
+      message: t(
         "Tags allow lowercase letters, numbers, underscores and hyphens only.",
+      ),
     });
   }
 
@@ -67,7 +69,7 @@ export const validateProfileDraft = (
     if (draft.groups.length === 0) {
       issues.push({
         field: "requirements",
-        message: "Add at least one requirement.",
+        message: t("Add at least one requirement."),
       });
     }
 
@@ -75,7 +77,9 @@ export const validateProfileDraft = (
       issues.push(
         ...validateItems(
           group.items,
-          "A language cannot repeat with the same subtitle type in one requirement.",
+          t(
+            "A language cannot repeat with the same subtitle type in one requirement.",
+          ),
           group.id,
         ),
       );
@@ -89,7 +93,7 @@ export const validateProfileDraft = (
   if (basicGroup === undefined) {
     issues.push({
       field: "requirements",
-      message: "Add at least one language.",
+      message: t("Add at least one language."),
     });
     return issues;
   }
@@ -97,7 +101,7 @@ export const validateProfileDraft = (
   issues.push(
     ...validateItems(
       basicGroup.items,
-      "A language cannot repeat with the same subtitle type.",
+      t("A language cannot repeat with the same subtitle type."),
       basicGroup.id,
     ),
   );

@@ -1,4 +1,5 @@
 import { FunctionComponent } from "react";
+import { useTranslation } from "react-i18next";
 import { Group, Pagination, Text } from "@mantine/core";
 import { useIsLoading } from "@/contexts";
 
@@ -17,6 +18,7 @@ const PageControl: FunctionComponent<Props> = ({
   total,
   goto,
 }) => {
+  const { t } = useTranslation();
   const empty = total === 0;
   const start = empty ? 0 : size * index + 1;
   const end = Math.min(size * (index + 1), total);
@@ -26,7 +28,11 @@ const PageControl: FunctionComponent<Props> = ({
   return (
     <Group p={16} justify="space-between">
       <Text size="sm">
-        Show {start} to {end} of {total} entries
+        {t("Show {{start}} to {{end}} of {{total}} entries", {
+          start,
+          end,
+          total,
+        })}
       </Text>
       <Pagination
         size="sm"

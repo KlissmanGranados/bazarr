@@ -1,4 +1,5 @@
 import { FunctionComponent, useMemo, useState } from "react";
+import { useTranslation } from "react-i18next";
 import { Link } from "react-router";
 import TimeAgo from "react-timeago";
 import {
@@ -31,12 +32,14 @@ import {
 } from "@fortawesome/free-solid-svg-icons";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { debounce, startCase } from "lodash";
+import { debounce } from "lodash";
 import { useDeleteJob, useJobAction, useSystemJobs } from "@/apis/hooks";
 import { QueryKeys } from "@/apis/queries/keys";
 import api from "@/apis/raw";
+import { msg } from "@/i18n";
 import { useModals } from "@/modules/modals";
 import { notification } from "@/modules/task/notification";
+import { timeAgoFormatter } from "@/utilities/time";
 import classes from "./JobsManager.module.css";
 
 import Jobs = System.Jobs;
@@ -56,6 +59,57 @@ const formatDuration = (seconds: number | null | undefined): string => {
   return parts.join(" ");
 };
 
+const statusTitles: Record<string, string> = {
+  running: msg("Running"),
+  pending: msg("Pending"),
+  failed: msg("Failed"),
+  completed: msg("Completed"),
+  canceled: msg("Canceled"),
+  unknown: msg("Unknown"),
+};
+
+// Whole sentences per queue: the status is part of each of them.
+const clearTexts: Record<
+  string,
+  { question: string; done: string; failed: string }
+> = {
+  pending: {
+    question: msg(
+      "Are you sure you want to clear all Pending jobs from the queue?",
+    ),
+    done: msg("All pending jobs have been cleared"),
+    failed: msg("Unable to clear pending queue"),
+  },
+  failed: {
+    question: msg(
+      "Are you sure you want to clear all Failed jobs from the queue?",
+    ),
+    done: msg("All failed jobs have been cleared"),
+    failed: msg("Unable to clear failed queue"),
+  },
+  completed: {
+    question: msg(
+      "Are you sure you want to clear all Completed jobs from the queue?",
+    ),
+    done: msg("All completed jobs have been cleared"),
+    failed: msg("Unable to clear completed queue"),
+  },
+  canceled: {
+    question: msg(
+      "Are you sure you want to clear all Canceled jobs from the queue?",
+    ),
+    done: msg("All canceled jobs have been cleared"),
+    failed: msg("Unable to clear canceled queue"),
+  },
+  unknown: {
+    question: msg(
+      "Are you sure you want to clear all Unknown jobs from the queue?",
+    ),
+    done: msg("All unknown jobs have been cleared"),
+    failed: msg("Unable to clear unknown queue"),
+  },
+};
+
 interface JobsManagerProps {
   opened: boolean;
   onClose: () => void;
@@ -67,6 +121,8 @@ const JobsManager: FunctionComponent<JobsManagerProps> = ({
 }) => {
   const [openMenus, setOpenMenus] = useState<Record<string, boolean>>({});
   const modals = useModals();
+  const { t, i18n } = useTranslation();
+  const formatter = timeAgoFormatter(i18n.language);
 
   // Reset open menus when the drawer closes (adjusting state during render
   // avoids an effect-driven render cascade).
@@ -103,18 +159,12 @@ const JobsManager: FunctionComponent<JobsManagerProps> = ({
         queryKey: [QueryKeys.System, QueryKeys.Jobs],
       });
       showNotification(
-        notification.success(
-          "Queue Cleared",
-          `All ${queueName} jobs have been cleared`,
-        ),
+        notification.success(t("Queue Cleared"), t(clearTexts[queueName].done)),
       );
     },
     onError: (_, queueName) => {
       showNotification(
-        notification.error(
-          "Clear Failed",
-          `Unable to clear ${queueName} queue`,
-        ),
+        notification.error(t("Clear Failed"), t(clearTexts[queueName].failed)),
       );
     },
   });
@@ -161,7 +211,7 @@ const JobsManager: FunctionComponent<JobsManagerProps> = ({
     <Drawer
       opened={opened}
       onClose={onClose}
-      title="Jobs Manager"
+      title={t("Jobs Manager")}
       position="right"
       size="lg"
       overlayProps={{ opacity: 0.35, blur: 2 }}
@@ -174,19 +224,19 @@ const JobsManager: FunctionComponent<JobsManagerProps> = ({
         mih={44}
         onClick={onClose}
       >
-        Open the queue
+        {t("Open the queue")}
       </Button>
       {jobsLoading && (
         <Group justify="center" p="md">
           <Loader size="sm" />
-          <Text size="sm">Loading jobs…</Text>
+          <Text size="sm">{t("Loading jobs…")}</Text>
         </Group>
       )}
 
       {!jobsLoading && jobsError && (
         <Card withBorder padding="md" radius="sm">
           <Text c="danger.6" size="sm">
-            Failed to load jobs.
+            {t("Failed to load jobs.")}
           </Text>
         </Card>
       )}
@@ -235,7 +285,7 @@ const JobsManager: FunctionComponent<JobsManagerProps> = ({
                             size="sm"
                             style={{ opacity: 0.5 }}
                           />
-                          <Title order={3}>{startCase(status)}</Title>
+                          <Title order={3}>{t(statusTitles[status])}</Title>
                           <Badge
                             color={statusColors[status] || "secondary"}
                             variant="light"
@@ -279,17 +329,15 @@ const JobsManager: FunctionComponent<JobsManagerProps> = ({
                                         0,
                                         () =>
                                           modals.openConfirmModal({
-                                            title: "Clear Queue",
+                                            title: t("Clear Queue"),
                                             children: (
                                               <Text size="sm">
-                                                Are you sure you want to clear
-                                                all {startCase(status)} jobs
-                                                from the queue?
+                                                {t(clearTexts[status].question)}
                                               </Text>
                                             ),
                                             labels: {
-                                              confirm: "Clear",
-                                              cancel: "Cancel",
+                                              confirm: t("Clear"),
+                                              cancel: t("Cancel"),
                                             },
                                             confirmProps: { color: "danger" },
                                             onConfirm: () => clearQueue(status),
@@ -298,7 +346,7 @@ const JobsManager: FunctionComponent<JobsManagerProps> = ({
                                       )
                                     }
                                   >
-                                    Clear this queue
+                                    {t("Clear this queue")}
                                   </Menu.Item>
                                 </Menu.Dropdown>
                               </Menu>
@@ -414,7 +462,7 @@ const JobsManager: FunctionComponent<JobsManagerProps> = ({
                                         style={{ width: 42, height: 42 }}
                                       >
                                         {status === "completed" ? (
-                                          <Tooltip label="Completed">
+                                          <Tooltip label={t("Completed")}>
                                             <FontAwesomeIcon
                                               icon={faCheck}
                                               color="var(--mantine-color-success-6)"
@@ -422,7 +470,7 @@ const JobsManager: FunctionComponent<JobsManagerProps> = ({
                                             />
                                           </Tooltip>
                                         ) : status === "failed" ? (
-                                          <Tooltip label="Failed">
+                                          <Tooltip label={t("Failed")}>
                                             <FontAwesomeIcon
                                               icon={faXmark}
                                               color="var(--mantine-color-danger-6)"
@@ -443,7 +491,11 @@ const JobsManager: FunctionComponent<JobsManagerProps> = ({
                                       gap="xs"
                                       wrap="nowrap"
                                     >
-                                      <Tooltip label={`Job ID: ${job?.job_id}`}>
+                                      <Tooltip
+                                        label={t("Job ID: {{id}}", {
+                                          id: job?.job_id,
+                                        })}
+                                      >
                                         <Text
                                           fw={500}
                                           size="sm"
@@ -457,7 +509,9 @@ const JobsManager: FunctionComponent<JobsManagerProps> = ({
                                         </Text>
                                       </Tooltip>
                                       {job?.is_signalr && (
-                                        <Tooltip label={"Live event initiated"}>
+                                        <Tooltip
+                                          label={t("Live event initiated")}
+                                        >
                                           <FontAwesomeIcon
                                             icon={faTowerBroadcast}
                                           />
@@ -510,7 +564,7 @@ const JobsManager: FunctionComponent<JobsManagerProps> = ({
                                                   )
                                                 }
                                               >
-                                                Move to top
+                                                {t("Move to top")}
                                               </Menu.Item>
                                               <Menu.Item
                                                 leftSection={
@@ -531,7 +585,7 @@ const JobsManager: FunctionComponent<JobsManagerProps> = ({
                                                   )
                                                 }
                                               >
-                                                Move to bottom
+                                                {t("Move to bottom")}
                                               </Menu.Item>
                                               <Menu.Divider />
                                               <Menu.Item
@@ -553,7 +607,7 @@ const JobsManager: FunctionComponent<JobsManagerProps> = ({
                                                   )
                                                 }
                                               >
-                                                Force Start
+                                                {t("Force Start")}
                                               </Menu.Item>
                                               <Menu.Divider />
                                               <Menu.Item
@@ -568,17 +622,18 @@ const JobsManager: FunctionComponent<JobsManagerProps> = ({
                                                     job?.job_id || 0,
                                                     () =>
                                                       modals.openConfirmModal({
-                                                        title: "Cancel Job",
+                                                        title: t("Cancel Job"),
                                                         children: (
                                                           <Text size="sm">
-                                                            Are you sure you
-                                                            want to cancel this
-                                                            job?
+                                                            {t(
+                                                              "Are you sure you want to cancel this job?",
+                                                            )}
                                                           </Text>
                                                         ),
                                                         labels: {
-                                                          confirm: "Cancel Job",
-                                                          cancel: "Cancel",
+                                                          confirm:
+                                                            t("Cancel Job"),
+                                                          cancel: t("Cancel"),
                                                         },
                                                         confirmProps: {
                                                           color: "danger",
@@ -594,7 +649,7 @@ const JobsManager: FunctionComponent<JobsManagerProps> = ({
                                                 }
                                                 disabled={isCancelling}
                                               >
-                                                Cancel
+                                                {t("Cancel")}
                                               </Menu.Item>
                                             </Menu.Dropdown>
                                           </Menu>
@@ -606,6 +661,7 @@ const JobsManager: FunctionComponent<JobsManagerProps> = ({
                                                 job?.last_run_time || new Date()
                                               }
                                               minPeriod={5}
+                                              formatter={formatter}
                                             />
                                             {job.is_cancellable && (
                                               <Menu
@@ -650,20 +706,21 @@ const JobsManager: FunctionComponent<JobsManagerProps> = ({
                                                           modals.openConfirmModal(
                                                             {
                                                               title:
-                                                                "Cancel Job",
+                                                                t("Cancel Job"),
                                                               children: (
                                                                 <Text size="sm">
-                                                                  Are you sure
-                                                                  you want to
-                                                                  cancel this
-                                                                  running job?
+                                                                  {t(
+                                                                    "Are you sure you want to cancel this running job?",
+                                                                  )}
                                                                 </Text>
                                                               ),
                                                               labels: {
                                                                 confirm:
-                                                                  "Cancel",
+                                                                  t("Cancel"),
                                                                 cancel:
-                                                                  "Keep Running",
+                                                                  t(
+                                                                    "Keep Running",
+                                                                  ),
                                                               },
                                                               confirmProps: {
                                                                 color: "danger",
@@ -683,7 +740,7 @@ const JobsManager: FunctionComponent<JobsManagerProps> = ({
                                                       )
                                                     }
                                                   >
-                                                    Cancel
+                                                    {t("Cancel")}
                                                   </Menu.Item>
                                                 </Menu.Dropdown>
                                               </Menu>
@@ -697,6 +754,7 @@ const JobsManager: FunctionComponent<JobsManagerProps> = ({
                                                 job?.last_run_time || new Date()
                                               }
                                               minPeriod={5}
+                                              formatter={formatter}
                                             />
                                             {[
                                               "completed",
@@ -706,8 +764,11 @@ const JobsManager: FunctionComponent<JobsManagerProps> = ({
                                               job?.duration !== null &&
                                               job?.duration !== undefined && (
                                                 <Text size="xs" c="dimmed">
-                                                  Duration:{" "}
-                                                  {formatDuration(job.duration)}
+                                                  {t("Duration: {{duration}}", {
+                                                    duration: formatDuration(
+                                                      job.duration,
+                                                    ),
+                                                  })}
                                                 </Text>
                                               )}
                                           </Stack>
@@ -730,14 +791,14 @@ const JobsManager: FunctionComponent<JobsManagerProps> = ({
               })()
             ) : (
               <Text c="dimmed" ta="center" py="xl">
-                No jobs to display
+                {t("No jobs to display")}
               </Text>
             )}
           </>
         ) : (
           <Card withBorder padding="md" radius="sm">
             <Text size="sm" c="dimmed" mb="xs">
-              Jobs
+              {t("Jobs")}
             </Text>
             <Text
               size="xs"

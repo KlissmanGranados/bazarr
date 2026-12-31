@@ -3,6 +3,7 @@ import { showNotification } from "@mantine/notifications";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { QueryKeys } from "@/apis/queries/keys";
 import api from "@/apis/raw";
+import { msg, t } from "@/i18n";
 import { notification } from "@/modules/task";
 import { RouterNames } from "@/Router/RouterNames";
 import { Environment } from "@/utilities";
@@ -78,24 +79,24 @@ export const useDeleteJob = () => {
       void client.invalidateQueries({ queryKey: jobsKey });
       showNotification(
         notification.success(
-          "Job Canceled",
-          "The job has been removed from the queue",
+          t("Job Canceled"),
+          t("The job has been removed from the queue"),
         ),
       );
     },
     onError: () => {
       showNotification(
-        notification.error("Cancel Failed", "Unable to cancel the job"),
+        notification.error(t("Cancel Failed"), t("Unable to cancel the job")),
       );
     },
   });
 };
 
 const jobActionLabels: Record<string, string> = {
-  move_top: "Moved to top",
-  move_bottom: "Moved to bottom",
-  force_start: "Force started",
-  cancel: "Cancellation requested",
+  move_top: msg("Moved to top"),
+  move_bottom: msg("Moved to bottom"),
+  force_start: msg("Force started"),
+  cancel: msg("Cancellation requested"),
 };
 
 /** Moves, force starts or cancels a job. */
@@ -107,14 +108,15 @@ export const useJobAction = () => {
       api.system.actionOnJobs(param.id, param.action),
     onSuccess: (_, variables) => {
       void client.invalidateQueries({ queryKey: jobsKey });
-      const label = jobActionLabels[variables.action] || "Action completed";
-      showNotification(notification.success("Job Updated", label));
+      const label =
+        jobActionLabels[variables.action] || msg("Action completed");
+      showNotification(notification.success(t("Job Updated"), t(label)));
     },
     onError: () => {
       showNotification(
         notification.error(
-          "Action Failed",
-          "Unable to perform the requested action",
+          t("Action Failed"),
+          t("Unable to perform the requested action"),
         ),
       );
     },
@@ -165,14 +167,17 @@ export const useSettingsMutation = (options?: { silent?: boolean }) => {
 
       if (!silent) {
         showNotification(
-          notification.info("Settings saved", "Your changes have been saved"),
+          notification.info(
+            t("Settings saved"),
+            t("Your changes have been saved"),
+          ),
         );
       }
     },
 
     // The only message of a failed save: the request reports none of its own.
     onError: (error) => {
-      showNotification(notification.error("Save failed", error.message));
+      showNotification(notification.error(t("Save failed"), error.message));
     },
   });
 };
@@ -297,8 +302,8 @@ export const useUploadBackups = () => {
       });
       showNotification(
         notification.success(
-          "Backup uploaded",
-          "The backup can now be restored from the backups list",
+          t("Backup uploaded"),
+          t("The backup can now be restored from the backups list"),
         ),
       );
     },

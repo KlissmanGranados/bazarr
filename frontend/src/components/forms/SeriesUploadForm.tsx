@@ -1,4 +1,5 @@
 import React, { FunctionComponent, useEffect, useMemo } from "react";
+import { useTranslation } from "react-i18next";
 import {
   Button,
   Divider,
@@ -27,6 +28,7 @@ import { Action, Selector } from "@/components/inputs";
 import { AppColumnDef as ColumnDef } from "@/components/tables/features";
 import SimpleTable from "@/components/tables/SimpleTable";
 import TextPopover from "@/components/TextPopover";
+import { msg, useTranslatedOptions } from "@/i18n";
 import { useModals, withModal } from "@/modules/modals";
 import { useArrayAction, useSelectorOptions } from "@/utilities";
 import FormUtils from "@/utilities/form";
@@ -53,12 +55,12 @@ const validator = (file: SubtitleFile): SubtitleValidateResult => {
   if (file.language === null) {
     return {
       state: "error",
-      messages: "Language is not selected",
+      messages: msg("Language is not selected"),
     };
   } else if (file.episode === null) {
     return {
       state: "error",
-      messages: "Episode is not selected",
+      messages: msg("Episode is not selected"),
     };
   } else {
     const { subtitles } = file.episode;
@@ -68,7 +70,7 @@ const validator = (file: SubtitleFile): SubtitleValidateResult => {
     if (existing !== undefined) {
       return {
         state: "warning",
-        messages: "Override existing subtitle",
+        messages: msg("Override existing subtitle"),
       };
     }
   }
@@ -90,6 +92,8 @@ const SeriesUploadForm: FunctionComponent<Props> = ({
   onComplete,
 }) => {
   const modals = useModals();
+  const { t } = useTranslation();
+  const typeOptions = useTranslatedOptions(subtitlesTypeOptions);
   const episodes = useEpisodesBySeriesId(series.sonarrSeriesId);
   const episodeOptions = useSelectorOptions(
     episodes.data ?? [],
@@ -135,7 +139,7 @@ const SeriesUploadForm: FunctionComponent<Props> = ({
               v.validateResult === undefined ||
               v.validateResult.state === "error",
           ) === undefined,
-        "Some files cannot be uploaded, please check",
+        t("Some files cannot be uploaded, please check"),
       ),
     },
   });
@@ -174,6 +178,8 @@ const SeriesUploadForm: FunctionComponent<Props> = ({
   }: {
     validateResult: SubtitleValidateResult | undefined;
   }) => {
+    const { t } = useTranslation();
+
     const icon = useMemo(() => {
       switch (validateResult?.state) {
         case "valid":
@@ -201,7 +207,9 @@ const SeriesUploadForm: FunctionComponent<Props> = ({
     }, [validateResult?.state]);
 
     return (
-      <TextPopover text={validateResult?.messages}>
+      <TextPopover
+        text={validateResult?.messages && t(validateResult.messages)}
+      >
         <Text c={color} inline>
           <FontAwesomeIcon icon={icon}></FontAwesomeIcon>
         </Text>
@@ -222,7 +230,7 @@ const SeriesUploadForm: FunctionComponent<Props> = ({
         },
       },
       {
-        header: "File",
+        header: t("File"),
         id: "filename",
         accessorKey: "file",
         cell: ({
@@ -240,7 +248,7 @@ const SeriesUploadForm: FunctionComponent<Props> = ({
           <Selector
             {...languageOptions}
             value={null}
-            placeholder="Language"
+            placeholder={t("Language")}
             onChange={(value) => {
               if (value) {
                 action.update((item) => {
@@ -267,9 +275,9 @@ const SeriesUploadForm: FunctionComponent<Props> = ({
       {
         header: () => (
           <Selector
-            options={subtitlesTypeOptions}
+            options={typeOptions}
             value={null}
-            placeholder="Type"
+            placeholder={t("Type")}
             onChange={(value) => {
               if (value) {
                 action.update((item) => {
@@ -305,7 +313,7 @@ const SeriesUploadForm: FunctionComponent<Props> = ({
                   return s.value === "normal";
                 })?.value
               }
-              data={subtitlesTypeOptions}
+              data={typeOptions}
               onChange={(value) => {
                 if (value) {
                   action.mutate(index, {
@@ -321,7 +329,7 @@ const SeriesUploadForm: FunctionComponent<Props> = ({
       },
       {
         id: "episode",
-        header: "Episode",
+        header: t("Episode"),
         accessorKey: "episode",
         cell: ({ row: { original, index } }) => {
           return (
@@ -342,7 +350,7 @@ const SeriesUploadForm: FunctionComponent<Props> = ({
         cell: ({ row: { index } }) => {
           return (
             <Action
-              label="Remove"
+              label={t("Remove")}
               icon={faTrash}
               c="danger"
               onClick={() => action.remove(index)}
@@ -351,7 +359,7 @@ const SeriesUploadForm: FunctionComponent<Props> = ({
         },
       },
     ],
-    [action, episodeOptions, languageOptions],
+    [action, episodeOptions, languageOptions, typeOptions, t],
   );
 
   const { upload } = useEpisodeSubtitleModification();
@@ -392,7 +400,7 @@ const SeriesUploadForm: FunctionComponent<Props> = ({
       <Stack className="table-long-break">
         <SimpleTable columns={columns} data={form.values.files}></SimpleTable>
         <Divider></Divider>
-        <Button type="submit">Upload</Button>
+        <Button type="submit">{t("Upload")}</Button>
       </Stack>
     </form>
   );
@@ -401,7 +409,7 @@ const SeriesUploadForm: FunctionComponent<Props> = ({
 export const SeriesUploadModal = withModal(
   SeriesUploadForm,
   "upload-series-subtitles",
-  { title: "Upload Subtitles", size: "xl" },
+  { title: msg("Upload Subtitles"), size: "xl" },
 );
 
 export default SeriesUploadForm;

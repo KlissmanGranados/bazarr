@@ -5,6 +5,7 @@ import React, {
   useMemo,
   useState,
 } from "react";
+import { useTranslation } from "react-i18next";
 import { matchPath, NavLink, RouteObject, useLocation } from "react-router";
 import {
   Anchor,
@@ -33,6 +34,7 @@ import { useSettingsMutation, useSystemSettings } from "@/apis/hooks";
 import { QueryKeys } from "@/apis/queries/keys";
 import { Action } from "@/components";
 import { useNavbar } from "@/contexts/Navbar";
+import { msg } from "@/i18n";
 import { CustomRouteObject, Route } from "@/Router/type";
 import { useRouteItems } from "@/Router/useRouteItems";
 import { BuildKey, pathJoin } from "@/utilities";
@@ -113,12 +115,19 @@ const themeCycle: {
   label: string;
   color: string;
 }[] = [
-  { scheme: "auto", icon: faCircleHalfStroke, label: "Auto", color: "brand" },
-  { scheme: "light", icon: faSun, label: "Light", color: "warning" },
-  { scheme: "dark", icon: faMoon, label: "Dark", color: "info" },
+  {
+    scheme: "auto",
+    icon: faCircleHalfStroke,
+    label: msg("Auto"),
+    color: "brand",
+  },
+  { scheme: "light", icon: faSun, label: msg("Light"), color: "warning" },
+  { scheme: "dark", icon: faMoon, label: msg("Dark"), color: "info" },
 ];
 
 const ThemeSwitcher: FunctionComponent = () => {
+  const { t } = useTranslation();
+
   const { setColorScheme } = useMantineColorScheme();
 
   const client = useQueryClient();
@@ -130,7 +139,7 @@ const ThemeSwitcher: FunctionComponent = () => {
 
   const index = Math.max(
     0,
-    themeCycle.findIndex((t) => t.scheme === current),
+    themeCycle.findIndex((theme) => theme.scheme === current),
   );
   const active = themeCycle[index];
 
@@ -164,7 +173,7 @@ const ThemeSwitcher: FunctionComponent = () => {
 
   return (
     <Action
-      label={`Theme: ${active.label}`}
+      label={t("Theme: {{theme}}", { theme: t(active.label) })}
       icon={active.icon}
       c={active.color}
       onClick={cycle}
@@ -174,6 +183,7 @@ const ThemeSwitcher: FunctionComponent = () => {
 
 const AppNavbar: FunctionComponent = () => {
   const [selection, select] = useState<string | null>(null);
+  const { t } = useTranslation();
 
   const routes = useRouteItems();
 
@@ -205,7 +215,7 @@ const AppNavbar: FunctionComponent = () => {
               href="https://www.paypal.com/cgi-bin/webscr?cmd=_s-xclick&hosted_button_id=XHHRWXT9YB7WE&source=url"
               target="_blank"
             >
-              <Action label="Donate" icon={faHeart} c="danger"></Action>
+              <Action label={t("Donate")} icon={faHeart} c="danger"></Action>
             </Anchor>
           </Group>
         </AppShell.Section>
@@ -322,6 +332,7 @@ const NavbarItem: FunctionComponent<NavbarItemProps> = ({
   primary = false,
 }) => {
   const { show } = useNavbar();
+  const { t } = useTranslation();
 
   const shouldHideBadge = useMemo(() => {
     if (typeof badge === "number") {
@@ -382,19 +393,21 @@ const NavbarItem: FunctionComponent<NavbarItemProps> = ({
     if (!isSignalRBadge) return undefined;
 
     if (badge === "LIVE") {
-      return "Live connection established";
+      return t("Live connection established");
     }
 
     if (badge === "DOWN") {
-      return "Live connection lost; updates will use the scheduled sync";
+      return t("Live connection lost; updates will use the scheduled sync");
     }
 
     if (badge === "OFF") {
-      return "Real-time updates are disabled; updates will use the scheduled sync";
+      return t(
+        "Real-time updates are disabled; updates will use the scheduled sync",
+      );
     }
 
     return undefined;
-  }, [badge, isSignalRBadge]);
+  }, [badge, isSignalRBadge, t]);
 
   return (
     <NavLink
@@ -425,7 +438,7 @@ const NavbarItem: FunctionComponent<NavbarItemProps> = ({
             icon={icon}
           ></FontAwesomeIcon>
         )}
-        {name}
+        {t(name)}
         {!shouldHideBadge && (
           <Tooltip
             label={badgeTitle}

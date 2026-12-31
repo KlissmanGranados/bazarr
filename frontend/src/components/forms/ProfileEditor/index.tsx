@@ -6,6 +6,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { useTranslation } from "react-i18next";
 import {
   Alert,
   Button,
@@ -57,6 +58,7 @@ const ProfileEditor: FunctionComponent<ProfileEditorProps> = ({
   onDirtyChange,
   profile,
 }) => {
+  const { t } = useTranslation();
   const controller = useProfileDraft(profile);
   const { draft, isDirty, removeGroup, removeItem } = controller;
   const [isValidationActive, setValidationActive] = useState(false);
@@ -82,7 +84,7 @@ const ProfileEditor: FunctionComponent<ProfileEditorProps> = ({
 
   // Re-validate on every change, but only surface issues once the user has
   // tried to apply, so fixed errors clear as they edit.
-  const validationIssues = useMemo(() => validateProfileDraft(draft), [draft]);
+  const validationIssues = validateProfileDraft(draft);
   const issues = isValidationActive ? validationIssues : noIssues;
 
   useEffect(() => {
@@ -117,15 +119,16 @@ const ProfileEditor: FunctionComponent<ProfileEditorProps> = ({
           code.length > 0 &&
           !languages.some((language) => language.code2 === code),
       )
-      .map((code) => ({ value: code, label: `${code} (unavailable)` }));
+      .map((code) => ({
+        value: code,
+        label: t("{{code}} (unavailable)", { code }),
+      }));
 
     return [...known, ...unavailable];
-  }, [draft.groups, languages]);
+  }, [draft.groups, languages, t]);
 
-  const summary = useMemo(
-    () => summarizeProfile(draftToProfile(draft), resolveLanguageName),
-    [draft, resolveLanguageName],
-  );
+  // Not memoized: its sentences follow the interface language.
+  const summary = summarizeProfile(draftToProfile(draft), resolveLanguageName);
 
   const isEnhanced = draft.profileType === "enhanced";
 
@@ -206,17 +209,17 @@ const ProfileEditor: FunctionComponent<ProfileEditorProps> = ({
     }
 
     modals.openConfirmModal({
-      title: "Discard changes?",
+      title: t("Discard changes?"),
       children: (
         <Text size="sm">
-          Your edits to this profile have not been applied yet.
+          {t("Your edits to this profile have not been applied yet.")}
         </Text>
       ),
-      labels: { confirm: "Discard", cancel: "Keep editing" },
+      labels: { confirm: t("Discard"), cancel: t("Keep editing") },
       confirmProps: { color: "red" },
       onConfirm: onCancel,
     });
-  }, [isDirty, onCancel]);
+  }, [isDirty, onCancel, t]);
 
   useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
@@ -280,20 +283,21 @@ const ProfileEditor: FunctionComponent<ProfileEditorProps> = ({
       }
 
       modals.openConfirmModal({
-        title: "Remove requirement?",
+        title: t("Remove requirement?"),
         children: (
           <Text size="sm">
-            This removes {group.items.length} language
-            {group.items.length === 1 ? "" : "s"} from the profile. You can
-            still cancel the edit afterwards.
+            {t(
+              "This removes {{count}} languages from the profile. You can still cancel the edit afterwards.",
+              { count: group.items.length },
+            )}
           </Text>
         ),
-        labels: { confirm: "Remove", cancel: "Keep" },
+        labels: { confirm: t("Remove"), cancel: t("Keep") },
         confirmProps: { color: "red" },
         onConfirm: () => removeRequirement(group),
       });
     },
-    [removeRequirement],
+    [removeRequirement, t],
   );
 
   const toggleGroupCutoff = useCallback(
@@ -318,14 +322,14 @@ const ProfileEditor: FunctionComponent<ProfileEditorProps> = ({
         className={styles.header}
       >
         <Title order={3}>
-          {isCreating ? "Create profile" : "Edit profile"}
+          {isCreating ? t("Create profile") : t("Edit profile")}
         </Title>
         <Group gap="xs" align="center">
           <Button variant="default" type="button" onClick={requestCancel}>
-            Cancel
+            {t("Cancel")}
           </Button>
           <Button type="button" disabled={!isDirty} onClick={handleApply}>
-            Apply changes
+            {t("Apply changes")}
           </Button>
         </Group>
       </Group>
@@ -338,16 +342,16 @@ const ProfileEditor: FunctionComponent<ProfileEditorProps> = ({
                 color="danger"
                 variant="light"
                 role="alert"
-                title={`${issues.length} issue${issues.length === 1 ? "" : "s"} to fix`}
+                title={t("{{count}} issues to fix", { count: issues.length })}
               >
-                Fix the highlighted fields before applying your changes.
+                {t("Fix the highlighted fields before applying your changes.")}
               </Alert>
             )}
 
             <TextInput
               id="profile-name"
-              label="Profile name"
-              placeholder="e.g. Family viewing"
+              label={t("Profile name")}
+              placeholder={t("e.g. Family viewing")}
               autoFocus
               value={draft.name}
               error={nameError}
@@ -361,7 +365,7 @@ const ProfileEditor: FunctionComponent<ProfileEditorProps> = ({
               aria-labelledby="profile-requirements-heading"
             >
               <Title order={4} id="profile-requirements-heading">
-                Subtitle requirements
+                {t("Subtitle requirements")}
               </Title>
               <Stack
                 gap="sm"
@@ -419,7 +423,7 @@ const ProfileEditor: FunctionComponent<ProfileEditorProps> = ({
                   leftSection={<FontAwesomeIcon icon={faPlus} />}
                   onClick={controller.addGroup}
                 >
-                  Add another requirement
+                  {t("Add another requirement")}
                 </Button>
               )}
             </section>

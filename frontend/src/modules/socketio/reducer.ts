@@ -3,6 +3,7 @@ import { isArray, isEmpty, isNumber } from "lodash";
 import queryClient from "@/apis/queries";
 import { QueryKeys } from "@/apis/queries/keys";
 import api from "@/apis/raw";
+import { t } from "@/i18n";
 import { notification } from "@/modules/task";
 import { LOG } from "@/utilities/console";
 import { setCriticalError, setOnlineStatus } from "@/utilities/event";
@@ -15,7 +16,7 @@ export const createDefaultReducer = (): SocketIO.Reducer[] => [
   {
     key: "connect_error",
     any: () => {
-      setCriticalError("Cannot connect to backend");
+      setCriticalError(t("Cannot connect to backend"));
       cleanNotifications();
     },
   },
@@ -27,7 +28,7 @@ export const createDefaultReducer = (): SocketIO.Reducer[] => [
     key: "message",
     update: (msg) => {
       msg
-        .map((message) => notification.info("Notification", message))
+        .map((message) => notification.info(t("Notification"), message))
         .forEach((data) => showNotification(data));
     },
   },

@@ -1,15 +1,17 @@
 import { FunctionComponent } from "react";
+import { useTranslation } from "react-i18next";
 import { Text, Tooltip } from "@mantine/core";
+import { msg, t } from "@/i18n";
 import { providerName } from "@/pages/Settings/Providers/list";
 
 const LABELS: Record<Subtitle.OriginKind, string> = {
-  downloaded: "Downloaded",
-  translated: "Translated",
-  generated: "Generated from audio",
-  extracted: "Extracted",
-  uploaded: "Uploaded",
-  embedded: "In the video file",
-  unknown: "Unknown origin",
+  downloaded: msg("Downloaded"),
+  translated: msg("Translated"),
+  generated: msg("Generated from audio"),
+  extracted: msg("Extracted"),
+  uploaded: msg("Uploaded"),
+  embedded: msg("In the video file"),
+  unknown: msg("Unknown origin"),
 };
 
 const TRANSLATORS: Record<string, string> = {
@@ -36,9 +38,9 @@ const describe = ({
 }: Subtitle.Origin) => {
   const parts = [
     provider && providerName(provider),
-    score === null ? null : `${score}% match`,
+    score === null ? null : t("{{score}}% match", { score }),
     translator && (TRANSLATORS[translator] ?? translator),
-    sourceLanguage && `from ${sourceLanguage}`,
+    sourceLanguage && t("from {{language}}", { language: sourceLanguage }),
     engine && (ENGINES[engine] ?? engine),
   ];
 
@@ -51,6 +53,8 @@ interface Props {
 
 // Where a subtitle came from, in words, with the details in a tooltip.
 const SubtitleOrigin: FunctionComponent<Props> = ({ origin }) => {
+  const { t } = useTranslation();
+
   if (!origin) {
     return null;
   }
@@ -64,7 +68,7 @@ const SubtitleOrigin: FunctionComponent<Props> = ({ origin }) => {
       events={{ hover: true, focus: true, touch: true }}
     >
       <Text span inherit tt="none">
-        {LABELS[origin.kind] ?? LABELS.unknown}
+        {t(LABELS[origin.kind] ?? LABELS.unknown)}
       </Text>
     </Tooltip>
   );

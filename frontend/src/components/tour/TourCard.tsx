@@ -1,4 +1,5 @@
 import { FunctionComponent, RefObject } from "react";
+import { useTranslation } from "react-i18next";
 import {
   Alert,
   Button,
@@ -50,6 +51,8 @@ const TourCard: FunctionComponent<TourCardProps> = ({
   onNext,
   onPrevious,
 }) => {
+  const { t } = useTranslation();
+
   return (
     <div ref={cardRef} tabIndex={-1} className={styles.card}>
       <div ref={bodyRef} className={styles.cardBody}>
@@ -73,7 +76,10 @@ const TourCard: FunctionComponent<TourCardProps> = ({
               )}
               <div style={{ minWidth: 0 }}>
                 <Text size="xs" c="dimmed" fw={600} tt="uppercase">
-                  Step {stepNumber} of {totalSteps}
+                  {t("Step {{step}} of {{total}}", {
+                    step: stepNumber,
+                    total: totalSteps,
+                  })}
                 </Text>
                 <Title order={4} data-testid="onboarding-tour-title">
                   {step.title}
@@ -81,7 +87,7 @@ const TourCard: FunctionComponent<TourCardProps> = ({
               </div>
             </Group>
             <CloseButton
-              aria-label="Close tour"
+              aria-label={t("Close tour")}
               onClick={onFinish}
             ></CloseButton>
           </Group>
@@ -89,7 +95,7 @@ const TourCard: FunctionComponent<TourCardProps> = ({
             value={(stepNumber / totalSteps) * 100}
             size="sm"
             radius="xl"
-            aria-label="Tour progress"
+            aria-label={t("Tour progress")}
           ></Progress>
           {isBlocked && step.blockedMessage !== undefined && (
             <Alert
@@ -118,7 +124,7 @@ const TourCard: FunctionComponent<TourCardProps> = ({
             styles={{ root: { paddingInline: 0 } }}
             onClick={onFinish}
           >
-            Skip tour
+            {t("Skip tour")}
           </Button>
           <Group gap="xs">
             <Button
@@ -128,7 +134,7 @@ const TourCard: FunctionComponent<TourCardProps> = ({
               onClick={onPrevious}
               leftSection={<FontAwesomeIcon icon={faArrowLeft} />}
             >
-              Back
+              {t("Back")}
             </Button>
             {step.optional === true && (
               <Button
@@ -138,7 +144,7 @@ const TourCard: FunctionComponent<TourCardProps> = ({
                 onClick={onNext}
                 rightSection={<FontAwesomeIcon icon={faArrowRight} />}
               >
-                Skip this step
+                {t("Skip this step")}
               </Button>
             )}
             {!hasAction && (
@@ -152,7 +158,7 @@ const TourCard: FunctionComponent<TourCardProps> = ({
                   />
                 }
               >
-                {isLastStep ? "Finish" : "Next"}
+                {isLastStep ? t("Finish") : t("Next")}
               </Button>
             )}
           </Group>

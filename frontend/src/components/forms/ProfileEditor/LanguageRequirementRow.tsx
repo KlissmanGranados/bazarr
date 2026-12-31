@@ -1,4 +1,5 @@
 import { FunctionComponent } from "react";
+import { useTranslation } from "react-i18next";
 import { Select, Stack, Text } from "@mantine/core";
 import { faBullseye, faTrash } from "@fortawesome/free-solid-svg-icons";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
@@ -11,6 +12,7 @@ import {
   subtitleTypePatch,
   subtitleTypeValue,
 } from "@/components/forms/profileOptions";
+import { useTranslatedOptions } from "@/i18n";
 import styles from "./ProfileEditor.module.scss";
 
 export interface LanguageOption {
@@ -43,23 +45,27 @@ const LanguageRequirementRow: FunctionComponent<
   onRemove,
   onToggleCutoff,
 }) => {
+  const { t } = useTranslation();
+  const types = useTranslatedOptions(subtitlesTypeOptions);
+  const inclusions = useTranslatedOptions(inclusionOptions);
+
   return (
     <Stack gap={4}>
       <div className={styles.row}>
         <Select
           id={`profile-language-${item.id}`}
-          aria-label="Language"
+          aria-label={t("Language")}
           searchable
-          placeholder="Select a language"
+          placeholder={t("Select a language")}
           data={languageData}
           value={item.language.length > 0 ? item.language : null}
           error={error}
           onChange={(value) => onChange({ language: value ?? "" })}
         ></Select>
         <Select
-          aria-label="Subtitle type"
+          aria-label={t("Subtitle type")}
           allowDeselect={false}
-          data={subtitlesTypeOptions}
+          data={types}
           value={subtitleTypeValue(item)}
           onChange={(value) => {
             if (value) {
@@ -68,9 +74,9 @@ const LanguageRequirementRow: FunctionComponent<
           }}
         ></Select>
         <Select
-          aria-label="Search only when"
+          aria-label={t("Search only when")}
           allowDeselect={false}
-          data={inclusionOptions}
+          data={inclusions}
           value={inclusionValue(item)}
           onChange={(value) => {
             if (value) {
@@ -83,8 +89,10 @@ const LanguageRequirementRow: FunctionComponent<
             <Action
               label={
                 isCutoff
-                  ? `Stop searching after ${languageName}`
-                  : `Stop searching when ${languageName} is found`
+                  ? t("Stop searching after {{name}}", { name: languageName })
+                  : t("Stop searching when {{name}} is found", {
+                      name: languageName,
+                    })
               }
               icon={faBullseye}
               className={styles.touchAction}
@@ -94,7 +102,7 @@ const LanguageRequirementRow: FunctionComponent<
             ></Action>
           )}
           <Action
-            label={`Remove ${languageName}`}
+            label={t("Remove {{name}}", { name: languageName })}
             icon={faTrash}
             c="danger"
             className={styles.touchAction}
@@ -110,7 +118,7 @@ const LanguageRequirementRow: FunctionComponent<
       {isCutoff && (
         <Text size="xs" className={styles.cutoffHint}>
           <FontAwesomeIcon icon={faBullseye} />
-          Stops searching once this language is found.
+          {t("Stops searching once this language is found.")}
         </Text>
       )}
     </Stack>

@@ -1,3 +1,4 @@
+import { msg } from "@/i18n";
 import {
   flowSteps,
   groupNames,
@@ -21,7 +22,7 @@ export const LANE_STEP: Record<FlowStatus.Lane, FlowStatus.Step> = {
   whisper: "audio",
 };
 
-const UNKNOWN_STEP = { label: "Subtitle flow", color: "gray" };
+const UNKNOWN_STEP = { label: msg("Subtitle flow"), color: "gray" };
 
 /** Name, color and group of a step, in the words of the Subtitle flow screen. */
 export const stepOf = (

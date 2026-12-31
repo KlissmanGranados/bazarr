@@ -5,6 +5,7 @@ import {
   divisorMinute,
   divisorSecond,
   formatTime,
+  timeAgoFormatter,
 } from "./time";
 
 describe("formatTime", () => {
@@ -57,5 +58,18 @@ describe("formatTime", () => {
     ]);
 
     expect(formattedTime).toBe("0d 00:00:00");
+  });
+});
+
+describe("timeAgoFormatter", () => {
+  it("keeps the library's wording in English", () => {
+    expect(timeAgoFormatter("en")).toBeUndefined();
+  });
+
+  it("words past and future times in Spanish", () => {
+    const format = timeAgoFormatter("es");
+
+    expect(format?.(2, "hour", "ago")).toBe("hace 2 horas");
+    expect(format?.(1, "minute", "from now")).toBe("dentro de 1 minuto");
   });
 });

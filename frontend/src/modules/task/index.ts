@@ -1,4 +1,5 @@
 import { uniqueId } from "lodash";
+import { t } from "@/i18n";
 import { LOG } from "@/utilities/console";
 
 class TaskDispatcher {
@@ -13,7 +14,7 @@ class TaskDispatcher {
   }
 
   private onBeforeUnload(e: BeforeUnloadEvent) {
-    const message = "Background tasks are still running";
+    const message = t("Background tasks are still running");
 
     if (Object.keys(this.tasks).length > 0) {
       e.preventDefault();

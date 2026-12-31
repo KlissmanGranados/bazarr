@@ -1,4 +1,5 @@
 import { FunctionComponent, ReactElement, useCallback, useMemo } from "react";
+import { useTranslation } from "react-i18next";
 import { Divider, List, Menu, MenuProps, ScrollArea } from "@mantine/core";
 import {
   faBoxOpen,
@@ -25,6 +26,8 @@ const SubtitleToolsMenu: FunctionComponent<Props> = ({
   menu,
   onAction,
 }) => {
+  const { t } = useTranslation();
+
   const { mutateAsync } = useSubtitleAction();
 
   const process = useCallback(
@@ -67,7 +70,7 @@ const SubtitleToolsMenu: FunctionComponent<Props> = ({
       <Menu.Dropdown>
         {showTools && (
           <>
-            <Menu.Label>Tools</Menu.Label>
+            <Menu.Label>{t("Tools")}</Menu.Label>
             {tools.map((tool) => (
               <Menu.Item
                 key={tool.key}
@@ -90,7 +93,7 @@ const SubtitleToolsMenu: FunctionComponent<Props> = ({
         )}
         {showEmbeddedTranslate && translationTool?.modal && (
           <>
-            <Menu.Label>Tools</Menu.Label>
+            <Menu.Label>{t("Tools")}</Menu.Label>
             <Menu.Item
               leftSection={
                 <FontAwesomeIcon icon={translationTool.icon}></FontAwesomeIcon>
@@ -105,7 +108,7 @@ const SubtitleToolsMenu: FunctionComponent<Props> = ({
           </>
         )}
         {(showSearch || showExtract || showDelete) && (
-          <Menu.Label>Actions</Menu.Label>
+          <Menu.Label>{t("Actions")}</Menu.Label>
         )}
         {showSearch && (
           <Menu.Item
@@ -115,7 +118,7 @@ const SubtitleToolsMenu: FunctionComponent<Props> = ({
               onAction?.("search");
             }}
           >
-            Search
+            {t("Search")}
           </Menu.Item>
         )}
         {showExtract && (
@@ -125,7 +128,7 @@ const SubtitleToolsMenu: FunctionComponent<Props> = ({
               process("extract", "Extract");
             }}
           >
-            Extract
+            {t("Extract")}
           </Menu.Item>
         )}
         {showDelete && (
@@ -136,7 +139,7 @@ const SubtitleToolsMenu: FunctionComponent<Props> = ({
             leftSection={<FontAwesomeIcon icon={faTrash}></FontAwesomeIcon>}
             onClick={() => {
               modals.openConfirmModal({
-                title: "The following subtitles will be deleted",
+                title: t("The following subtitles will be deleted"),
                 size: "lg",
                 children: (
                   <ScrollArea style={{ maxHeight: "20rem" }}>
@@ -152,12 +155,12 @@ const SubtitleToolsMenu: FunctionComponent<Props> = ({
                 onConfirm: () => {
                   onAction?.("delete");
                 },
-                labels: { confirm: "Delete", cancel: "Cancel" },
+                labels: { confirm: t("Delete"), cancel: t("Cancel") },
                 confirmProps: { color: "danger" },
               });
             }}
           >
-            Delete...
+            {t("Delete...")}
           </Menu.Item>
         )}
       </Menu.Dropdown>
