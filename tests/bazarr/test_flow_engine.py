@@ -8,7 +8,7 @@ import pytest
 
 from app import config as app_config
 from app.config import settings
-from app.jobs_queue import JobsQueue
+from app.jobs_queue import JobCanceled, JobsQueue
 from subtitles.tools import pipeline, pipeline_status
 from subtitles.tools.translate.auto_translate import EmbeddedSubtitleTrack
 
@@ -29,6 +29,7 @@ class FlowRun:
         self.online = set()  # languages the providers have
         self.transcription = (SRT, 'ja')
         self.translation_error = None
+        self.broken = {}  # call kind -> error raised instead of answering
         self.calls = []
         self.jobs = []
         self.results = []
@@ -74,14 +75,17 @@ class FlowRun:
 
     def _extract(self, _video, track, lang_code2=None, job_id=None):
         self.calls.append(('extract', lang_code2))
+        self._break('extract')
         return self.write(f'{lang_code2}.srt')
 
     def _search(self, media_type, media_id, video_path, lang_code2, metadata, job_id=None):
         self.calls.append(('online', lang_code2))
+        self._break('online')
         return self.write(f'{lang_code2}.srt') if lang_code2 in self.online else None
 
     def _transcribe(self, **_kwargs):
         self.calls.append(('transcribe',))
+        self._break('transcribe')
         return self.transcription
 
     def _translate(self, **kwargs):
@@ -89,6 +93,10 @@ class FlowRun:
         if self.translation_error:
             raise self.translation_error
         return self.write(f"Translated.{kwargs['to_lang']}.srt")
+
+    def _break(self, kind):
+        if kind in self.broken:
+            raise self.broken[kind]
 
     def _feed(self, **job):
         self.jobs.append(job)
@@ -329,6 +337,107 @@ def test_a_step_disabled_while_the_audio_job_waited_is_not_run(flow):
 
     assert ('transcribe',) not in flow.calls
     assert len(flow.jobs) == 2
+
+
+# --- failing steps ---------------------------------------------------------------------------------------------
+
+def test_a_failing_audio_step_goes_on_with_translate_and_still_fails(flow):
+    flow.configure(order=['existing', 'search', 'audio', 'translate'])
+    flow.broken = {'transcribe': RuntimeError('engine down')}
+    # the source shows up after the job was queued, so only the translate step can use it
+    original = flow._transcribe
+
+    def transcribe_after_a_source_appears(**kwargs):
+        flow.write('en.srt')
+        return original(**kwargs)
+
+    flow.monkeypatch.setattr(pipeline, '_transcribe_with_whisper_service', transcribe_after_a_source_appears)
+
+    flow.run()
+
+    assert flow.queued == [SEARCH_JOB, AUDIO_JOB, translate_job('en')]
+    assert flow.errors == [flow.broken['transcribe']]
+    assert flow.outcome['status'] == 'completed'
+
+
+@pytest.mark.parametrize('broken, order, expected_jobs', [
+    ('extract', ['existing', 'search', 'translate', 'audio'], [SEARCH_JOB]),
+    ('online', ['search', 'existing', 'translate', 'audio'], [SEARCH_JOB]),
+    ('translate', ['translate', 'search', 'existing', 'audio'], [SEARCH_JOB, translate_job('en')]),
+    ('transcribe', ['audio', 'existing', 'search', 'translate'], [AUDIO_JOB, SEARCH_JOB]),
+])
+def test_every_failing_step_leaves_a_no_result_outcome(flow, broken, order, expected_jobs):
+    failing_step = order[0]
+    # only the failing step and the ones needed to reach the end are enabled
+    flow.configure(order=order, disabled=[] if broken == 'transcribe' else [s for s in STEPS if s != failing_step])
+    error = RuntimeError(f'{broken} failed')
+    flow.broken = {broken: error}
+    flow.embedded = {'es'} if broken == 'extract' else set()
+    if broken == 'translate':
+        flow.write('en.srt')
+        flow.translation_error = error
+
+    flow.run()
+
+    assert flow.queued == expected_jobs
+    assert flow.errors == [error]
+    assert flow.outcome['status'] == ('no_source' if broken == 'transcribe' else 'no_result')
+
+
+def test_a_failing_step_runs_the_next_one_in_the_same_job(flow):
+    flow.broken = {'extract': RuntimeError('unreadable')}
+    flow.embedded = {'es'}
+    flow.online = {'es'}
+
+    flow.run()
+
+    assert flow.queued == [SEARCH_JOB]
+    assert flow.online_calls == ['es']
+    assert flow.errors == [flow.broken['extract']]
+    assert flow.outcome['status'] == 'resolved'
+
+
+@pytest.mark.parametrize('broken, order', [
+    ('online', ['search', 'existing', 'translate', 'audio']),
+    ('transcribe', ['audio', 'existing', 'search', 'translate']),
+    ('translate', ['translate', 'search', 'existing', 'audio']),
+])
+def test_cancel_wins_over_a_step_error(flow, broken, order):
+    flow.configure(order=order)
+    flow.write('en.srt')
+
+    def cancel_then_fail(*_args, **_kwargs):
+        flow.monkeypatch.setattr(pipeline.jobs_queue, 'is_cancel_requested', lambda _job_id: True)
+        raise RuntimeError('failed while canceling')
+
+    target = {'online': '_search_online_without_whisper', 'transcribe': '_transcribe_with_whisper_service',
+              'translate': 'translate_subtitles_file'}[broken]
+    flow.monkeypatch.setattr(pipeline, target, cancel_then_fail)
+    pipeline.enqueue_subtitle_pipeline('episode', 1, target_languages=['es'])
+    if broken == 'translate':
+        pipeline.run_pipeline_search_stage(**flow.jobs[0]['kwargs'], job_id=1)
+    jobs_before = len(flow.jobs)
+    job = flow.jobs[-1]
+
+    with pytest.raises(JobCanceled):
+        getattr(pipeline, job['func'])(**job['kwargs'], job_id=jobs_before)
+
+    assert len(flow.jobs) == jobs_before
+
+
+def test_a_cancel_requested_during_a_step_queues_no_following_job(flow):
+    flow.configure(order=['existing', 'search', 'audio', 'translate'])
+
+    def cancel_and_find_nothing(**_kwargs):
+        flow.monkeypatch.setattr(pipeline.jobs_queue, 'is_cancel_requested', lambda _job_id: True)
+
+    flow.monkeypatch.setattr(pipeline, '_search_online_without_whisper', cancel_and_find_nothing)
+    pipeline.enqueue_subtitle_pipeline('episode', 1, target_languages=['es'])
+
+    with pytest.raises(JobCanceled):
+        pipeline.run_pipeline_search_stage(**flow.jobs[0]['kwargs'], job_id=1)
+
+    assert len(flow.jobs) == 1
 
 
 # --- timing sync -----------------------------------------------------------------------------------------------

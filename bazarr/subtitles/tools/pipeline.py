@@ -639,6 +639,7 @@ class _FlowRun:
     done: list = field(default_factory=list)
     resolved: list = field(default_factory=list)
     last_step: Optional[str] = None
+    error: Optional[Exception] = None
 
     @property
     def label(self) -> str:
@@ -656,6 +657,30 @@ def _enter_step(run: _FlowRun, step: str) -> None:
     job = jobs_queue.get_job(run.job_id)
     if job is not None:
         job.flow_step = step
+
+
+def _attempt(run: _FlowRun, work):
+    """Run the work of one step and return its value, or None when it failed.
+
+    A failing step did not produce the subtitle: the flow goes on and the job reports the first error at its end. A
+    requested cancel wins over the error.
+    """
+    try:
+        return work()
+    except JobCanceled:
+        raise
+    except Exception as exc:
+        jobs_queue.raise_if_cancel_requested(run.job_id)
+        logger.warning('Subtitle flow step %s failed for %s: %s', run.last_step, run.video_path, exc)
+        run.error = run.error or exc
+        return None
+
+
+def _job_result(run: _FlowRun, result: dict) -> dict:
+    """Attach the step error, which the job raises once its outcome is recorded."""
+    if run.error is not None:
+        result['error'] = run.error
+    return result
 
 
 def _resolve_targets(media_type: str, media_id: int, target_languages: Optional[Iterable[str]]) -> list[str]:
@@ -767,6 +792,7 @@ def _resolve_translation_source(run: _FlowRun, targets: list[str]) -> Optional[t
 
 def _enqueue_flow_job(run: _FlowRun, job_name: str, func: str, kwargs: dict, lane: str, step: str,
                       wait_for_sync: bool = True) -> None:
+    jobs_queue.raise_if_cancel_requested(run.job_id)
     jobs_queue.feed_jobs_pending_queue(
         job_name=job_name,
         module='subtitles.tools.pipeline',
@@ -817,7 +843,7 @@ def _continue_flow(run: _FlowRun, targets: list[str], lane: str) -> dict:
         if step == 'translate':
             # The source is resolved here so the translation job knows which file it consumes.
             _enter_step(run, step)
-            source = _resolve_translation_source(run, targets)
+            source = _attempt(run, lambda: _resolve_translation_source(run, targets))
             run.done.append(step)
             if source:
                 _enqueue_translation(run, source[0], source[1], targets, step, flow_config.waits_for_sync(step))
@@ -834,12 +860,14 @@ def _continue_flow(run: _FlowRun, targets: list[str], lane: str) -> dict:
             )
             return {'status': 'queued_search', 'resolved': run.resolved, 'next_stage': 'search'}
         _enter_step(run, step)
-        targets = _SEARCH_LANE_STEPS[step](run, targets)
+        remaining = _attempt(run, lambda: _SEARCH_LANE_STEPS[step](run, targets))
+        # A step that failed halfway may still have produced some of the targets
+        targets = _drop_targets_on_disk(run, targets) if remaining is None else remaining
         run.done.append(step)
 
     if not targets:
         status = 'resolved'
-    elif lane == 'search' and flow_config.effective_order():
+    elif run.error is None and lane == 'search' and flow_config.effective_order():
         status = 'no_source'
     else:
         status = 'no_result'
@@ -906,11 +934,15 @@ def trigger_subtitle_pipeline_on_import(media_type: str, media_id: int, is_signa
 
 
 def _records_outcome(default_step: str):
-    """Record each job result for the per-media flow status; a status-store failure never breaks the job."""
+    """Record each job result for the per-media flow status; a status-store failure never breaks the job.
+
+    A step error carried by the result is raised afterwards, so the queue reports the job as failed.
+    """
     def decorator(func):
         @functools.wraps(func)
         def wrapper(media_type, media_id, *args, **kwargs):
             result = func(media_type, media_id, *args, **kwargs)
+            error = result.pop('error', None)
             try:
                 from subtitles.tools import pipeline_status
                 pipeline_status.record_stage_outcome(media_type, media_id, result.get('step') or default_step,
@@ -918,6 +950,8 @@ def _records_outcome(default_step: str):
             except Exception:
                 logger.debug('Could not record %s step outcome for %s %s', default_step, media_type, media_id,
                              exc_info=True)
+            if error is not None:
+                raise error
             return result
         return wrapper
     return decorator
@@ -947,7 +981,7 @@ def run_pipeline_search_stage(
 
     result = _continue_flow(run, _drop_targets_on_disk(run, targets), 'search')
     result['step'] = run.last_step
-    return result
+    return _job_result(run, result)
 
 
 def _whisper_path_for(video_path: str, lang_code2: str) -> str:
@@ -1049,16 +1083,19 @@ def run_pipeline_whisper_stage(
     failure = 'no_result'
     if not queued_by_flow or 'audio' in order:
         _enter_step(run, 'audio')
-        whisper_path, lang_code2, failure = _transcribe_and_persist(run, targets)
+        transcription = _attempt(run, lambda: _transcribe_and_persist(run, targets))
+        whisper_path, lang_code2, failure = transcription or (None, None, 'no_result')
     else:
         whisper_path, lang_code2 = None, None
     run.done.append('audio')
 
     if not whisper_path:
+        if run.error is not None:
+            targets = _drop_targets_on_disk(run, targets)
         result = _continue_flow(run, targets, 'whisper')
-        if not result['status'].startswith('queued_'):
+        if targets and not result['status'].startswith('queued_'):
             result.update(status=failure, step='audio')
-        return {**result, 'whisper_path': None}
+        return _job_result(run, {**result, 'whisper_path': None})
 
     _report_whisper_progress(job_id, 100, 'Subtitle saved')
     pending_translate_targets = [t for t in targets if t != lang_code2]
@@ -1109,9 +1146,9 @@ def run_pipeline_translate_stage(
     produced: list[str] = []
     missing = [target for target in _drop_targets_on_disk(run, _normalize_target_list(target_languages))
                if target != source_lang]
-    failure = None
-    try:
-        for target in list(missing) if source_available else []:
+
+    def translate_missing():
+        for target in list(missing):
             jobs_queue.raise_if_cancel_requested(job_id)
             result = translate_subtitles_file(
                 video_path=video_path,
@@ -1131,18 +1168,12 @@ def run_pipeline_translate_stage(
             missing.remove(target)
             if isinstance(result, str) and result:
                 produced.append(result)
-    except JobCanceled:
-        raise
-    except Exception as exc:
-        if flow_done is None:
-            raise
-        failure = exc
 
-    status = 'completed' if source_available else 'missing_source'
+    status = 'missing_source'
+    if source_available:
+        run.last_step = 'translate'
+        _attempt(run, translate_missing)
+        status = 'completed' if run.error is None else 'no_result'
     if missing and flow_done is not None:
-        following = _continue_flow(run, missing, 'translate')
-        status = following['status']
-    if failure is not None:
-        # The following steps are queued; this job still shows as failed.
-        raise failure
-    return {'status': status, 'produced': produced}
+        status = _continue_flow(run, missing, 'translate')['status']
+    return _job_result(run, {'status': status, 'produced': produced})
