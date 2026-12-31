@@ -54,6 +54,7 @@ const FlowScreen: FunctionComponent = () => {
             <EditorPane
               parts={parts}
               selected={selected}
+              warnings={warnings}
               onSelect={setSelected}
             />
           ) : (

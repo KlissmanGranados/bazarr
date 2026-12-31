@@ -1519,12 +1519,17 @@ describe("Subtitle flow warnings and sync text", () => {
     "Translate is off: there is no second round, so only a subtitle in the wanted language is used. Generate from audio helps only when the audio is in that language.";
 
   it.each(["translate", "audio"])(
-    "marks the steps and repeats no text with the %s editor open",
+    "says it once, in the open %s editor, and marks the steps",
     (step) => {
       openAt(step);
       renderPage({ flow: { translate_enabled: false } });
 
-      expect(screen.queryByText(off)).not.toBeInTheDocument();
+      // The summary is not on screen while an editor is open, so the editor
+      // of a step the warning is about carries its text.
+      expect(screen.getAllByText(off)).toHaveLength(1);
+      expect(
+        within(screen.getByTestId("flow-editor")).getByText(off),
+      ).toBeInTheDocument();
       expect(
         card("translate").getByRole("img", { name: off }),
       ).toBeInTheDocument();

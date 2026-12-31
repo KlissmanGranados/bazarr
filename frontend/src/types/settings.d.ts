@@ -25,7 +25,6 @@ interface Settings {
   betaseries: Settings.Betaseries;
   titlovi: Settings.Titlovi;
   ktuvit: Settings.Ktuvit;
-  notifications: Settings.Notifications;
 }
 
 declare namespace Settings {
@@ -155,16 +154,6 @@ declare namespace Settings {
 
   interface Analytic {
     enabled: boolean;
-  }
-
-  interface Notifications {
-    providers: NotificationInfo[];
-  }
-
-  interface NotificationInfo {
-    enabled: boolean;
-    name: string;
-    url: string | null;
   }
 
   // Sonarr / Radarr
