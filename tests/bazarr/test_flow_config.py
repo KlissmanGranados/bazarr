@@ -119,16 +119,6 @@ def test_validation_accepts_flows_without_an_active_cycle(flow_config, flow):
     assert flow_config.group_validation_errors('obtain', flow) == []
 
 
-@pytest.mark.parametrize('flow, sync_on, held', [
-    (_flow(translate=['sync']), True, True),
-    (_flow(translate=['fixes']), True, False),
-    (_flow(translate=['sync']), False, True),  # a download is synchronized by its own setting
-    (_flow(process=['translate', 'sync', 'fixes'], translate=['sync']), True, False),  # Translate is first
-])
-def test_what_holds_a_translation(flow_config, flow, sync_on, held):
-    assert flow_config.holds_translation_for_sync(flow | {'sync_enabled': sync_on}) is held
-
-
 # --- settings save ---------------------------------------------------------------------------------------------
 
 @pytest.fixture

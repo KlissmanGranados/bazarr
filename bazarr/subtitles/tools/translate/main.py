@@ -138,7 +138,10 @@ def _file_state(path):
 
 def translate_subtitles_file(video_path, source_srt_file, from_lang, to_lang, forced, hi,
                              media_type, sonarr_series_id, sonarr_episode_id, radarr_id, metadata,
-                             original_format=False, job_id=None):
+                             original_format=False, job_id=None, hold=None):
+    """``hold`` is given by the subtitle flow, which may still process the translated file: it is offered the
+    post-translation command and the event, and when it takes them they are not run here.
+    """
     # add_job_from_function binds caller locals directly to this signature, so no local variables may exist first.
     if not job_id:
         jobs_queue.add_job_from_function(
@@ -244,7 +247,7 @@ def translate_subtitles_file(video_path, source_srt_file, from_lang, to_lang, fo
             raise RuntimeError(f"All translation providers failed for {source_srt_file}: {'; '.join(errors)}")
 
         logging.debug(f'BAZARR saved translated subtitles to {dest_srt_file}')
-        run_post_translation_hook(
+        hook = dict(
             video_path=video_path,
             dest_srt_file=dest_srt_file,
             from_lang=from_lang,
@@ -256,17 +259,21 @@ def translate_subtitles_file(video_path, source_srt_file, from_lang, to_lang, fo
             sonarr_series_id=sonarr_series_id,
             sonarr_episode_id=sonarr_episode_id,
             radarr_id=radarr_id,
-            metadata=metadata,
         )
+        event = None
         if written:
             # The values the post-translation command gets
             audio_language, audio_code2, audio_code3 = extract_audio_language_info(metadata)
-            publish('subtitle.translated', media_type, sonarr_episode_id if media_type != 'movie' else radarr_id,
-                    video_path=video_path, subtitle_path=dest_srt_file, language=orig_to_lang, hi=bool(hi),
-                    forced=bool(forced), service=used_translator,
-                    score=getattr(settings.translator, 'default_score', 50),
-                    extra={'episode_language': audio_language, 'episode_language_code2': audio_code2,
-                           'episode_language_code3': audio_code3})
+            event = dict(video_path=video_path, subtitle_path=dest_srt_file, language=orig_to_lang, hi=bool(hi),
+                         forced=bool(forced), service=used_translator,
+                         score=getattr(settings.translator, 'default_score', 50),
+                         extra={'episode_language': audio_language, 'episode_language_code2': audio_code2,
+                                'episode_language_code3': audio_code3})
+        if not (hold and hold(dest_srt_file, written, hook, event)):
+            run_post_translation_hook(metadata=metadata, **hook)
+            if event:
+                publish('subtitle.translated', media_type, sonarr_episode_id if media_type != 'movie' else radarr_id,
+                        **event)
         if metadata is not None:
             from api.subtitles.subtitles import postprocess_subtitles
             # Manual API translations include metadata for library refresh; automated fallback

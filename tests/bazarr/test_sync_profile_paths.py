@@ -437,7 +437,7 @@ def test_sync_subtitles_handles_malformed_percent_score(monkeypatch):
         def sync(self, **kwargs):
             sync_calls.append(kwargs)
 
-    monkeypatch.setattr(subtitle_sync.settings.subsync, "use_subsync", True)
+    monkeypatch.setattr(subtitle_sync.settings.flow, "sync_enabled", True)
     monkeypatch.setattr(subtitle_sync.settings.subsync, "use_subsync_movie_threshold", True)
     monkeypatch.setattr(subtitle_sync.settings.subsync, "subsync_movie_threshold", "80")
     monkeypatch.setattr(subtitle_sync, "_create_subsyncer", SubSyncer)
@@ -473,7 +473,7 @@ def test_sync_subtitles_falls_back_for_invalid_threshold(monkeypatch):
         def sync(self, **kwargs):
             sync_calls.append(kwargs)
 
-    monkeypatch.setattr(subtitle_sync.settings.subsync, "use_subsync", True)
+    monkeypatch.setattr(subtitle_sync.settings.flow, "sync_enabled", True)
     monkeypatch.setattr(subtitle_sync.settings.subsync, "use_subsync_movie_threshold", True)
     monkeypatch.setattr(subtitle_sync.settings.subsync, "subsync_movie_threshold", "abc")
     monkeypatch.setattr(subtitle_sync, "_create_subsyncer", SubSyncer)
@@ -508,7 +508,7 @@ def test_sync_subtitles_reads_default_sync_options_at_call_time(monkeypatch):
         def sync(self, **kwargs):
             sync_calls.append(kwargs)
 
-    monkeypatch.setattr(subtitle_sync.settings.subsync, "use_subsync", True)
+    monkeypatch.setattr(subtitle_sync.settings.flow, "sync_enabled", True)
     monkeypatch.setattr(subtitle_sync.settings.subsync, "use_subsync_movie_threshold", False)
     monkeypatch.setattr(subtitle_sync.settings.subsync, "max_offset_seconds", 42)
     monkeypatch.setattr(subtitle_sync.settings.subsync, "gss", True)

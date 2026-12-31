@@ -120,7 +120,7 @@ def manual_upload_subtitle(path, language, forced, hi, media_type, subtitle, fil
 
     sub = Subtitle(
         lang_obj,
-        mods=get_array_from(settings.general.subzero_mods),
+        mods=get_array_from(settings.general.subzero_mods) if settings.flow.fixes_enabled else [],
         original_format=use_original_format
     )
 

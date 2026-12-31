@@ -219,7 +219,7 @@ def test_sync_queued_from_a_function_is_recognized(monkeypatch):
     from subtitles import sync as sync_module
 
     q = _make_queue(monkeypatch)
-    monkeypatch.setitem(settings.subsync, 'use_subsync', True)
+    monkeypatch.setitem(settings.flow, 'sync_enabled', True)
     monkeypatch.setattr(sync_module, 'jobs_queue', q)
     sync_module.sync_subtitles(video_path='/x/V.mkv', srt_path='/x/V.en.srt', srt_lang='en', forced=False, hi=False,
                                percent_score=80, sonarr_episode_id=1)

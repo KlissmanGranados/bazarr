@@ -199,7 +199,7 @@ def manual_download_subtitle(path, audio_language, hi, forced, subtitle, provide
     if use_original_format in (1, "1", "True", True):
         subtitle.use_original_format = True
 
-    subtitle.mods = get_array_from(settings.general.subzero_mods)
+    subtitle.mods = get_array_from(settings.general.subzero_mods) if settings.flow.fixes_enabled else []
     video = get_video(force_unicode(path), title, sceneName, providers={provider}, media_type=media_type)
     if video:
         try:

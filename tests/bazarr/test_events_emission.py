@@ -34,7 +34,7 @@ def quiet_processing(monkeypatch, tmp_path, media_records):
                        ("postprocessing_cmd", '"cmd" "{{directory}}" "{{episode}}" "{{subtitles}}"'),
                        ("use_plex", False), ("use_jellyfin", False), ("chmod_enabled", False)):
         monkeypatch.setitem(settings.general, key, value)
-    monkeypatch.setitem(settings.subsync, "use_subsync", False)
+    monkeypatch.setitem(settings.flow, "sync_enabled", False)
     monkeypatch.setattr(processing, "postprocessing", lambda args, path: commands.append(args))
     for name in ("notify_sonarr", "notify_radarr", "event_stream"):
         monkeypatch.setattr(processing, name, lambda *a, **kw: None)
@@ -159,7 +159,7 @@ def test_processing_a_manual_pick_marks_its_sync_as_manual(quiet_processing, mon
     from subtitles import processing
 
     syncs = []
-    monkeypatch.setitem(settings.subsync, "use_subsync", True)
+    monkeypatch.setitem(settings.flow, "sync_enabled", True)
     monkeypatch.setattr(processing, "_defaul_sync_checker", lambda _s: True)
     monkeypatch.setattr("subtitles.sync.sync_subtitles", lambda **kw: syncs.append(kw))
 

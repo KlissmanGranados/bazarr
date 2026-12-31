@@ -38,6 +38,8 @@ class SubSyncer:
             self.vad = 'subs_then_webrtc'
         self.log_dir_path = os.path.join(args.config_dir, 'log')
         self.sync_result = None
+        # Why the engine could not do its work; an alignment it rejects is not a failure
+        self.error = None
         self.job_id = None
 
     @staticmethod
@@ -202,6 +204,7 @@ class SubSyncer:
         self.reference = video_path
         self.srtin = srt_path
         self.sync_result = None
+        self.error = None
 
         if self.srtin.casefold().endswith('.ass'):
             # try to preserve the original subtitle style
@@ -216,6 +219,7 @@ class SubSyncer:
         ffprobe_exe = get_binary('ffprobe')
         if not ffprobe_exe:
             logging.debug('BAZARR FFprobe not found!')
+            self.error = RuntimeError('FFprobe not found')
             return
         else:
             logging.debug('BAZARR FFprobe used is %s', ffprobe_exe)
@@ -223,6 +227,7 @@ class SubSyncer:
         ffmpeg_exe = get_binary('ffmpeg')
         if not ffmpeg_exe:
             logging.debug('BAZARR FFmpeg not found!')
+            self.error = RuntimeError('FFmpeg not found')
             return
         else:
             logging.debug('BAZARR FFmpeg used is %s', ffmpeg_exe)
@@ -304,7 +309,8 @@ class SubSyncer:
             if os.path.isfile(self.srtout):
                 os.remove(self.srtout)
             raise
-        except Exception:
+        except Exception as exc:
+            self.error = exc
             logging.exception(
                 f'BAZARR an exception occurs during the synchronization process for this subtitle file: {self.srtin}')
         else:
@@ -354,5 +360,6 @@ class SubSyncer:
                         history_log_movie(action=5, radarr_id=radarr_id, result=result)
             else:
                 logging.error(f'BAZARR unable to sync subtitles: {self.srtin}')
+                self.error = RuntimeError('the sync engine wrote no subtitle')
 
             return result

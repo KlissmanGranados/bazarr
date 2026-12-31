@@ -16,10 +16,12 @@ import requests
 from subliminal_patch.core import get_subtitle_path
 from subzero.language import Language
 
-from app.config import settings
+from app.config import get_array_from, settings
 from app.events import publish, publish_result, services
 from app.jobs_queue import JobCanceled, jobs_queue
 from subtitles.embedded import EmbeddedSubtitlesExtractionError
+from subtitles.processing import run_download_followup
+from subtitles.sync import sync_needed, sync_subtitles
 from subtitles.tools import antigravity_cli, antigravity_transcriber, flow_config, groq_transcriber
 from languages.get_languages import alpha2_from_alpha3, alpha3_from_alpha2
 from subtitles.tools.translate.auto_translate import (
@@ -33,6 +35,8 @@ from subtitles.tools.translate.auto_translate import (
     has_target_subtitle,
     parse_auto_translate_pairs,
 )
+from subtitles.tools.mods import subtitles_apply_mods
+from subtitles.tools.translate.core.post_translation import run_post_translation_hook
 from subtitles.tools.translate.core.translator_utils import convert_language_codes
 from subtitles.tools.translate.main import (
     resolve_whisper_subtitle_path,
@@ -267,6 +271,43 @@ def _local_video_and_media(media_type: str, media_id: int, video_path: str) -> d
     return {'media_type': media_type, 'media_id': int(media_id), 'video_path': video_path}
 
 
+def _reset_obtained(source: bool) -> None:
+    """Forget what the previous file left in this thread. ``source`` says the next one is one to translate from."""
+    _step_context.source = source
+    _step_context.syncable = True
+    _step_context.held = None
+    _step_context.score = None
+    _step_context.hi = None
+    _step_context.reused = False
+
+
+def _hold_needed(origin: str, media_type: str, score=None, forced: bool = False, syncable: bool = True) -> bool:
+    """Whether a Process step still has to act on a file the flow is about to write, so it is not yet announced."""
+    entry = {'origin': origin, 'score': score, 'forced': forced, 'syncable': syncable, 'new': True, 'done': [],
+             'source': getattr(_step_context, 'source', False), 'media_type': media_type}
+    order = flow_config.effective_group_order('process')
+    return any(_acts_on(step, entry, order) for step in order)
+
+
+def _acts_on(step: str, entry: dict, order: list) -> bool:
+    """Whether ``step`` of Process still has to act on an obtained file.
+
+    A file to translate from is only the file at hand until Translate. Only a file the flow wrote is modified, and
+    only a download below the threshold or a transcription (or a translation of one) is synchronized.
+    """
+    if step == 'translate' or step in entry['done']:
+        return False
+    if entry['source'] and 'translate' in order and order.index(step) > order.index('translate'):
+        return False
+    if step == 'fixes':
+        return entry['new'] and any(get_array_from(settings.general.subzero_mods))
+    if entry['forced'] or not entry['syncable']:
+        return False
+    if entry['origin'] == 'audio':
+        return True
+    return entry['origin'] == 'downloaded' and sync_needed(entry['score'] or 0, entry['media_type'] == 'episode')
+
+
 def extract_and_persist_embedded_subtitle(
     video_path: str,
     track: EmbeddedSubtitleTrack,
@@ -306,8 +347,12 @@ def extract_and_persist_embedded_subtitle(
         os.makedirs(os.path.dirname(dest_path) or '.', exist_ok=True)
         shutil.copy2(extracted, dest_path)
     if media:
-        publish('subtitle.extracted', *media, video_path=video_path, subtitle_path=dest_path,
-                language=effective_lang, hi=bool(track.hi))
+        fields = {'video_path': video_path, 'subtitle_path': dest_path, 'language': effective_lang,
+                  'hi': bool(track.hi)}
+        if _hold_needed('extracted', media[0]):
+            _step_context.held = {'event': 'subtitle.extracted', 'fields': fields}
+        else:
+            publish('subtitle.extracted', *media, **fields)
     return dest_path
 
 
@@ -364,7 +409,8 @@ def _load_search_fields(media_type: str, media_id: int) -> Optional[dict]:
     }
 
 
-def _index_media_subtitles(media_type: str, media_id: int, result, upgrade: Optional[dict] = None) -> None:
+def _index_media_subtitles(media_type: str, media_id: int, result, upgrade: Optional[dict] = None,
+                           announce: bool = True) -> None:
     """Index a subtitle downloaded by the pipeline and record it in history, like wanted searches do.
 
     An upgrade is recorded as such (action 3, linked to the original download) and notified.
@@ -392,12 +438,17 @@ def _index_media_subtitles(media_type: str, media_id: int, result, upgrade: Opti
         ids = (int(media_id),)
         history_log_movie(action, *ids, result, **history)
 
-    publish_result('subtitle.upgraded' if upgrade else 'subtitle.downloaded', media_type, int(media_id), result)
+    if announce:
+        publish_result(_download_event(upgrade), media_type, int(media_id), result)
 
     if upgrade:
         from app.event_handler import event_stream
 
         event_stream(type='episode-history' if media_type == 'episode' else 'movie-history')
+
+
+def _download_event(upgrade: Optional[dict]) -> str:
+    return 'subtitle.upgraded' if upgrade else 'subtitle.downloaded'
 
 
 def _downloaded_subtitle_path(result, media_type: str, video_path: str) -> Optional[str]:
@@ -462,6 +513,10 @@ def _search_online_without_whisper(
         upgrade_options = {'forced_minimum_score': upgrade['minimum_score'], 'is_upgrade': True,
                            'previous_subtitles_to_delete': upgrade['previous_subtitles_path']}
 
+    def hold(percent_score, forced, syncable):
+        _step_context.syncable = syncable
+        return _hold_needed('downloaded', media_type, percent_score, forced, syncable)
+
     try:
         for result in generate_subtitles(
             video_path,
@@ -473,17 +528,33 @@ def _search_online_without_whisper(
             fields['profile_id'],
             job_id=job_id,
             attempted_languages=asked,
+            hold=hold,
             **upgrade_options,
         ):
             saved_path = _downloaded_subtitle_path(result, media_type, video_path)
             # An upgrade already replaced the file, so it is recorded even without a usable path
+            held = dict(result.deferred) if getattr(result, 'deferred', None) else None
+            recorded = False
             if saved_path or upgrade:
+                options = {'upgrade': upgrade} if upgrade else {}
+                if held:
+                    options['announce'] = False
                 try:
-                    _index_media_subtitles(media_type, int(media_id), result,
-                                           **({'upgrade': upgrade} if upgrade else {}))
+                    _index_media_subtitles(media_type, int(media_id), result, **options)
+                    recorded = True
                 except Exception:
                     logger.warning('Unable to index pipeline subtitle %s', saved_path, exc_info=True)
-                _step_context.score = (getattr(result, 'event_fields', None) or {}).get('score')
+            if held:
+                if recorded:
+                    held['event'] = _download_event(upgrade)
+                    held['fields'] = {'message': result.message, **result.event_fields}
+                if saved_path:
+                    _step_context.held = held
+                else:
+                    _announce(media_type, int(media_id), metadata, held)
+            if saved_path or upgrade:
+                fields = getattr(result, 'event_fields', None) or {}
+                _step_context.score, _step_context.hi = fields.get('score'), fields.get('hi')
                 return saved_path
     except JobCanceled:
         raise
@@ -783,6 +854,12 @@ class _FlowRun:
     lost: list = field(default_factory=list)
     # Failures of the source steps, held back while a source may still be found
     deferred: Optional[list] = None
+    # A source waiting for the Translate step: its ``path``, ``language`` and the step of the translation job
+    translation: Optional[dict] = None
+
+    def __post_init__(self):
+        # Kept for the job that stops half way, so the files it wrote are still announced
+        _step_context.run = self
 
     @property
     def label(self) -> str:
@@ -792,10 +869,170 @@ class _FlowRun:
 
 def _add_obtained(run: _FlowRun, path: str, language: Optional[str], origin: str, score=None,
                   forced: bool = False, hi: bool = False) -> None:
+    held = getattr(_step_context, 'held', None)
+    _step_context.held = None
+    # A download may be saved without the HI flag of its target (remove_HI)
+    saved_hi = getattr(_step_context, 'hi', None)
+    if origin == 'downloaded' and saved_hi is not None:
+        hi = saved_hi
     # The first note of a file says how this run got it; finding it again on disk does not change that
-    if not any(item['path'] == path for item in run.obtained):
-        run.obtained.append({'path': path, 'language': language, 'forced': forced, 'hi': hi, 'origin': origin,
-                             'score': score})
+    if any(item['path'] == path for item in run.obtained):
+        _announce(run.media_type, run.media_id, run.metadata, held)
+        return
+    # ``new``: the flow wrote it. ``done``: the Process steps that are over for it. ``held``: its command and event
+    run.obtained.append({'path': path, 'language': language, 'forced': forced, 'hi': hi, 'origin': origin,
+                         'score': score, 'syncable': getattr(_step_context, 'syncable', True),
+                         'source': getattr(_step_context, 'source', False), 'new': origin != 'disk', 'done': [],
+                         'media_type': run.media_type, **({'held': held} if held else {})})
+
+
+def _announce(media_type: str, media_id: int, metadata, held: Optional[dict]) -> None:
+    """Run the command of a file and publish its event, once Process is done with it."""
+    if not held:
+        return
+    try:
+        if 'notify' in held:
+            run_download_followup(held['command'], held['notify'])
+        if 'hook' in held:
+            run_post_translation_hook(metadata=metadata, **held['hook'])
+    except Exception:
+        logger.warning('Unable to run what follows the subtitle of %s %s', media_type, media_id, exc_info=True)
+    if held.get('event'):
+        publish(held['event'], media_type, int(media_id), **held['fields'])
+
+
+def _announce_all(media_type: str, media_id: int, entries: list, metadata=None) -> None:
+    """Announce the files still held because a chain stops: they are on disk, whatever was left to do with them.
+
+    An entry gives up what it holds, so a file is announced once however many jobs of the chain stop.
+    """
+    for entry in entries:
+        held = entry.pop('held', None)
+        if held and metadata is None and 'hook' in held:
+            try:
+                metadata = _load_media_context(media_type, int(media_id))[0]
+            except Exception:
+                logger.warning('Unable to read %s %s', media_type, media_id, exc_info=True)
+        _announce(media_type, media_id, metadata, held)
+
+
+def _announces_when_stopped(stage):
+    """A flow job that is cancelled or fails still announces the files its run wrote."""
+    @functools.wraps(stage)
+    def wrapper(media_type, media_id, *args, **kwargs):
+        _step_context.run = None
+        try:
+            return stage(media_type, media_id, *args, **kwargs)
+        except BaseException:
+            run = _step_context.run
+            _announce_all(media_type, media_id,
+                          [*(kwargs.get('flow_obtained') or []), *(run.obtained if run else [])],
+                          run.metadata if run else None)
+            raise
+        finally:
+            _step_context.run = None
+    return wrapper
+
+
+def _settle(run: _FlowRun, order: list) -> None:
+    """Announce the files no step of Process has anything left to do with."""
+    for entry in run.obtained:
+        if 'held' in entry and not any(_acts_on(step, entry, order) for step in order):
+            _announce(run.media_type, run.media_id, run.metadata, entry.pop('held'))
+
+
+def _sync_file(run: _FlowRun, entry: dict) -> bool:
+    failures = []
+    episode = run.media_type == 'episode'
+    sync_subtitles(
+        video_path=run.video_path, srt_path=entry['path'], srt_lang=entry['language'], forced=entry['forced'],
+        hi=entry['hi'], percent_score=0 if entry['origin'] == 'audio' else entry['score'] or 0, job_id=run.job_id,
+        sonarr_series_id=getattr(run.metadata, 'sonarrSeriesId', None) if episode else None,
+        sonarr_episode_id=run.media_id if episode else None, radarr_id=None if episode else run.media_id,
+        announce_modified=False, on_failure=failures.append)
+    if failures:
+        _report_step_error(failures[0], settings.subsync.engine)
+    return not failures
+
+
+def _fix_file(run: _FlowRun, entry: dict) -> bool:
+    if not subtitles_apply_mods(language=entry['language'], subtitle_path=entry['path'],
+                                mods=get_array_from(settings.general.subzero_mods), video_path=run.video_path,
+                                keep_name=True):
+        raise RuntimeError(f"{os.path.basename(entry['path'])} could not be modified")
+    return True
+
+
+_PROCESS_FILE_STEPS = {'sync': _sync_file, 'fixes': _fix_file}
+
+
+def _process(run: _FlowRun, targets: list[str], lane: str, syncing: bool = False) -> Optional[dict]:
+    """Run the Process steps left for the obtained files, in their order.
+
+    Synchronizing and translating have jobs of their own: when one is needed it is queued, carrying ``targets``, and
+    what it is waiting for is returned. None when Process is over. ``syncing`` says this is a sync job.
+    """
+    order = flow_config.effective_group_order('process')
+    _settle(run, order)
+    for step in order:
+        if step == 'translate':
+            if run.translation:
+                break
+            continue
+        entries = [entry for entry in run.obtained if _acts_on(step, entry, order) and os.path.isfile(entry['path'])]
+        if not entries:
+            continue
+        if step == 'sync' and not syncing:
+            _enqueue_sync(run, targets, lane, [entry['path'] for entry in entries])
+            return {'status': _status_while_syncing(run), 'resolved': run.resolved, 'next_stage': 'sync'}
+        _enter_step(run, step)
+        if step == 'fixes':
+            _report_whisper_progress(run.job_id, 0, 'Applying the fixes')
+        for entry in entries:
+            jobs_queue.raise_if_cancel_requested(run.job_id)
+            _attempt(run, lambda: _PROCESS_FILE_STEPS[step](run, entry), lambda done: not done)
+            jobs_queue.raise_if_cancel_requested(run.job_id)
+            entry['done'].append(step)
+            _settle(run, order)
+
+    if run.translation:
+        source, run.translation = run.translation, None
+        run.last_step = 'translate'
+        _enqueue_translation(run, source['path'], source['language'], targets, source['step'])
+        return {'status': 'queued_translate', 'resolved': run.resolved, 'next_stage': 'translate'}
+    # What is left cannot be acted on any more (its file is gone)
+    _announce_all(run.media_type, run.media_id, run.obtained, run.metadata)
+    return None
+
+
+def _obtained_status(run: _FlowRun) -> str:
+    """How the files in a wanted language were obtained; a source to translate from is not one of them."""
+    wanted = [entry for entry in run.obtained if not entry['source']]
+    if any(entry.get('translated') for entry in wanted):
+        return 'completed'
+    if any(entry['origin'] == 'audio' for entry in wanted):
+        return 'resolved_by_whisper'
+    return 'resolved'
+
+
+def _status_while_syncing(run: _FlowRun) -> str:
+    """The status of a run whose sync job is queued: what is on disk, never that it was synchronized."""
+    if any(not entry['source'] for entry in run.obtained):
+        return _obtained_status(run)
+    return 'queued_translate' if run.translation else 'no_result'
+
+
+def _enqueue_sync(run: _FlowRun, targets: list[str], lane: str, paths: list[str]) -> None:
+    _enqueue_flow_job(
+        run,
+        job_name=f'[Sync] {run.label}',
+        func='run_pipeline_sync_stage',
+        kwargs={'target_languages': list(targets), 'trigger': run.trigger, 'flow_lane': lane, 'srt_paths': paths,
+                **({'flow_translation': run.translation} if run.translation else {}),
+                **({'upgrades': run.upgrades} if run.upgrades else {})},
+        lane=None,
+        step='sync',
+    )
 
 
 def _translation_options(source_language: Optional[str], original_format: Optional[bool]) -> dict:
@@ -937,7 +1174,7 @@ def _run_existing_step(run: _FlowRun, targets: list[str]) -> list[str]:
                                                                           **({'hi': True} if hi else {}))
         if embedded_target is not None and embedded_target.hi == hi:
             run.tried.add(target)
-            _step_context.reused = False
+            _reset_obtained(source=False)
             persisted = extract_and_persist_embedded_subtitle(run.video_path, embedded_target, lang_code2=code,
                                                               job_id=run.job_id,
                                                               media=(run.media_type, int(run.media_id)))
@@ -963,7 +1200,7 @@ def _run_search_step(run: _FlowRun, targets: list[str]) -> list[str]:
             continue
         code, forced, hi = _split_target(target)
         asked = set()
-        _step_context.score = None
+        _reset_obtained(source=False)
         downloaded_target = _search_online_without_whisper(
             media_type=run.media_type,
             media_id=int(run.media_id),
@@ -1006,6 +1243,7 @@ def _resolve_translation_source(run: _FlowRun, targets: list[str],
         if 'existing' in kinds:
             # Existing external source on disk (human > .Whisper > .Translated)
             for src in sources:
+                _reset_obtained(source=True)
                 ext_src = find_external_source_subtitle(
                     run.video_path, src, existing_subtitles=run.existing_subtitles, exclude_code2=target
                 )
@@ -1022,7 +1260,7 @@ def _resolve_translation_source(run: _FlowRun, targets: list[str],
                     run.tried.add(target)
                     if emb_src.stream_index in unreadable:
                         continue
-                    _step_context.reused = False
+                    _reset_obtained(source=True)
                     persisted_src = extract_and_persist_embedded_subtitle(
                         run.video_path, emb_src,
                         lang_code2=emb_src.language_code2 or (None if src == AUTO_SOURCE_LANG else src),
@@ -1044,7 +1282,7 @@ def _resolve_translation_source(run: _FlowRun, targets: list[str],
             if src == AUTO_SOURCE_LANG:
                 continue
             asked = set()
-            _step_context.score = None
+            _reset_obtained(source=True)
             downloaded_src = _search_online_without_whisper(
                 media_type=run.media_type,
                 media_id=int(run.media_id),
@@ -1063,10 +1301,14 @@ def _resolve_translation_source(run: _FlowRun, targets: list[str],
     return None
 
 
-def _enqueue_flow_job(run: _FlowRun, job_name: str, func: str, kwargs: dict, lane: str, step: str,
-                      wait_for_sync: bool = True) -> None:
+def _enqueue_flow_job(run: _FlowRun, job_name: str, func: str, kwargs: dict, lane: Optional[str],
+                      step: str) -> None:
     jobs_queue.raise_if_cancel_requested(run.job_id)
-    jobs_queue.feed_jobs_pending_queue(
+    entries = list(run.obtained)
+    discard = {}
+    if any('held' in entry for entry in entries):
+        discard['on_discard'] = functools.partial(_announce_all, run.media_type, run.media_id, entries)
+    queued = jobs_queue.feed_jobs_pending_queue(
         job_name=job_name,
         module='subtitles.tools.pipeline',
         func=func,
@@ -1080,15 +1322,20 @@ def _enqueue_flow_job(run: _FlowRun, job_name: str, func: str, kwargs: dict, lan
         is_progress=True,
         is_cancellable=True,
         queue_lane=lane,
-        media_key=(run.media_type, int(run.media_id)),
+        # An upgrade keeps its own slot through its hand-off
+        media_key=(run.media_type, int(run.media_id), *(('upgrade',) if run.upgrades else ())),
         allow_handoff_from_job_id=run.job_id,
         flow_step=step,
-        wait_for_sync=wait_for_sync,
+        # Inside the flow the order of Process says whether a translation comes after the sync of its source
+        wait_for_sync=False,
+        **discard,
     )
+    if not queued:
+        _announce_all(run.media_type, run.media_id, entries, run.metadata)
 
 
-def _enqueue_translation(run: _FlowRun, source_path: str, source_lang: str, targets: list[str], step: str,
-                         wait_for_sync: bool) -> None:
+def _enqueue_translation(run: _FlowRun, source_path: str, source_lang: str, targets: list[str],
+                         step: str) -> None:
     _enqueue_flow_job(
         run,
         job_name=f'[Translate] {run.label} ({source_lang}->{",".join(_plain_targets(targets))})',
@@ -1097,7 +1344,6 @@ def _enqueue_translation(run: _FlowRun, source_path: str, source_lang: str, targ
                 **({'trigger': run.trigger} if run.trigger == 'wanted' else {})},
         lane='translate',
         step=step,
-        wait_for_sync=wait_for_sync,
     )
 
 
@@ -1166,10 +1412,8 @@ def _continue_flow(run: _FlowRun, targets: list[str], lane: str) -> dict:
             run.done.append(key)
             if source:
                 run.deferred = None
-                run.last_step = 'translate'
-                _enqueue_translation(run, source[0], source[1], targets, 'translate',
-                                     flow_config.holds_translation_for_sync())
-                return {'status': 'queued_translate', 'resolved': run.resolved, 'next_stage': 'translate'}
+                run.translation = {'path': source[0], 'language': source[1], 'step': 'translate'}
+                return _process(run, targets, lane)
             continue
         remaining = _attempt(
             run, lambda: _SEARCH_LANE_STEPS[step](run, targets),
@@ -1180,6 +1424,9 @@ def _continue_flow(run: _FlowRun, targets: list[str], lane: str) -> dict:
         run.done.append(key)
 
     _publish_deferred(run)
+    waiting = _process(run, targets, lane)
+    if waiting:
+        return waiting
 
     if run.upgrades:
         # Not finding a better subtitle is the normal case: no attempt and no no-result outcome
@@ -1321,6 +1568,7 @@ def _records_outcome(default_step: str):
 
 
 @_records_outcome('search')
+@_announces_when_stopped
 def run_pipeline_search_stage(
     media_type: str,
     media_id: int,
@@ -1410,8 +1658,11 @@ def _record_transcription(run: _FlowRun, subtitle_path: str, code2: str, engine:
     except Exception:
         logger.warning('Unable to record the transcription %s in history', subtitle_path, exc_info=True)
 
-    publish('subtitle.generated', **_local_video_and_media(run.media_type, run.media_id, run.video_path),
-            subtitle_path=subtitle_path, language=code2, service=engine)
+    fields = {'video_path': run.video_path, 'subtitle_path': subtitle_path, 'language': code2, 'service': engine}
+    if _hold_needed('audio', run.media_type):
+        _step_context.held = {'event': 'subtitle.generated', 'fields': fields}
+    else:
+        publish('subtitle.generated', run.media_type, run.media_id, **fields)
 
 
 def _transcribe_and_persist(run: _FlowRun, targets: list[str]) -> tuple[Optional[str], Optional[str], str]:
@@ -1433,6 +1684,7 @@ def _transcribe_and_persist(run: _FlowRun, targets: list[str]) -> tuple[Optional
     if whisper_path and existing_lang:
         # A previous run already transcribed this audio: reuse it instead of re-running Whisper.
         logger.info('Pipeline reusing existing audio transcription: %s', whisper_path)
+        _reset_obtained(source=existing_lang not in targets)
         _add_obtained(run, whisper_path, existing_lang, 'disk')
         return whisper_path, existing_lang, ''
 
@@ -1455,6 +1707,7 @@ def _transcribe_and_persist(run: _FlowRun, targets: list[str]) -> tuple[Optional
                        run.video_path)
         return None, None, 'whisper_unknown_language'
     whisper_path = _whisper_path_for(run.video_path, lang_code2)
+    _reset_obtained(source=lang_code2 not in targets)
     if os.path.isfile(whisper_path):
         # Never overwrite an intermediate subtitle that is already on disk.
         logger.info('Pipeline keeping existing audio transcription: %s', whisper_path)
@@ -1464,14 +1717,15 @@ def _transcribe_and_persist(run: _FlowRun, targets: list[str]) -> tuple[Optional
         with open(whisper_path, 'x', encoding='utf-8') as fh:
             fh.write(srt_text)
         logger.info('Pipeline persisted audio transcription: %s (lang=%s)', whisper_path, lang_code2)
-        _add_obtained(run, whisper_path, lang_code2, 'audio')
         _notify_postprocess(whisper_path, run.media_type, run.metadata, int(run.media_id))
         _record_transcription(run, whisper_path, lang_code2,
                               _step_context.engine or _whisper_engine_settings()[1] or 'whisperai')
+        _add_obtained(run, whisper_path, lang_code2, 'audio')
     return whisper_path, lang_code2, ''
 
 
 @_records_outcome('audio')
+@_announces_when_stopped
 def run_pipeline_whisper_stage(
     media_type: str,
     media_id: int,
@@ -1504,6 +1758,9 @@ def run_pipeline_whisper_stage(
     targets = _drop_targets_on_disk(run, _resolve_targets(media_type, media_id, target_languages))
     if not targets:
         # Every target appeared while this job waited in the Whisper lane: nothing left to transcribe.
+        waiting = _process(run, [], 'whisper')
+        if waiting:
+            return {**waiting, 'step': run.last_step, 'whisper_path': None}
         return {'status': 'already_resolved', 'whisper_path': None, 'next_stage': None}
 
     failure = 'no_result'
@@ -1521,7 +1778,7 @@ def run_pipeline_whisper_stage(
         if run.error is not None:
             targets = _drop_targets_on_disk(run, targets)
         result = _continue_flow(run, targets, 'whisper')
-        if targets and not result['status'].startswith('queued_'):
+        if targets and not result['next_stage']:
             result.update(status=failure or 'no_result', step='audio')
         return _job_result(run, {**result, 'whisper_path': None})
 
@@ -1531,17 +1788,19 @@ def run_pipeline_whisper_stage(
         if pending_translate_targets:
             # Forced targets, or without Translate any other language: a later step may still find them
             result = _continue_flow(run, pending_translate_targets, 'whisper')
-            return _job_result(run, {**result, 'whisper_path': whisper_path})
-        return {'status': 'resolved_by_whisper', 'whisper_path': whisper_path, 'next_stage': None}
-
-    # This translation is part of the audio step. It consumes a subtitle file, so it also keeps the translate
-    # step's wait for the timing sync.
-    _enqueue_translation(run, whisper_path, lang_code2, pending_translate_targets, 'audio',
-                         flow_config.holds_translation_for_sync())
-    return {'status': 'queued_translate', 'whisper_path': whisper_path, 'next_stage': 'translate'}
+        else:
+            result = _process(run, [], 'whisper')
+            if not result:
+                return {'status': 'resolved_by_whisper', 'whisper_path': whisper_path, 'next_stage': None}
+    else:
+        # This translation is part of the audio step
+        run.translation = {'path': whisper_path, 'language': lang_code2, 'step': 'audio'}
+        result = _process(run, pending_translate_targets, 'whisper')
+    return _job_result(run, {**result, 'whisper_path': whisper_path})
 
 
 @_records_outcome('translate')
+@_announces_when_stopped
 def run_pipeline_translate_stage(
     media_type: str,
     media_id: int,
@@ -1567,6 +1826,8 @@ def run_pipeline_translate_stage(
     metadata, video_path, _ = _load_media_context(media_type, int(media_id))
     source_available = bool(source_path) and os.path.isfile(source_path)
     if not video_path or (not source_available and (flow_done is None or not os.path.isfile(video_path))):
+        for entry in flow_obtained or []:
+            _announce(media_type, media_id, metadata, entry.get('held'))
         return {'status': 'missing_source', 'produced': []}
     run = _FlowRun(media_type, int(media_id), metadata, video_path,
                    _load_existing_subtitles(media_type, int(media_id)), trigger=trigger, job_id=job_id,
@@ -1588,7 +1849,38 @@ def run_pipeline_translate_stage(
     missing = [target for target in _drop_targets_on_disk(run, _normalize_target_list(target_languages))
                if target != source_lang]
 
+    order = flow_config.effective_group_order('process')
+    source = next((item for item in run.obtained if item['path'] == source_path), None)
+
+    def translated(path, target, held=None):
+        """Note a translated file for the steps of Process that come after Translate."""
+        if flow_done is None or any(item['path'] == path for item in run.obtained):
+            return
+        run.obtained.append({
+            'path': path, 'language': target, 'forced': False, 'hi': False, 'new': True, 'translated': True,
+            'source': False, 'media_type': media_type,
+            'origin': source['origin'] if source else 'disk', 'score': source['score'] if source else None,
+            'syncable': source['syncable'] if source else True,
+            'done': order[:order.index('translate')] if 'translate' in order else [],
+            **({'held': held} if held else {})})
+
     def translate(target):
+        offered = []
+
+        def hold(path, written, hook, event):
+            offered.append(path)
+            # A translator that wrote nothing leaves no file to process
+            if not written or flow_done is None:
+                return False
+            entry_count = len(run.obtained)
+            translated(path, target, {'hook': hook, **({'event': 'subtitle.translated', 'fields': event})})
+            if len(run.obtained) == entry_count:
+                return False
+            if any(_acts_on(step, run.obtained[-1], order) for step in order):
+                return True
+            del run.obtained[-1]['held']
+            return False
+
         result = translate_subtitles_file(
             video_path=video_path,
             source_srt_file=source_path,
@@ -1603,9 +1895,12 @@ def run_pipeline_translate_stage(
             metadata=metadata,
             original_format=preserve_format,
             job_id=job_id,
+            **({'hold': hold} if flow_done is not None else {}),
         )
         if isinstance(result, str) and result:
             produced.append(result)
+            if not offered:
+                translated(result, target)
         return True
 
     status = 'missing_source'
@@ -1619,6 +1914,57 @@ def run_pipeline_translate_stage(
             if not done and flow_done is not None and _drop_targets_on_disk(run, [target]):
                 run.lost.append(target)
         status = 'completed' if run.error is None else 'no_result'
-    if (missing or run.lost) and flow_done is not None:
-        status = _continue_flow(run, missing, 'translate')['status']
+    if flow_done is not None:
+        waiting = _process(run, missing, 'translate')
+        if waiting:
+            status = waiting['status']
+        elif missing or run.lost:
+            status = _continue_flow(run, missing, 'translate')['status']
     return _job_result(run, {'status': status, 'produced': produced})
+
+
+@_records_outcome('sync')
+@_announces_when_stopped
+def run_pipeline_sync_stage(
+    media_type: str,
+    media_id: int,
+    target_languages: Iterable[str],
+    flow_lane: str,
+    srt_paths: list,
+    trigger: str = 'import',
+    job_id: Optional[int] = None,
+    flow_done: Optional[Iterable[str]] = None,
+    source_language: Optional[str] = None,
+    original_format: Optional[bool] = None,
+    flow_tried: Optional[Iterable[str]] = None,
+    flow_failed: Optional[Iterable[str]] = None,
+    flow_obtained: Optional[list] = None,
+    flow_lost: Optional[list] = None,
+    flow_translation: Optional[dict] = None,
+    upgrades: Optional[list] = None,
+) -> dict:
+    """Timing sync job: counted against subsync.concurrent_syncs, it has no lane.
+
+    ``srt_paths`` are the files it rewrites, which the queue reads. ``flow_lane`` is the lane of the job that queued it.
+    """
+    jobs_queue.raise_if_cancel_requested(job_id)
+    metadata, video_path, _ = _load_media_context(media_type, int(media_id))
+    if not video_path or not os.path.isfile(video_path):
+        for entry in flow_obtained or []:
+            _announce(media_type, media_id, metadata, entry.get('held'))
+        return {'status': 'missing_video', 'resolved': [], 'next_stage': None}
+    run = _FlowRun(media_type, int(media_id), metadata, video_path,
+                   _load_existing_subtitles(media_type, int(media_id)), trigger=trigger, job_id=job_id,
+                   done=list(flow_done or []), source_language=source_language, original_format=original_format,
+                   tried=set(flow_tried or ()), upgrades=list(upgrades or []), failed=set(flow_failed or ()),
+                   obtained=list(flow_obtained or []), lost=list(flow_lost or []), translation=flow_translation)
+    run.last_step = 'sync'
+    targets = list(target_languages)
+
+    result = _process(run, targets, flow_lane, syncing=True)
+    if not result:
+        result = _continue_flow(run, targets, flow_lane)
+        if result['status'] == 'resolved' and not run.upgrades:
+            result['status'] = _obtained_status(run)
+    result['step'] = run.last_step
+    return _job_result(run, result)

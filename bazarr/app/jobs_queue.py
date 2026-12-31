@@ -80,11 +80,13 @@ class Job:
     :type flow_step: str
     :ivar wait_for_sync: Whether a translation job is held while its source is being synchronized.
     :type wait_for_sync: bool
+    :ivar on_discard: Called when the job is removed before it ran, None when there is nothing left to do then.
+    :type on_discard: callable, optional
     """
     def __init__(self, job_id: int, job_name: str, module: str, func: str, args: list = None, kwargs: dict = None,
                  is_progress: bool = False, is_signalr: bool = False, progress_max: int = 0, job_returned_value=None,
                  is_cancellable: bool = False, queue_lane: str = None, media_key=None, flow_step: str = None,
-                 wait_for_sync: bool = True):
+                 wait_for_sync: bool = True, on_discard=None):
         self.job_id = job_id
         self.job_name = job_name
         self.module = module
@@ -106,6 +108,7 @@ class Job:
         self.media_key = media_key
         self.flow_step = flow_step
         self.wait_for_sync = wait_for_sync
+        self.on_discard = on_discard
 
     def __eq__(self, other):
         """
@@ -126,7 +129,18 @@ class Job:
         Indicates whether this job is a subtitles synchronization job. Those are limited separately by the
         subsync.concurrent_syncs setting because they are CPU intensive.
         """
-        return self.func == 'sync_subtitles' and self.module.endswith('subtitles.sync')
+        return ((self.func == 'sync_subtitles' and self.module.endswith('subtitles.sync'))
+                or (self.func == 'run_pipeline_sync_stage' and self.module.endswith('subtitles.tools.pipeline')))
+
+    @property
+    def is_flow(self) -> bool:
+        """Whether this is a subtitle flow job: those of the Timing sync step have no lane, only their media."""
+        return self.queue_lane is not None or self.media_key is not None
+
+    @property
+    def paths_to_sync(self) -> list:
+        """Subtitles files this synchronization job will rewrite."""
+        return [self.kwargs.get('srt_path'), *(self.kwargs.get('srt_paths') or ())]
 
     @property
     def translation_source(self) -> str | None:
@@ -198,7 +212,8 @@ class JobsQueue:
     def feed_jobs_pending_queue(self, job_name, module, func, args: list = None, kwargs: dict = None,
                                 is_progress=False, is_signalr=False, progress_max: int = 0, is_cancellable=False,
                                 queue_lane: str = None, media_key=None, allow_handoff_from_job_id: int = None,
-                                flow_step: str = None, wait_for_sync: bool = True, blocked_by_media_key=None):
+                                flow_step: str = None, wait_for_sync: bool = True, blocked_by_media_key=None,
+                                on_discard=None):
         """
         Adds a new job to the pending jobs queue with specified details and triggers an event
         to notify about the queue update. Each job is uniquely identified by a job ID,
@@ -232,6 +247,7 @@ class JobsQueue:
         :param allow_handoff_from_job_id: Optional running job ID allowed to enqueue the next stage for its media_key.
         :param flow_step: Optional subtitle flow step the job starts with.
         :param wait_for_sync: Hold a translation job while its source is being synchronized, defaults to True.
+        :param on_discard: Optional function called when the job is removed from the pending queue before running.
         :return: The unique job ID assigned to the newly queued job.
         :rtype: int | bool
         """
@@ -269,9 +285,10 @@ class JobsQueue:
                           queue_lane=queue_lane,
                           media_key=media_key,
                           flow_step=flow_step,
-                          wait_for_sync=wait_for_sync)
+                          wait_for_sync=wait_for_sync,
+                          on_discard=on_discard)
             self.jobs_pending_queue.append(new_job)
-            if queue_lane is not None:
+            if new_job.is_flow:
                 self._open_flow_jobs.add(new_job_id)
 
         logging.debug(f"Task {job_name} ({new_job_id}) added to queue")
@@ -633,7 +650,7 @@ class JobsQueue:
 
     def _close_flow_job(self, job) -> None:
         """Count a flow job that ran or was removed; report once none is left pending or running."""
-        if job.queue_lane is None:
+        if not job.is_flow:
             return
         with self._queue_lock:
             if job.job_id not in self._open_flow_jobs:
@@ -666,8 +683,8 @@ class JobsQueue:
         :param jobs: Jobs removed from the pending queue.
         :type jobs: list[Job]
         """
-        callbacks = [(job, job.kwargs['callback']) for job in jobs
-                     if job.kwargs and callable(job.kwargs.get('callback'))]
+        callbacks = [(job, callback) for job in jobs
+                     for callback in ((job.kwargs or {}).get('callback'), job.on_discard) if callable(callback)]
         if not callbacks:
             return
 
@@ -814,8 +831,8 @@ class JobsQueue:
 
             # A translation keeps the timings of its source, so it waits until that file is synchronized, unless the
             # subtitle flow is configured not to.
-            paths_to_sync = {job.kwargs.get('srt_path') for job in running_jobs + list(self.jobs_pending_queue)
-                             if job.is_sync}
+            paths_to_sync = {path for job in running_jobs + list(self.jobs_pending_queue) if job.is_sync
+                             for path in job.paths_to_sync}
 
             # Python's sort is stable, so FIFO order is preserved within the same priority tier. Within a lane, a job
             # with its own slot for a media (an upgrade) lets the other jobs go first.

@@ -356,18 +356,6 @@ def test_a_flagged_target_only_takes_the_first_round(flow, target):
     assert flow.calls == [('online', 'es', target.split(':')[1])]
 
 
-# --- the hold of a translation ---------------------------------------------------------------------------------
-
-def test_the_translation_is_still_held_for_the_sync_with_the_sync_step_off(flow):
-    # the timing sync of a download is still decided by its own setting
-    flow.configure(disabled=['sync'])
-    flow.write('en.srt')
-
-    flow.run()
-
-    assert flow.jobs[1]['wait_for_sync'] is True
-
-
 # --- messages and source failures ------------------------------------------------------------------------------
 
 @pytest.mark.parametrize('found', [True, False])

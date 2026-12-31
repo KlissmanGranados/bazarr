@@ -57,7 +57,9 @@ class FlowRun:
         monkeypatch.setattr(pipeline, 'translate_subtitles_file', self._translate)
         monkeypatch.setattr(pipeline.jobs_queue, 'feed_jobs_pending_queue', self._feed)
 
-    def configure(self, obtain=None, process=None, disabled=(), **wait_for):
+    def configure(self, obtain=None, process=None, disabled=(), enabled=(), **wait_for):
+        """Timing sync and Fixes are off unless ``enabled``: these tests are about getting the subtitle."""
+        disabled = (*disabled, *(step for step in ('sync', 'fixes') if step not in enabled))
         flow = {'obtain_order': list(obtain or OBTAIN), 'process_order': list(process or PROCESS)}
         for step in STEPS:
             flow[f'{step}_enabled'] = step not in disabled
@@ -171,7 +173,8 @@ def test_default_order_translates_a_source_found_on_disk(flow):
 
     assert flow.queued == [SEARCH_JOB, translate_job('en')]
     assert flow.calls == [('online', 'es'), ('translate', 'en', 'es')]
-    assert flow.jobs[1]['wait_for_sync'] is True
+    # the order of Process decides when the source is synchronized, not the queue
+    assert flow.jobs[1]['wait_for_sync'] is False
 
 
 def test_default_order_ends_with_the_audio_engine_and_its_translation(flow):
@@ -179,8 +182,7 @@ def test_default_order_ends_with_the_audio_engine_and_its_translation(flow):
 
     assert flow.queued == [SEARCH_JOB, AUDIO_JOB, translate_job('ja')]
     assert flow.calls == [('online', 'es'), ('online', 'en'), ('transcribe',), ('translate', 'ja', 'es')]
-    # as today, the translation of a transcription waits for its sync
-    assert flow.jobs[2]['wait_for_sync'] is True
+    assert flow.jobs[2]['wait_for_sync'] is False
     assert flow.outcome['status'] == 'completed'
 
 
@@ -447,8 +449,9 @@ def queue(monkeypatch):
     return JobsQueue()
 
 
-@pytest.mark.parametrize('wait_for, held', [(['sync'], True), ([], False)])
-def test_a_flow_translation_waits_for_the_sync_only_when_configured(flow, queue, wait_for, held):
+@pytest.mark.parametrize('wait_for', [['sync'], []])
+def test_a_flow_translation_is_not_held_for_a_sync(flow, queue, wait_for):
+    # the order of Process decides when a flow translation runs
     flow.configure(translate=wait_for)
     source = flow.write('en.srt')
     flow.monkeypatch.setattr(pipeline, 'jobs_queue', queue)
@@ -459,9 +462,7 @@ def test_a_flow_translation_waits_for_the_sync_only_when_configured(flow, queue,
     queue.jobs_running_queue.remove(search)
 
     assert queue._reserve_next_runnable_job().is_sync
-
-    following = queue._reserve_next_runnable_job()
-    assert (following is None) is held
+    assert queue._reserve_next_runnable_job().func == 'run_pipeline_translate_stage'
 
 
 def test_a_translation_outside_the_flow_still_waits_for_the_sync(queue):

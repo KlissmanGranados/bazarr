@@ -9,6 +9,7 @@ import threading
 from datetime import datetime
 
 from app.jobs_queue import has_own_slot, jobs_queue
+from subtitles.tools.flow_config import STEP_LABELS
 from subtitles.adaptive_searching import get_adaptive_search_policy, get_active_search_languages, get_attempt_windows
 from subtitles.wanted_state import get_failed_attempt_pairs, get_missing_languages_map
 
@@ -59,7 +60,8 @@ def _reason_for(last):
     reason = _STATUS_REASONS.get(last['status'])
     if reason:
         return reason
-    return f"Last {last['stage']} step: {last['status'].replace('_', ' ')}"
+    step = STEP_LABELS.get(last['stage'], last['stage'])
+    return f"Last {step} step: {last['status'].replace('_', ' ')}"
 
 
 def _queue_snapshot(media_type):

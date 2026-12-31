@@ -14,7 +14,7 @@ class FakeSubSyncer:
 def test_sync_subtitles_reads_default_settings_at_runtime(monkeypatch):
     monkeypatch.setattr(sync_module, "_create_subsyncer", FakeSubSyncer)
     monkeypatch.setattr(sync_module.jobs_queue, "update_job_name", lambda **kwargs: None)
-    monkeypatch.setitem(sync_module.settings.subsync, "use_subsync", True)
+    monkeypatch.setitem(sync_module.settings.flow, "sync_enabled", True)
     monkeypatch.setitem(sync_module.settings.subsync, "use_subsync_threshold", False)
     monkeypatch.setitem(sync_module.settings.subsync, "max_offset_seconds", 300)
     monkeypatch.setitem(sync_module.settings.subsync, "no_fix_framerate", False)
@@ -42,7 +42,7 @@ def test_sync_subtitles_reads_default_settings_at_runtime(monkeypatch):
 def test_sync_subtitles_preserves_explicit_sync_options(monkeypatch):
     monkeypatch.setattr(sync_module, "_create_subsyncer", FakeSubSyncer)
     monkeypatch.setattr(sync_module.jobs_queue, "update_job_name", lambda **kwargs: None)
-    monkeypatch.setitem(sync_module.settings.subsync, "use_subsync", True)
+    monkeypatch.setitem(sync_module.settings.flow, "sync_enabled", True)
     monkeypatch.setitem(sync_module.settings.subsync, "use_subsync_threshold", False)
     monkeypatch.setitem(sync_module.settings.subsync, "max_offset_seconds", 600)
     monkeypatch.setitem(sync_module.settings.subsync, "no_fix_framerate", True)
@@ -168,7 +168,7 @@ def _patch_common(monkeypatch, subsyncer=FakeSubSyncer):
     monkeypatch.setattr(sync_module, "_create_subsyncer", subsyncer)
     monkeypatch.setattr(sync_module.jobs_queue, "update_job_name", lambda **kwargs: None)
     monkeypatch.setattr(sync_module.jobs_queue, "update_job_progress", lambda **kwargs: None)
-    monkeypatch.setitem(sync_module.settings.subsync, "use_subsync", True)
+    monkeypatch.setitem(sync_module.settings.flow, "sync_enabled", True)
     FakeSubSyncer.calls = []
 
 
@@ -242,7 +242,7 @@ def test_sync_subtitles_without_job_id_queues_a_job_and_defers_callback(monkeypa
 
 def test_sync_subtitles_runs_callback_when_sync_disabled(monkeypatch):
     _patch_common(monkeypatch)
-    monkeypatch.setitem(sync_module.settings.subsync, "use_subsync", False)
+    monkeypatch.setitem(sync_module.settings.flow, "sync_enabled", False)
     queued = []
     monkeypatch.setattr(sync_module.jobs_queue, "add_job_from_function", lambda **kwargs: queued.append(kwargs))
     calls = []

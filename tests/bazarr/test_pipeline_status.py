@@ -197,7 +197,7 @@ def test_unknown_status_still_gets_a_readable_reason(env):
     pipeline_status.record_stage_outcome('movie', 4, 'search', {'status': 'something_new'})
     env.missing = {4: ['en']}
 
-    assert pipeline_status.get_flow_status('movie', [4])[4]['reasons'] == ['Last search step: something new']
+    assert pipeline_status.get_flow_status('movie', [4])[4]['reasons'] == ['Last Search online step: something new']
 
 
 def test_record_ignores_results_without_status(env):

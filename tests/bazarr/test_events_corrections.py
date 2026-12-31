@@ -163,7 +163,8 @@ def test_the_origin_of_a_transcription(action, engine_name):
 def sync_settings(monkeypatch, engine_name, debug):
     from subtitles import sync
 
-    for key, value in (("use_subsync", True), ("engine", engine_name), ("debug", debug), ("lapse_url", ""),
+    monkeypatch.setitem(settings.flow, "sync_enabled", True)
+    for key, value in (("engine", engine_name), ("debug", debug), ("lapse_url", ""),
                        ("lapse_path", "/bin/true"), ("use_subsync_threshold", False), ("force_audio", False),
                        ("use_original_language", False), ("auto_use_original_language", False)):
         monkeypatch.setitem(settings.subsync, key, value)

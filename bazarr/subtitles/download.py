@@ -35,7 +35,10 @@ _AUDIO_ENGINE_PROVIDER = 'whisperai'
 @update_pools
 def generate_subtitles(path, languages, audio_language, sceneName, title, media_type, profile_id,
                        forced_minimum_score=None, is_upgrade=False, check_if_still_required=False,
-                       previous_subtitles_to_delete=None, job_id=None, attempted_languages=None):
+                       previous_subtitles_to_delete=None, job_id=None, attempted_languages=None, hold=None):
+    """``hold`` is given by the subtitle flow (see ``process_subtitle``): its Fixes step applies the modifications,
+    so the subtitle is saved without them.
+    """
     if not languages:
         return None
 
@@ -78,7 +81,11 @@ def generate_subtitles(path, languages, audio_language, sceneName, title, media_
         minimum_score_movie = settings.general.minimum_score_movie
         min_score, max_score, scores = _get_scores(media_type, minimum_score_movie, minimum_score)
 
-        subz_mods = get_array_from(settings.general.subzero_mods)
+        subz_mods = (get_array_from(settings.general.subzero_mods)
+                     if hold is None and settings.flow.fixes_enabled else [])
+        # The modifications the Fixes step of the flow will apply to what is saved here
+        held_mods = (get_array_from(settings.general.subzero_mods)
+                     if hold is not None and settings.flow.fixes_enabled else [])
         saved_any = False
 
         if providers:
@@ -150,6 +157,8 @@ def generate_subtitles(path, languages, audio_language, sceneName, title, media_
                         subtitle_formats = set()
                         for s in subtitles:
                             s.mods = subz_mods
+                            if held_mods and 'remove_HI' in held_mods:
+                                _name_as_modified(s, held_mods)
                             subtitle_formats.add(s.format)
 
                         try:
@@ -191,7 +200,8 @@ def generate_subtitles(path, languages, audio_language, sceneName, title, media_
                                 processed_subtitle = process_subtitle(subtitle=subtitle, media_type=media_type,
                                                                       audio_language=audio_language,
                                                                       is_upgrade=is_upgrade, is_manual=False,
-                                                                      path=path, max_score=max_score, job_id=job_id)
+                                                                      path=path, max_score=max_score, job_id=job_id,
+                                                                      **({'hold': hold} if hold else {}))
                                 if not processed_subtitle:
                                     logging.debug(f"BAZARR unable to process this subtitles: {subtitle}")
                                     continue
@@ -207,6 +217,24 @@ def generate_subtitles(path, languages, audio_language, sceneName, title, media_
     subliminal.region.backend.sync()
 
     logging.debug(f'BAZARR Ended searching Subtitles for file: {path}')
+
+
+def _name_as_modified(subtitle, mods) -> None:
+    """Save a subtitle under the name and flags its modifications give it, without applying them to its text.
+
+    ``save_subtitles`` drops the HI tag and flag of a subtitle that has ``remove_HI`` among its modifications.
+    """
+    content_of = subtitle.get_modified_content
+
+    def unmodified(**kwargs):
+        named_with, subtitle.mods = subtitle.mods, []
+        try:
+            return content_of(**kwargs)
+        finally:
+            subtitle.mods = named_with
+
+    subtitle.mods = mods
+    subtitle.get_modified_content = unmodified
 
 
 def _mark_working_providers(pool, providers, language=None) -> None:

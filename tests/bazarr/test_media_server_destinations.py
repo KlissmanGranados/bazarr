@@ -62,7 +62,7 @@ def server(tmp_path, monkeypatch, memory_session):
         monkeypatch.setitem(settings.plex, key, True)
     for key in ("update_movie_library", "update_series_library"):
         monkeypatch.setitem(settings.jellyfin, key, True)
-    monkeypatch.setitem(settings.subsync, "use_subsync", False)
+    monkeypatch.setitem(settings.flow, "sync_enabled", False)
     monkeypatch.setattr(migration, "write_config", lambda: None)
 
     calls = []

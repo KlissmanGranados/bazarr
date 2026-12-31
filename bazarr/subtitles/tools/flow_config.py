@@ -12,8 +12,6 @@ from app.config import FLOW_DEFAULT_ENABLED, FLOW_DEFAULT_WAIT_FOR, FLOW_GROUPS,
 
 GROUPS = FLOW_GROUPS
 GROUP_LABELS = {'obtain': 'Obtain', 'process': 'Process'}
-# The timing sync step, which also holds a translation while its source is being synchronized
-SYNC = 'sync'
 STEP_LABELS = {'existing': 'Existing subtitles', 'search': 'Search online', 'translate': 'Translate',
                'audio': 'Generate from audio', 'sync': 'Timing sync', 'fixes': 'Fixes'}
 # Saving any of these keys makes the group be validated
@@ -145,19 +143,3 @@ def audio_enabled(flow=None):
     """Whether the flow may generate subtitles from audio."""
     return normalize_group('obtain', flow).enabled['audio']
 
-
-def holds_translation_for_sync(flow=None):
-    """
-    Whether a translation is held while a timing sync of its source is running or pending.
-
-    A download is synchronized whether or not the Timing sync step is on, so what Translate waits for is read as
-    stored. A Translate step ordered before an enabled Timing sync is the first one and waits for nothing.
-    """
-    flow = settings.flow if flow is None else flow
-    process = effective_group_order('process', flow)
-    if SYNC in process and process[0] == 'translate':
-        return False
-    value = flow.get('translate_wait_for')
-    if value is None:
-        value = FLOW_DEFAULT_WAIT_FOR['translate']
-    return SYNC in _known_values(value, (SYNC,))

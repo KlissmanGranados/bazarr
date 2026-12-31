@@ -33,6 +33,8 @@ class ProcessSubtitlesResult:
         self.not_matched = not_matched
         # Fields of the event about this result: local paths and the values the post-processing command got
         self.event_fields = event_fields or {}
+        # The command and refresh the subtitle flow still has to run for this result
+        self.deferred = None
 
         if hearing_impaired:
             self.language_code = f"{downloaded_language_code2}:hi"
@@ -42,8 +44,31 @@ class ProcessSubtitlesResult:
             self.language_code = downloaded_language_code2
 
 
+def run_download_followup(command, notify):
+    """Run the post-processing command of a download and have Sonarr/Radarr look at the media again.
+
+    ``command`` and ``notify`` are what ``process_subtitle`` prepared.
+    """
+    try:
+        if command:
+            logging.debug(f"BAZARR Using post-processing command: {command['args']}")
+            postprocessing(command['args'], command['path'])
+            set_chmod(subtitles_path=command['subtitle_path'])
+    finally:
+        media_type, media_id = notify
+        if media_type == 'series':
+            notify_sonarr(media_id)
+        else:
+            notify_radarr(media_id)
+
+
 def process_subtitle(subtitle, media_type, audio_language, path, max_score, is_upgrade=False, is_manual=False,
-                     job_id=None):
+                     job_id=None, hold=None):
+    """Process a downloaded subtitle and return what became of it.
+
+    ``hold`` is given by the subtitle flow, which synchronizes in a step of its own: it is asked whether the command
+    has to wait for the flow, and then the result carries it as ``deferred`` instead of it being run here.
+    """
     use_postprocessing = settings.general.use_postprocessing
     postprocessing_cmd = settings.general.postprocessing_cmd
 
@@ -108,9 +133,9 @@ def process_subtitle(subtitle, media_type, audio_language, path, max_score, is_u
         episode_id = movie_metadata.radarrId
         sync_ids = {'radarr_id': movie_metadata.radarrId}
 
-    def _postprocess():
+    def _command():
         if use_postprocessing is not True:
-            return
+            return None
 
         args = pp_replace(postprocessing_cmd, path, downloaded_path, downloaded_language, downloaded_language_code2,
                              downloaded_language_code3, audio_language, audio_language_code2, audio_language_code3,
@@ -125,26 +150,23 @@ def process_subtitle(subtitle, media_type, audio_language, path, max_score, is_u
             pp_threshold = int(settings.general.postprocessing_threshold_movie)
 
         if not use_pp_threshold or (use_pp_threshold and percent_score < pp_threshold):
-            logging.debug(f"BAZARR Using post-processing command: {args}")
-            postprocessing(args, path)
-            set_chmod(subtitles_path=downloaded_path)
-        else:
-            logging.debug(f"BAZARR post-processing skipped because subtitles score isn't below this "
-                          f"threshold value: {pp_threshold}%")
+            return {'args': args, 'path': path, 'subtitle_path': downloaded_path}
+        logging.debug(f"BAZARR post-processing skipped because subtitles score isn't below this "
+                      f"threshold value: {pp_threshold}%")
+        return None
 
-    def _notify():
-        if media_type == 'series':
-            notify_sonarr(episode_metadata.sonarrSeriesId)
-        else:
-            notify_radarr(movie_metadata.radarrId)
+    notify = (media_type, episode_metadata.sonarrSeriesId if media_type == 'series' else movie_metadata.radarrId)
 
     def _after_sync():
-        try:
-            _postprocess()
-        finally:
-            _notify()
+        run_download_followup(_command(), notify)
 
-    if settings.subsync.use_subsync and sync_checker(subtitle) is True:
+    deferred = None
+    if hold is not None:
+        if hold(percent_score=percent_score, forced=bool(language_forced), syncable=sync_checker(subtitle) is True):
+            deferred = {'command': _command(), 'notify': notify}
+        else:
+            _after_sync()
+    elif settings.flow.sync_enabled and sync_checker(subtitle) is True:
         # Sync runs in its own job so this one isn't blocked and many syncs can run in parallel (up to
         # subsync.concurrent_syncs). Post-processing and notifications (Sonarr/Radarr) must see the
         # synced file, so they run at the end of the sync job.
@@ -176,7 +198,7 @@ def process_subtitle(subtitle, media_type, audio_language, path, max_score, is_u
     services.mark_available('provider', downloaded_provider)
     event_tracker.track_subtitles(provider=downloaded_provider, action=action, language=downloaded_language)
 
-    return ProcessSubtitlesResult(message=message,
+    result = ProcessSubtitlesResult(message=message,
                                   reversed_path=reversed_path,
                                   downloaded_language_code2=downloaded_language_code2,
                                   downloaded_provider=downloaded_provider,
@@ -198,6 +220,8 @@ def process_subtitle(subtitle, media_type, audio_language, path, max_score, is_u
                                                 'episode_language_code3': audio_language_code3,
                                                 'subtitle_id': subtitle_id, 'uploader': uploader,
                                                 'release_info': release_info}})
+    result.deferred = deferred
+    return result
 
 
 def _get_not_matched(subtitle, media_type):

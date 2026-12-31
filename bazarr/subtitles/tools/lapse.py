@@ -62,6 +62,7 @@ class LapseSyncer(SubSyncer):
         exe = which(path or 'lapse')
         root, extension = os.path.splitext(srt_path)
         srtout = f'{root}.synced{extension}'
+        self.error = None
         try:
             if not url and not exe:
                 raise LapseUnavailable(f'executable not found: {path or "lapse is not in PATH"}')
@@ -116,9 +117,11 @@ class LapseSyncer(SubSyncer):
                                 sonarr_episode_id=sonarr_episode_id, radarr_id=radarr_id, job_id=job_id,
                                 force_sync=force_sync, **kwargs)
         except TimeoutError:
+            self.error = RuntimeError(f'LAPSE did not finish within {LAPSE_TIMEOUT} seconds')
             logging.error(f'BAZARR LAPSE did not finish within {LAPSE_TIMEOUT} seconds, original subtitles left '
                           f'untouched: {srt_path}')
         except (OSError, RuntimeError, ValueError, requests.RequestException) as e:
+            self.error = e
             logging.error(f'BAZARR LAPSE failed for this subtitle file: {srt_path}. {e}')
         finally:
             if os.path.isfile(srtout):
