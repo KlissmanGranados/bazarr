@@ -37,9 +37,12 @@ class MoviesSubtitles(Resource):
         """Download a movie subtitles"""
         args = self.patch_request_parser.parse_args()
 
-        movie_download_specific_subtitles(radarr_id=args.get('radarrid'), language=args.get('language'),
-                                          hi=normalize_flag_token(args.get('hi')),
-                                          forced=normalize_flag_token(args.get('forced')), job_id=None)
+        try:
+            movie_download_specific_subtitles(radarr_id=args.get('radarrid'), language=args.get('language'),
+                                              hi=normalize_flag_token(args.get('hi')),
+                                              forced=normalize_flag_token(args.get('forced')), job_id=None)
+        except OSError:
+            return 'Movie file not found. Path mapping issue?', 500
 
         return '', 204
 

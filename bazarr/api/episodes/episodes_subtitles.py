@@ -38,10 +38,13 @@ class EpisodesSubtitles(Resource):
         """Download an episode subtitles"""
         args = self.patch_request_parser.parse_args()
 
-        episode_download_specific_subtitles(sonarr_series_id=args.get('seriesid'),
-                                            sonarr_episode_id=args.get('episodeid'),
-                                            language=args.get('language'), hi=normalize_flag_token(args.get('hi')),
-                                            forced=normalize_flag_token(args.get('forced')), job_id=None)
+        try:
+            episode_download_specific_subtitles(sonarr_series_id=args.get('seriesid'),
+                                                sonarr_episode_id=args.get('episodeid'),
+                                                language=args.get('language'), hi=normalize_flag_token(args.get('hi')),
+                                                forced=normalize_flag_token(args.get('forced')), job_id=None)
+        except OSError:
+            return 'Episode file not found. Path mapping issue?', 500
 
         return '', 204
 

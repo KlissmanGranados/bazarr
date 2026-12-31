@@ -720,8 +720,14 @@ def _translation_options(source_language: Optional[str], original_format: Option
     return {key: value for key, value in options.items() if value is not None}
 
 
-def _remaining_steps(done: Iterable[str]) -> list[str]:
-    return [step for step in flow_config.effective_order() if step not in done]
+def _flow_steps(source_language: Optional[str]) -> list[str]:
+    """Steps of one run. Naming a source language makes it a translation request: only the translate step runs."""
+    steps = flow_config.effective_order()
+    return [step for step in steps if step == 'translate'] if source_language else steps
+
+
+def _remaining_steps(done: Iterable[str], source_language: Optional[str]) -> list[str]:
+    return [step for step in _flow_steps(source_language) if step not in done]
 
 
 def _enter_step(run: _FlowRun, step: str) -> None:
@@ -853,6 +859,8 @@ def _resolve_translation_source(run: _FlowRun, targets: list[str]) -> Optional[t
         for src in sources:
             emb_src = find_embedded_source_track(run.video_path, src, exclude_code2=target)
             if emb_src is not None:
+                # An extraction that fails was still a try to obtain the target
+                run.tried.add(target)
                 persisted_src = extract_and_persist_embedded_subtitle(
                     run.video_path, emb_src,
                     lang_code2=emb_src.language_code2 or (None if src == AUTO_SOURCE_LANG else src),
@@ -931,13 +939,12 @@ def _record_failed_attempts(run: _FlowRun, targets: list[str]) -> None:
 
 def _continue_flow(run: _FlowRun, targets: list[str], lane: str) -> dict:
     """Run the steps left for the missing targets from a job of ``lane``, handing off when a step needs another."""
-    for step in _remaining_steps(run.done):
+    for step in _remaining_steps(run.done, run.source_language):
         if not targets:
             break
         plain = _plain_targets(targets)
         if step == 'audio':
-            # A named source language rules out translating a transcription of the audio
-            if not plain or run.source_language or not _whisper_lane_available():
+            if not plain or not _whisper_lane_available():
                 continue
             _enqueue_flow_job(
                 run,
@@ -1008,9 +1015,8 @@ def enqueue_subtitle_pipeline(
 
     label = _media_display_label(media_type, int(media_id), metadata=metadata, video_path=video_path)
     targets = _normalize_target_list(target_languages) if target_languages else None
-    audio_usable = (not source_language and _whisper_lane_available()
-                    and (targets is None or bool(_plain_targets(targets))))
-    steps = [step for step in flow_config.effective_order() if step != 'audio' or audio_usable]
+    audio_usable = _whisper_lane_available() and (targets is None or bool(_plain_targets(targets)))
+    steps = [step for step in _flow_steps(source_language) if step != 'audio' or audio_usable]
     first_step = steps[0] if steps else None
     kwargs = {
         'media_type': media_type,

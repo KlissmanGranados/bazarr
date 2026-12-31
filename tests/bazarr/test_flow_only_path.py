@@ -12,6 +12,7 @@ from subzero.language import Language
 from app import config as app_config
 from app.config import settings
 from app.jobs_queue import jobs_queue
+from subtitles.embedded import EmbeddedSubtitlesExtractionError
 from subtitles.tools import flow_config, pipeline
 
 from tests.bazarr.test_flow_engine import flow  # noqa: F401  (fixture)
@@ -811,3 +812,77 @@ def test_blacklisting_with_the_video_gone_answers_like_the_search_buttons(api_cl
     assert (response.status_code, response.get_json()) == (500, message)
     # the blacklisting itself happened, so the history still refreshes
     assert events == [f'{kind}-history']
+
+
+# --- a request that names a source language is a translation request ------------------------------------------
+
+def test_a_named_source_is_translated_even_when_a_provider_has_the_target(translate_api):
+    translate_api.write('fr.srt')
+    translate_api.online = {'es'}
+
+    response = translate_api.post(source_language='fr', target_language='es', original_format='True')
+
+    assert response.status_code == 204
+    assert translate_api.translations == [('fr', 'es', True)]
+    assert translate_api.calls == []
+
+
+def test_a_named_source_that_is_not_available_ends_with_no_result(translate_api):
+    translate_api.online = {'es'}
+
+    response = translate_api.post(source_language='fr', target_language='es')
+
+    assert response.status_code == 204
+    assert translate_api.translations == []
+    # only the translate step runs: it may fetch the named source, never the target
+    assert translate_api.calls == [('online', 'fr')]
+    assert [job['queue_lane'] for job in translate_api.jobs] == ['search']
+
+
+def test_a_request_without_a_source_language_runs_the_whole_flow(translate_api):
+    translate_api.online = {'es'}
+
+    translate_api.post(original_format='True')
+
+    assert translate_api.calls == [('online', 'es')]
+
+
+# --- a failed extraction is a try -------------------------------------------------------------------------------
+
+_EXTRACT_AND_PERSIST = pipeline.extract_and_persist_embedded_subtitle
+
+
+def test_a_source_extraction_that_raised_is_recorded(flow, recorded, monkeypatch):  # noqa: F811
+    def unreadable(*_args, **_kwargs):
+        raise EmbeddedSubtitlesExtractionError('ffmpeg did not finish')
+
+    monkeypatch.setattr(pipeline, 'extract_and_persist_embedded_subtitle', _EXTRACT_AND_PERSIST)
+    monkeypatch.setattr(pipeline, 'extract_embedded_track', unreadable)
+    flow.configure(disabled=['search', 'audio'])
+    flow.embedded = {'en'}
+
+    flow.run(trigger='wanted')
+
+    assert recorded == [('series', 1, ['es'])]
+
+
+# --- the per-language search buttons ----------------------------------------------------------------------------
+
+_ONE_LANGUAGE = {'language': 'es', 'forced': 'False', 'hi': 'False'}
+
+
+def test_the_movie_language_search_answers_with_an_error_for_a_missing_file(lost_movie, api_client, api_key):
+    response = api_client.patch('/api/movies/subtitles', data={'radarrid': lost_movie.id, **_ONE_LANGUAGE},
+                                headers={'X-API-KEY': api_key})
+
+    assert (response.status_code, response.get_json()) == (500, 'Movie file not found. Path mapping issue?')
+    assert lost_movie.queued == []
+
+
+def test_the_episode_language_search_answers_with_an_error_for_a_missing_file(lost_episode, api_client, api_key):
+    response = api_client.patch('/api/episodes/subtitles',
+                                data={'seriesid': 97601, 'episodeid': 97602, **_ONE_LANGUAGE},
+                                headers={'X-API-KEY': api_key})
+
+    assert (response.status_code, response.get_json()) == (500, 'Episode file not found. Path mapping issue?')
+    assert lost_episode == []
