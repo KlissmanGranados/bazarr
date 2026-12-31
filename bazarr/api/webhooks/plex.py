@@ -215,7 +215,10 @@ class WebHooksPlex(Resource):
                     .first()
 
                 if sonarrEpisodeId:
-                    episode_download_subtitles(no=sonarrEpisodeId.sonarrEpisodeId)
+                    try:
+                        episode_download_subtitles(no=sonarrEpisodeId.sonarrEpisodeId)
+                    except OSError as error:
+                        logger.debug('BAZARR search left to the scheduled task: %s', error)
         else:
             try:
                 movie_imdb_id = [x['imdb'] for x in ids if 'imdb' in x][0]
@@ -229,6 +232,9 @@ class WebHooksPlex(Resource):
                     .first()
 
                 if radarrId:
-                    movies_download_subtitles(no=radarrId.radarrId)
+                    try:
+                        movies_download_subtitles(no=radarrId.radarrId)
+                    except OSError as error:
+                        logger.debug('BAZARR search left to the scheduled task: %s', error)
 
         return '', 200

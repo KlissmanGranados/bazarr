@@ -23,6 +23,7 @@ def _classic_switches_off(monkeypatch):
     monkeypatch.setitem(settings.translator, 'use_subtitle_pipeline', False)
     monkeypatch.setitem(settings.translator, 'auto_translate_on_import', False)
     monkeypatch.setitem(settings.flow, 'run_on_import', True)
+    monkeypatch.setitem(settings.flow, 'translate_enabled', True)
 
 
 @pytest.fixture
@@ -32,7 +33,7 @@ def enqueued(monkeypatch):
     monkeypatch.setattr('subtitles.wanted_state.get_missing_languages', lambda _t, _id: ['en', 'es:forced'])
     monkeypatch.setattr(
         pipeline, 'enqueue_subtitle_pipeline',
-        lambda media_type, media_id, target_languages=None, trigger='import', is_signalr=False: calls.append(
+        lambda media_type, media_id, target_languages=None, trigger='import', **_options: calls.append(
             (media_type, media_id, list(target_languages or []), trigger)) or 1)
     monkeypatch.setattr(jobs_queue, 'add_job_from_function',
                         lambda *_a, **_kw: pytest.fail('a classic search job was queued'))
@@ -56,8 +57,11 @@ def test_search_missing_of_an_episode_and_a_movie_runs_the_flow(enqueued):
 def test_series_mass_download_runs_the_flow_for_every_episode(enqueued, monkeypatch):
     from subtitles.mass_download import series as mass_series
 
+    episodes = mock.MagicMock()
+    episodes.__iter__.return_value = [SimpleNamespace(sonarrEpisodeId=11), SimpleNamespace(sonarrEpisodeId=12)]
+    episodes.first.return_value = None
     database = mock.MagicMock()
-    database.execute.return_value = [SimpleNamespace(sonarrEpisodeId=11), SimpleNamespace(sonarrEpisodeId=12)]
+    database.execute.return_value = episodes
     monkeypatch.setattr(mass_series, 'database', database)
 
     mass_series.series_download_subtitles(3)
@@ -65,7 +69,7 @@ def test_series_mass_download_runs_the_flow_for_every_episode(enqueued, monkeypa
     assert enqueued == [('episode', 11, MISSING, 'search'), ('episode', 12, MISSING, 'search')]
 
 
-@pytest.mark.parametrize('hi, forced, token', [('False', 'False', 'es'), ('True', 'False', 'es'),
+@pytest.mark.parametrize('hi, forced, token', [('False', 'False', 'es'), ('True', 'False', 'es:hi'),
                                                ('False', 'True', 'es:forced')])
 def test_the_search_of_one_language_runs_the_flow(enqueued, hi, forced, token):
     from subtitles.mass_download.movies import movie_download_specific_subtitles
@@ -78,7 +82,7 @@ def test_the_search_of_one_language_runs_the_flow(enqueued, hi, forced, token):
 
 
 @pytest.mark.parametrize('media_type', ['series', 'movie'])
-def test_scheduled_wanted_search_runs_the_flow_and_records_attempts(enqueued, monkeypatch, media_type):
+def test_scheduled_wanted_search_runs_the_flow(enqueued, monkeypatch, media_type):
     from app.database import (TableEpisodes, TableFailedSubtitleAttempts, TableMissingSubtitles, TableMovies,
                               TableShows, database, delete, insert, select)
 
@@ -128,7 +132,8 @@ def test_scheduled_wanted_search_runs_the_flow_and_records_attempts(enqueued, mo
     expected_type = 'episode' if media_type == 'series' else 'movie'
     mine = [call for call in enqueued if call[1] == media_id]
     assert [(call[0], sorted(call[2]), call[3]) for call in mine] == [(expected_type, ['en:forced', 'es'], 'wanted')]
-    assert sorted(attempts) == ['en:forced', 'es']
+    # recorded by the search step, once a provider was asked
+    assert attempts == []
 
 
 def _webhook_post(monkeypatch, name):
@@ -245,7 +250,8 @@ def test_run_on_import_is_on_by_default_and_the_migration_turns_it_on(monkeypatc
         flow=SimpleNamespace(migrated=False, run_on_import=False),
         general=SimpleNamespace(use_whisper_fallback=False),
         translator=SimpleNamespace(use_subtitle_pipeline=False, translate_fallback_enabled=False,
-                                   auto_translate_on_import=False, auto_translate_pairs=[]))
+                                   auto_translate_on_import=False, auto_translate_manual_enabled=True,
+                                   auto_translate_pairs=[]))
     monkeypatch.setattr(app_config, 'settings', fake)
     monkeypatch.setattr(app_config, 'write_config', lambda: None)
 
@@ -277,11 +283,11 @@ def test_auto_translate_api_runs_the_flow(enqueued, api_client, api_key, monkeyp
 
 # --- forced targets --------------------------------------------------------------------------------------------
 
-def test_missing_targets_keep_the_forced_flag_and_collapse_hearing_impaired(monkeypatch):
+def test_missing_targets_keep_the_forced_flag(monkeypatch):
     monkeypatch.setattr('subtitles.wanted_state.get_missing_languages',
                         lambda _t, _id: ['en', 'es:hi', 'pt:forced', 'es'])
 
-    assert pipeline._missing_target_languages('episode', 1) == ['en', 'es', 'pt:forced']
+    assert pipeline._missing_target_languages('episode', 1) == ['en', 'es:hi', 'pt:forced', 'es']
 
 
 def test_a_forced_target_is_only_searched_and_ends_with_no_result(flow):  # noqa: F811
@@ -431,3 +437,377 @@ def test_manual_search_has_the_audio_engine_when_the_audio_step_is_on(monkeypatc
 
     assert flow_config.audio_enabled() is audio_enabled
     assert app_get_providers.get_providers() == ['opensubtitlescom'] + (['whisperai'] if audio_enabled else [])
+
+
+# --- hearing-impaired targets ----------------------------------------------------------------------------------
+
+def test_missing_targets_keep_the_hearing_impaired_flag():
+    metadata = SimpleNamespace(missing_subtitles=['en', 'es:hi', 'pt:forced', 'es', 'fr:forced:hi'])
+
+    assert pipeline._extract_missing_target_languages(metadata) == ['en', 'es:hi', 'pt:forced', 'es', 'fr:forced:hi']
+
+
+def test_the_search_step_asks_providers_for_a_hearing_impaired_subtitle(monkeypatch, tmp_path):
+    from subtitles import download
+
+    seen = []
+    monkeypatch.setitem(settings.general, 'enabled_providers', ['opensubtitlescom'])
+    monkeypatch.setattr(download, 'generate_subtitles',
+                        lambda _path, languages, *_a, **_kw: seen.append(languages) or iter(()))
+    monkeypatch.setattr(pipeline, '_load_search_fields', lambda _t, _id: {'profile_id': 1})
+
+    pipeline._search_online_without_whisper('movie', 1, str(tmp_path / 'a.mkv'), 'es', None, hi=True)
+
+    assert seen == [[('es', 'True', 'False')]]
+
+
+def test_a_hearing_impaired_target_is_never_translated_or_generated(flow):  # noqa: F811
+    flow.write('en.srt')
+    flow.write('es.srt')
+
+    flow.run(targets=('es:hi',))
+
+    assert flow.calls == [('online', 'es', 'hi')]
+    assert [job['queue_lane'] for job in flow.jobs] == ['search']
+    assert flow.outcome['status'] == 'no_result'
+
+
+def test_a_hearing_impaired_subtitle_does_not_satisfy_a_plain_target(flow):  # noqa: F811
+    flow.write('es.hi.srt')
+
+    flow.run(targets=('es',))
+
+    assert ('online', 'es') in flow.calls
+
+
+def test_a_hearing_impaired_subtitle_on_disk_satisfies_its_target(flow):  # noqa: F811
+    flow.write('es.hi.srt')
+
+    flow.run(targets=('es:hi',))
+
+    assert flow.calls == []
+
+
+@pytest.mark.parametrize('target, embedded, extracted', [('es:hi', {'es:hi'}, True), ('es:hi', {'es'}, False),
+                                                        ('es', {'es:hi'}, False)])
+def test_the_existing_step_only_extracts_a_track_of_the_same_kind(flow, target, embedded, extracted):  # noqa: F811
+    flow.embedded = embedded
+
+    flow.run(targets=(target,))
+
+    assert (('extract', 'es') in flow.calls) is extracted
+
+
+# --- on-demand translation -------------------------------------------------------------------------------------
+
+@pytest.mark.parametrize('pairs, on_import, manual, fallback, pipeline_on, expected', [
+    (['en:es'], False, True, False, False, True),
+    (['en:es'], True, False, False, False, True),
+    (['en:es'], False, False, False, False, False),
+    ([], False, True, False, False, False),
+    ([], False, False, True, False, True),
+    ([], False, False, False, True, True),
+])
+def test_migration_keeps_translation_for_classic_installs_that_translate(monkeypatch, pairs, on_import, manual,
+                                                                        fallback, pipeline_on, expected):
+    fake = SimpleNamespace(
+        flow=SimpleNamespace(migrated=False), general=SimpleNamespace(use_whisper_fallback=False),
+        translator=SimpleNamespace(use_subtitle_pipeline=pipeline_on, translate_fallback_enabled=fallback,
+                                   auto_translate_on_import=on_import, auto_translate_manual_enabled=manual,
+                                   auto_translate_pairs=pairs))
+    monkeypatch.setattr(app_config, 'settings', fake)
+    monkeypatch.setattr(app_config, 'write_config', lambda: None)
+
+    app_config.migrate_flow_config()
+
+    assert fake.flow.translate_enabled is expected
+
+
+@pytest.fixture
+def translate_api(flow, api_client, api_key, monkeypatch):  # noqa: F811
+    """POST the auto-translate API for a movie, run the queued flow jobs and return the response."""
+    from app.database import TableMovies, database, delete, insert
+
+    database.execute(delete(TableMovies).where(TableMovies.radarrId == 97401))
+    database.execute(insert(TableMovies).values(
+        radarrId=97401, movie_file_id=97402, title='Options', path=flow.video, tmdbId=974010, monitored='True'))
+    monkeypatch.setitem(settings.translator, 'auto_translate_manual_enabled', True)
+    monkeypatch.setattr('subtitles.wanted_state.get_missing_languages', lambda _t, _id: ['es'])
+    jobs_queue.jobs_pending_queue.clear()
+    translations = []
+
+    def translate(**kwargs):
+        translations.append((kwargs['from_lang'], kwargs['to_lang'], kwargs['original_format']))
+        return 'x'
+
+    monkeypatch.setattr(pipeline, 'translate_subtitles_file', translate)
+    flow.translations = translations
+
+    def post(**options):
+        response = api_client.post('/api/subtitles/auto-translate', data={'type': 'movie', 'id': 97401, **options},
+                                   headers={'X-API-KEY': api_key})
+        done = 0
+        while done < len(flow.jobs):
+            job = flow.jobs[done]
+            done += 1
+            getattr(pipeline, job['func'])(**job['kwargs'], job_id=done)
+        return response
+
+    flow.post = post
+    yield flow
+    database.execute(delete(TableMovies).where(TableMovies.radarrId == 97401))
+
+
+@pytest.mark.parametrize('original_format', ['True', 'False'])
+def test_the_api_translates_from_the_named_source_in_the_named_format(translate_api, original_format):
+    translate_api.write('en.srt')
+    translate_api.write('fr.srt')
+
+    response = translate_api.post(source_language='fr', target_language='es', original_format=original_format)
+
+    assert response.status_code == 204
+    assert translate_api.translations == [('fr', 'es', original_format == 'True')]
+
+
+def test_the_api_applies_the_named_format_to_the_configured_pairs(translate_api, monkeypatch):
+    monkeypatch.setitem(settings.translator, 'auto_translate_original_format', True)
+    translate_api.write('en.srt')
+
+    translate_api.post(original_format='False')
+
+    assert translate_api.translations == [('en', 'es', False)]
+
+
+def test_the_api_never_translates_from_another_source_than_the_named_one(translate_api):
+    translate_api.write('en.srt')
+
+    translate_api.post(source_language='fr', target_language='es')
+
+    assert translate_api.translations == []
+    assert 'transcribe' not in [call[0] for call in translate_api.calls]
+
+
+def test_the_api_refuses_when_the_translate_step_is_off(translate_api):
+    translate_api.configure(disabled=['translate'])
+
+    response = translate_api.post()
+
+    assert response.status_code == 409
+    assert translate_api.jobs == []
+
+
+def test_the_api_refuses_options_it_cannot_apply_to_a_queued_media(translate_api):
+    pipeline.enqueue_subtitle_pipeline('movie', 97401, target_languages=['es'])
+    jobs_queue.jobs_pending_queue.append(SimpleNamespace(media_key=('movie', 97401)))
+    try:
+        response = translate_api.post(source_language='fr', target_language='es')
+    finally:
+        jobs_queue.jobs_pending_queue.clear()
+
+    assert response.status_code == 409
+
+
+# --- attempt records -------------------------------------------------------------------------------------------
+
+@pytest.fixture
+def recorded(monkeypatch):
+    calls = []
+    monkeypatch.setattr('subtitles.wanted_state.record_failed_subtitle_attempts',
+                        lambda media_type, media_id, languages: calls.append((media_type, media_id, languages)))
+    return calls
+
+
+# One record per flow, when it ends without a subtitle for a target some step really tried to obtain
+
+def test_a_search_that_found_nothing_is_recorded(flow, recorded):  # noqa: F811
+    flow.configure(disabled=['translate', 'audio'])
+
+    flow.run(targets=('es', 'es:forced'), trigger='wanted')
+
+    assert recorded == [('series', 1, ['es', 'es:forced'])]
+
+
+def test_a_flow_where_only_the_translation_was_tried_is_recorded(flow, recorded):  # noqa: F811
+    flow.configure(disabled=['search'])
+    flow.write('en.srt')
+    flow.translation_error = RuntimeError('translator down')
+
+    flow.run(targets=('es', 'es:forced'), trigger='wanted')
+
+    assert recorded == [('series', 1, ['es'])]
+
+
+@pytest.mark.parametrize('transcription', [(None, None), RuntimeError('engine down')])
+def test_a_flow_where_only_the_audio_engine_ran_is_recorded(flow, recorded, transcription):  # noqa: F811
+    flow.configure(disabled=['search', 'translate'])
+    if isinstance(transcription, Exception):
+        flow.broken['transcribe'] = transcription
+    else:
+        flow.transcription = transcription
+
+    flow.run(trigger='wanted')
+
+    assert recorded == [('series', 1, ['es'])]
+
+
+def test_a_search_is_still_counted_after_the_job_handoffs(flow, recorded):  # noqa: F811
+    flow.transcription = (None, None)
+    flow.providers = True
+
+    flow.run(trigger='wanted')
+
+    assert [job['queue_lane'] for job in flow.jobs] == ['search', 'whisper']
+    assert recorded == [('series', 1, ['es'])]
+
+
+@pytest.mark.parametrize('case', ['resolved by search', 'resolved by translate', 'resolved by audio'])
+def test_a_resolved_target_records_nothing(flow, recorded, case):  # noqa: F811
+    if case == 'resolved by search':
+        flow.online = {'es'}
+    elif case == 'resolved by translate':
+        flow.write('en.srt')
+
+    flow.run(trigger='wanted')
+
+    assert recorded == []
+
+
+@pytest.mark.parametrize('case', ['nothing tried', 'not a scheduled search'])
+def test_no_attempt_is_recorded_without_a_scheduled_try(flow, recorded, case):  # noqa: F811
+    if case == 'nothing tried':
+        # every provider throttled, no subtitle to translate from, audio off
+        flow.providers = False
+        flow.configure(disabled=['audio'])
+
+    flow.run(trigger='wanted' if case == 'nothing tried' else 'import')
+
+    assert recorded == []
+
+
+def test_a_throttled_search_asks_no_provider(monkeypatch, tmp_path):
+    from subtitles import download
+
+    asked = set()
+    monkeypatch.setattr('app.get_providers.get_providers', lambda: None)
+    monkeypatch.setitem(settings.general, 'enabled_providers', ['opensubtitlescom'])
+    monkeypatch.setattr(download, 'generate_subtitles', lambda *_a, **_kw: pytest.fail('searched while throttled'))
+    monkeypatch.setattr(pipeline, '_load_search_fields', lambda _t, _id: {'profile_id': 1})
+
+    pipeline._search_online_without_whisper('movie', 1, str(tmp_path / 'a.mkv'), 'es', None, asked=asked)
+
+    assert asked == set()
+
+
+# --- missing or unreadable media -------------------------------------------------------------------------------
+
+@pytest.fixture
+def lost_movie(monkeypatch, tmp_path):
+    from app.database import TableMovies, database, delete, insert
+
+    video = tmp_path / 'Lost.mkv'
+    database.execute(delete(TableMovies).where(TableMovies.radarrId == 97501))
+    database.execute(insert(TableMovies).values(
+        radarrId=97501, movie_file_id=97502, title='Lost', path=str(video), tmdbId=975010, monitored='True'))
+    monkeypatch.setattr('subtitles.wanted_state.get_missing_languages', lambda _t, _id: ['es'])
+    queued = []
+    monkeypatch.setattr(pipeline, 'enqueue_subtitle_pipeline', lambda **kw: queued.append(kw['media_id']) or 1)
+    yield SimpleNamespace(id=97501, video=video, queued=queued)
+    database.execute(delete(TableMovies).where(TableMovies.radarrId == 97501))
+
+
+@pytest.mark.parametrize('button', ['search missing', 'one language', 'unreadable'])
+def test_a_search_of_missing_or_unreadable_media_fails_before_queueing(lost_movie, monkeypatch, button):
+    from subtitles.mass_download.movies import movie_download_specific_subtitles, movies_download_subtitles
+
+    if button == 'unreadable':
+        lost_movie.video.write_bytes(b'x')
+        monkeypatch.setattr('os.access', lambda *_a: False)
+
+    with pytest.raises(OSError):
+        if button == 'one language':
+            movie_download_specific_subtitles(lost_movie.id, 'es', 'False', 'False')
+        else:
+            movies_download_subtitles(lost_movie.id)
+
+    assert lost_movie.queued == []
+
+
+def test_the_search_missing_button_answers_with_an_error_for_a_missing_file(lost_movie, api_client, api_key):
+    response = api_client.patch('/api/movies', data={'radarrid': lost_movie.id, 'action': 'search-missing'},
+                                headers={'X-API-KEY': api_key})
+
+    assert response.status_code == 500
+    assert lost_movie.queued == []
+
+
+@pytest.mark.parametrize('name', ['radarr', 'sonarr'])
+def test_a_webhook_for_a_file_not_there_yet_still_answers_success(monkeypatch, name):
+    from subtitles import mass_download
+
+    def missing(**_kwargs):
+        raise OSError('gone')
+
+    from api.webhooks import radarr, sonarr
+    monkeypatch.setattr(radarr, 'movies_download_subtitles', missing)
+    monkeypatch.setattr(sonarr, 'episode_download_subtitles', missing)
+    assert mass_download
+
+    _webhook_post(monkeypatch, name)
+
+
+# --- the search buttons outside the mass download ------------------------------------------------------------
+
+@pytest.fixture
+def lost_episode(monkeypatch, tmp_path):
+    from app.database import TableEpisodes, TableShows, database, delete, insert
+
+    def cleanup():
+        database.execute(delete(TableEpisodes).where(TableEpisodes.sonarrSeriesId == 97601))
+        database.execute(delete(TableShows).where(TableShows.sonarrSeriesId == 97601))
+
+    cleanup()
+    database.execute(insert(TableShows).values(sonarrSeriesId=97601, title='Lost', path=str(tmp_path), tvdbId=976010))
+    database.execute(insert(TableEpisodes).values(
+        sonarrEpisodeId=97602, sonarrSeriesId=97601, episode_file_id=97603, path=str(tmp_path / 'Lost.mkv'),
+        season=1, episode=1, title='Ep', monitored='True'))
+    monkeypatch.setattr('subtitles.wanted_state.get_missing_languages', lambda _t, _id: ['es'])
+    queued = []
+    monkeypatch.setattr(pipeline, 'enqueue_subtitle_pipeline', lambda **kw: queued.append(kw['media_id']) or 1)
+    yield queued
+    cleanup()
+
+
+def test_the_episode_search_action_answers_with_an_error_for_a_missing_file(lost_episode, api_client, api_key):
+    response = api_client.patch('/api/episodes', data={'episodeid': 97602, 'action': 'search-missing'},
+                                headers={'X-API-KEY': api_key})
+
+    assert (response.status_code, response.get_json()) == (500, 'Episode file not found. Path mapping issue?')
+    assert lost_episode == []
+
+
+@pytest.mark.parametrize('kind', ['episode', 'movie'])
+def test_blacklisting_with_the_video_gone_answers_like_the_search_buttons(api_client, api_key, monkeypatch, kind):
+    import importlib
+
+    module = importlib.import_module(f'api.{kind}s.blacklist')
+    database = mock.MagicMock()
+    database.execute.return_value.first.return_value = SimpleNamespace(path='/gone/video.mkv')
+    monkeypatch.setattr(module, 'database', database)
+    monkeypatch.setattr(module, 'delete_subtitles', lambda **_kw: True)
+    monkeypatch.setattr(module, 'blacklist_log' if kind == 'episode' else 'blacklist_log_movie', lambda **_kw: None)
+    events = []
+    monkeypatch.setattr(module, 'event_stream', lambda **kw: events.append(kw['type']))
+
+    def gone(*_args, **_kwargs):
+        raise OSError('gone')
+
+    monkeypatch.setattr(module, f'{kind}s_download_subtitles' if kind == 'movie' else 'episode_download_subtitles', gone)
+    data = {'provider': 'p', 'subs_id': '1', 'language': 'es', 'subtitles_path': '/gone/video.es.srt'}
+    data.update({'seriesid': 1, 'episodeid': 2} if kind == 'episode' else {'radarrid': 3})
+
+    response = api_client.post(f'/api/{kind}s/blacklist', data=data, headers={'X-API-KEY': api_key})
+
+    message = f'{kind.capitalize()} file not found. Path mapping issue?'
+    assert (response.status_code, response.get_json()) == (500, message)
+    # the blacklisting itself happened, so the history still refreshes
+    assert events == [f'{kind}-history']

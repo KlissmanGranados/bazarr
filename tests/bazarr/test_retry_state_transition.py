@@ -12,12 +12,12 @@ from subtitles import adaptive_searching, wanted_state
 from subtitles.tools import pipeline
 
 
-def _run_scheduled_search(monkeypatch, wanted_module, jobs_queue_factory, policy, queued):
+def _run_scheduled_search(monkeypatch, wanted_module, jobs_queue_factory, policy):
     """Run the scheduled wanted search and return the (media id, languages) it asked the flow for."""
     requested = []
     monkeypatch.setattr(pipeline, 'enqueue_for_languages',
                         lambda _type, media_id, languages, **_kw: requested.append((media_id, list(languages)))
-                        or queued)
+                        or True)
     monkeypatch.setattr(wanted_module, 'jobs_queue', jobs_queue_factory())
     monkeypatch.setattr(wanted_module, 'get_exclusion_clause', lambda _type: [])
     monkeypatch.setattr(wanted_module, 'get_adaptive_search_policy', lambda: policy)
@@ -43,26 +43,12 @@ def test_wanted_search_uses_normalized_retries_and_missing_languages(
         'initial_search_cutoff': (now - timedelta(days=21)).timestamp(),
         'latest_search_cutoff': (now - timedelta(days=7)).timestamp(),
     }
-    requested = _run_scheduled_search(monkeypatch, wanted_module, jobs_queue_factory, policy, queued=True)
+    requested = _run_scheduled_search(monkeypatch, wanted_module, jobs_queue_factory, policy)
 
     assert requested == [(media_id, ['fr:forced:hi'])]
-    attempts = wanted_state.get_failed_attempt_pairs(media_type, media_id)
-    assert ['en', now.timestamp()] in attempts
-    assert any(language == 'fr:forced:hi' for language, _ in attempts)
-
-
-@pytest.mark.parametrize('kind', ['movies', 'series'])
-@pytest.mark.parametrize('queued', [True, False])
-def test_wanted_search_records_an_attempt_only_when_the_flow_is_queued(
-    kind, queued, row_factory, wanted_module, jobs_queue_factory, monkeypatch,
-):
-    row = row_factory(missing_languages=['en', 'fr'], failed_attempts=[])
-    media_type, media_id = ('movie', row.radarrId) if kind == 'movies' else ('series', row.sonarrEpisodeId)
-
-    _run_scheduled_search(monkeypatch, wanted_module, jobs_queue_factory, None, queued=queued)
-
-    attempts = wanted_state.get_failed_attempt_pairs(media_type, media_id)
-    assert {language for language, _ in attempts} == ({'en', 'fr'} if queued else set())
+    # Queueing is not an attempt: the flow records it once a provider was asked
+    assert wanted_state.get_failed_attempt_pairs(media_type, media_id) == [
+        ['en', (now - timedelta(days=30)).timestamp()], ['en', now.timestamp()]]
 
 
 @pytest.mark.parametrize('kind', ['movies', 'series'])

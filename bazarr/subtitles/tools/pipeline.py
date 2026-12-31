@@ -80,19 +80,20 @@ def _load_media_context(media_type: str, media_id: int):
     return SimpleNamespace(**values), video_path, title
 
 
-# A target is the language token Bazarr reports as missing: 'es', or 'es:forced'. Hearing-impaired collapses into the
-# plain language. Forced subtitles only come from the existing online search: nothing can translate or generate them.
-_FORCED_FLAG = 'forced'
+# A target is the language token Bazarr reports as missing: 'es', 'es:hi', 'es:forced' or 'es:forced:hi'. Only a plain
+# target can be translated or generated from audio; a flagged one comes from an embedded track or the online search.
+_TARGET_FLAGS = ('forced', 'hi')  # in the order of the wanted-state tokens
 
 
-def _split_target(target: str) -> tuple[str, bool]:
-    code, _, flag = target.partition(':')
-    return code, flag == _FORCED_FLAG
+def _split_target(target: str) -> tuple[str, bool, bool]:
+    """Return (code2, forced, hi)."""
+    code, *flags = target.split(':')
+    return code, 'forced' in flags, 'hi' in flags
 
 
-def _full_targets(targets: Iterable[str]) -> list[str]:
+def _plain_targets(targets: Iterable[str]) -> list[str]:
     """Targets that translation and audio generation can produce."""
-    return [target for target in targets if not _split_target(target)[1]]
+    return [target for target in targets if ':' not in target]
 
 
 def _normalize_target_list(targets: Optional[Iterable[str]]) -> list[str]:
@@ -102,7 +103,7 @@ def _normalize_target_list(targets: Optional[Iterable[str]]) -> list[str]:
         code = _normalize_code2(language)
         if not code or code == AUTO_SOURCE_LANG:
             continue
-        target = f'{code}:{_FORCED_FLAG}' if _FORCED_FLAG in flags else code
+        target = ':'.join([code] + [flag for flag in _TARGET_FLAGS if flag in flags])
         if target not in resolved:
             resolved.append(target)
     return resolved
@@ -121,8 +122,8 @@ def _extract_missing_target_languages(metadata) -> list[str]:
     for entry in raw_missing or []:
         if isinstance(entry, dict):
             code = entry.get('code2') or entry.get('code3')
-            if code and str(entry.get('forced')).lower() == 'true':
-                code = f'{code}:{_FORCED_FLAG}'
+            if code:
+                code = ':'.join([code] + [flag for flag in _TARGET_FLAGS if str(entry.get(flag)).lower() == 'true'])
         else:
             code = entry
         if code:
@@ -139,26 +140,76 @@ def _missing_target_languages(media_type: str, media_id: int) -> list[str]:
     return _extract_missing_target_languages(SimpleNamespace(missing_subtitles=list(raw or [])))
 
 
-def enqueue_for_languages(media_type: str, media_id: int, language_tokens: Iterable[str], trigger: str = 'search') -> bool:
-    """Enqueue the pipeline for the given language tokens ('es', 'es:hi', 'es:forced')."""
-    targets = _extract_missing_target_languages(SimpleNamespace(missing_subtitles=list(language_tokens or [])))
-    if not targets:
+def _is_excluded(media_type: str, media_id: int) -> bool:
+    """Whether the Sonarr/Radarr exclusion settings (monitored, tags, series type, season zero) skip this media."""
+    from app.database import TableEpisodes, TableMovies, TableShows, database, get_exclusion_clause, select
+
+    conditions = get_exclusion_clause('series' if media_type == 'episode' else 'movie')
+    if not conditions:
+        return False
+    if media_type == 'episode':
+        statement = (select(TableEpisodes.sonarrEpisodeId)
+                     .join(TableShows, TableShows.sonarrSeriesId == TableEpisodes.sonarrSeriesId)
+                     .where(TableEpisodes.sonarrEpisodeId == int(media_id), *conditions))
+    else:
+        statement = select(TableMovies.radarrId).where(TableMovies.radarrId == int(media_id), *conditions)
+    return database.execute(statement).first() is None
+
+
+def _enqueue_targets(media_type: str, media_id: int, targets: list[str], trigger: str, **options) -> bool:
+    """The one way missing targets enter the flow: every automatic trigger honors the exclusion settings."""
+    if not targets or (trigger != 'manual' and _is_excluded(media_type, media_id)):
         return False
     return bool(enqueue_subtitle_pipeline(
-        media_type=media_type, media_id=int(media_id), target_languages=targets, trigger=trigger
+        media_type=media_type, media_id=int(media_id), target_languages=targets, trigger=trigger, **options
     ))
 
 
-def enqueue_pipeline_for_missing(media_type: str, media_ids: Iterable[int], trigger: str = 'search') -> int:
+def enqueue_for_languages(media_type: str, media_id: int, language_tokens: Iterable[str], trigger: str = 'search',
+                          **options) -> bool:
+    """Enqueue the pipeline for the given language tokens ('es', 'es:hi', 'es:forced').
+
+    ``options`` are the ``source_language`` and ``original_format`` of an on-demand translation.
+    """
+    targets = _extract_missing_target_languages(SimpleNamespace(missing_subtitles=list(language_tokens or [])))
+    return _enqueue_targets(media_type, media_id, targets, trigger, **options)
+
+
+def enqueue_pipeline_for_missing(media_type: str, media_ids: Iterable[int], trigger: str = 'search',
+                                 **options) -> int:
     """Enqueue the pipeline for each media that has missing languages; return how many were enqueued."""
-    enqueued = 0
-    for media_id in media_ids:
-        targets = _missing_target_languages(media_type, int(media_id))
-        if targets and enqueue_subtitle_pipeline(
-            media_type=media_type, media_id=int(media_id), target_languages=targets, trigger=trigger
-        ):
-            enqueued += 1
-    return enqueued
+    return sum(
+        _enqueue_targets(media_type, int(media_id), _missing_target_languages(media_type, int(media_id)), trigger,
+                         **options)
+        for media_id in media_ids
+    )
+
+
+def has_active_job(media_type: str, media_id: int) -> bool:
+    """Whether a flow job of this media is queued or running, so a new request for it would be skipped."""
+    with jobs_queue._queue_lock:
+        return jobs_queue._has_active_media_key((media_type, int(media_id)))
+
+
+def require_media_file(media_type: str, media_id: int) -> None:
+    """Raise OSError when a search of this media has work to do but its video file cannot be read.
+
+    Buttons call it before enqueueing, to answer with an error instead of queueing a job that finds nothing.
+    """
+    from app.database import TableEpisodes, TableMovies, database, select
+
+    if media_type == 'episode':
+        statement = select(TableEpisodes.path).where(TableEpisodes.sonarrEpisodeId == int(media_id))
+        local_path = path_mappings.path_replace
+    else:
+        statement = select(TableMovies.path).where(TableMovies.radarrId == int(media_id))
+        local_path = path_mappings.path_replace_movie
+    row = database.execute(statement).first()
+    if not row or _is_excluded(media_type, media_id):
+        return
+    path = local_path(row.path)
+    if not os.path.isfile(path) or not os.access(path, os.R_OK):
+        raise OSError(f'Video file not found or unreadable: {path}')
 
 
 def _configured_sources_for_target(target_code2: str) -> list[str]:
@@ -342,10 +393,14 @@ def _search_online_without_whisper(
     metadata,
     job_id: Optional[int] = None,
     forced: bool = False,
+    hi: bool = False,
+    asked: Optional[set] = None,
 ) -> Optional[str]:
     """Search online subtitle providers (excluding whisperai) for lang_code2 and return downloaded path if any."""
-    enabled = [p for p in (settings.general.enabled_providers or []) if str(p).lower() != 'whisperai']
-    if not enabled:
+    from app.get_providers import get_providers
+
+    # Enabled and not throttled, without the audio engine
+    if not [p for p in get_providers() or [] if str(p).lower() != 'whisperai']:
         return None
 
     try:
@@ -365,7 +420,7 @@ def _search_online_without_whisper(
     try:
         for result in generate_subtitles(
             video_path,
-            [(lang_code2, 'False', 'True' if forced else 'False')],
+            [(lang_code2, 'True' if hi else 'False', 'True' if forced else 'False')],
             fields.get('audio_language'),
             fields.get('scene_name'),
             title,
@@ -374,6 +429,7 @@ def _search_online_without_whisper(
             job_id=job_id,
             # The translate step is the only place where another language gets translated
             translate_fallback=False,
+            attempted_languages=asked,
         ):
             saved_path = _downloaded_subtitle_path(result, media_type, video_path)
             if saved_path:
@@ -642,15 +698,26 @@ class _FlowRun:
     existing_subtitles: list
     trigger: str = 'import'
     job_id: Optional[int] = None
+    # Options of an on-demand translation, carried from job to job
+    source_language: Optional[str] = None
+    original_format: Optional[bool] = None
     done: list = field(default_factory=list)
     resolved: list = field(default_factory=list)
     last_step: Optional[str] = None
     error: Optional[Exception] = None
+    # Targets some step really tried to obtain (asked a provider, extracted, translated or ran the audio engine)
+    tried: set = field(default_factory=set)
 
     @property
     def label(self) -> str:
         return _media_display_label(self.media_type, int(self.media_id), metadata=self.metadata,
                                     video_path=self.video_path)
+
+
+def _translation_options(source_language: Optional[str], original_format: Optional[bool]) -> dict:
+    """Job kwargs for the options that were given."""
+    options = {'source_language': source_language, 'original_format': original_format}
+    return {key: value for key, value in options.items() if value is not None}
 
 
 def _remaining_steps(done: Iterable[str]) -> list[str]:
@@ -705,8 +772,8 @@ def _drop_targets_on_disk(run: _FlowRun, targets: list[str]) -> list[str]:
     """Targets not yet on disk (.target, .Whisper.target, .Translated.target)."""
     remaining = []
     for target in targets:
-        code, forced = _split_target(target)
-        if not has_target_subtitle(run.video_path, code, run.existing_subtitles, forced=forced):
+        code, forced, hi = _split_target(target)
+        if not has_target_subtitle(run.video_path, code, run.existing_subtitles, forced=forced, hi=hi):
             remaining.append(target)
     return remaining
 
@@ -716,11 +783,14 @@ def _run_existing_step(run: _FlowRun, targets: list[str]) -> list[str]:
     remaining = []
     for target in targets:
         jobs_queue.raise_if_cancel_requested(run.job_id)
-        # Only full embedded tracks are extracted here; the search step serves forced targets
-        forced = _split_target(target)[1]
-        embedded_target = None if forced else find_embedded_source_track(run.video_path, target)
-        if embedded_target is not None:
-            persisted = extract_and_persist_embedded_subtitle(run.video_path, embedded_target, lang_code2=target,
+        # Forced targets are left to the search step; a track has to be hearing-impaired exactly when the target is
+        code, forced, hi = _split_target(target)
+        # Full tracks without HI sort first, so only a hearing-impaired target has to ask for its kind
+        embedded_target = None if forced else find_embedded_source_track(run.video_path, code,
+                                                                          **({'hi': True} if hi else {}))
+        if embedded_target is not None and embedded_target.hi == hi:
+            run.tried.add(target)
+            persisted = extract_and_persist_embedded_subtitle(run.video_path, embedded_target, lang_code2=code,
                                                               job_id=run.job_id)
             if persisted:
                 run.resolved.append(persisted)
@@ -735,7 +805,8 @@ def _run_search_step(run: _FlowRun, targets: list[str]) -> list[str]:
     remaining = []
     for target in targets:
         jobs_queue.raise_if_cancel_requested(run.job_id)
-        code, forced = _split_target(target)
+        code, forced, hi = _split_target(target)
+        asked = set()
         downloaded_target = _search_online_without_whisper(
             media_type=run.media_type,
             media_id=int(run.media_id),
@@ -744,7 +815,11 @@ def _run_search_step(run: _FlowRun, targets: list[str]) -> list[str]:
             metadata=run.metadata,
             job_id=run.job_id,
             forced=forced,
+            hi=hi,
+            asked=asked,
         )
+        if asked:
+            run.tried.add(target)
         if downloaded_target:
             run.resolved.append(downloaded_target)
             continue
@@ -761,7 +836,10 @@ def _resolve_translation_source(run: _FlowRun, targets: list[str]) -> Optional[t
     search_enabled = 'search' in flow_config.effective_order()
 
     for target in targets:
-        sources = _configured_sources_for_target(target) or [AUTO_SOURCE_LANG]
+        if run.source_language:
+            sources = [run.source_language]
+        else:
+            sources = _configured_sources_for_target(target) or [AUTO_SOURCE_LANG]
 
         # Existing external source on disk (human > .Whisper > .Translated)
         for src in sources:
@@ -790,6 +868,7 @@ def _resolve_translation_source(run: _FlowRun, targets: list[str]) -> Optional[t
         for src in sources:
             if src == AUTO_SOURCE_LANG:
                 continue
+            asked = set()
             downloaded_src = _search_online_without_whisper(
                 media_type=run.media_type,
                 media_id=int(run.media_id),
@@ -797,7 +876,10 @@ def _resolve_translation_source(run: _FlowRun, targets: list[str]) -> Optional[t
                 lang_code2=src,
                 metadata=run.metadata,
                 job_id=run.job_id,
+                asked=asked,
             )
+            if asked:
+                run.tried.add(target)
             if downloaded_src:
                 return downloaded_src, src
 
@@ -813,7 +895,8 @@ def _enqueue_flow_job(run: _FlowRun, job_name: str, func: str, kwargs: dict, lan
         func=func,
         args=[],
         kwargs={'media_type': run.media_type, 'media_id': int(run.media_id), **kwargs,
-                'flow_done': list(run.done)},
+                'flow_done': list(run.done), **_translation_options(run.source_language, run.original_format),
+                **({'flow_tried': sorted(run.tried)} if run.tried else {})},
         is_progress=True,
         is_cancellable=True,
         queue_lane=lane,
@@ -828,13 +911,22 @@ def _enqueue_translation(run: _FlowRun, source_path: str, source_lang: str, targ
                          wait_for_sync: bool) -> None:
     _enqueue_flow_job(
         run,
-        job_name=f'[Translate] {run.label} ({source_lang}->{",".join(_full_targets(targets))})',
+        job_name=f'[Translate] {run.label} ({source_lang}->{",".join(_plain_targets(targets))})',
         func='run_pipeline_translate_stage',
-        kwargs={'source_path': source_path, 'source_lang': source_lang, 'target_languages': targets},
+        kwargs={'source_path': source_path, 'source_lang': source_lang, 'target_languages': targets,
+                **({'trigger': run.trigger} if run.trigger == 'wanted' else {})},
         lane='translate',
         step=step,
         wait_for_sync=wait_for_sync,
     )
+
+
+def _record_failed_attempts(run: _FlowRun, targets: list[str]) -> None:
+    from subtitles.wanted_state import record_failed_subtitle_attempts
+
+    if targets:
+        wanted_type = 'series' if run.media_type == 'episode' else 'movie'
+        record_failed_subtitle_attempts(wanted_type, int(run.media_id), targets)
 
 
 def _continue_flow(run: _FlowRun, targets: list[str], lane: str) -> dict:
@@ -842,9 +934,10 @@ def _continue_flow(run: _FlowRun, targets: list[str], lane: str) -> dict:
     for step in _remaining_steps(run.done):
         if not targets:
             break
-        translatable = _full_targets(targets)
+        plain = _plain_targets(targets)
         if step == 'audio':
-            if not translatable or not _whisper_lane_available():
+            # A named source language rules out translating a transcription of the audio
+            if not plain or run.source_language or not _whisper_lane_available():
                 continue
             _enqueue_flow_job(
                 run,
@@ -856,11 +949,11 @@ def _continue_flow(run: _FlowRun, targets: list[str], lane: str) -> dict:
             )
             return {'status': 'queued_whisper', 'resolved': run.resolved, 'next_stage': 'whisper'}
         if step == 'translate':
-            if not translatable:
+            if not plain:
                 continue
             # The source is resolved here so the translation job knows which file it consumes.
             _enter_step(run, step)
-            source = _attempt(run, lambda: _resolve_translation_source(run, translatable))
+            source = _attempt(run, lambda: _resolve_translation_source(run, plain))
             run.done.append(step)
             if source:
                 _enqueue_translation(run, source[0], source[1], targets, step, flow_config.waits_for_sync(step))
@@ -882,9 +975,13 @@ def _continue_flow(run: _FlowRun, targets: list[str], lane: str) -> dict:
         targets = _drop_targets_on_disk(run, targets) if remaining is None else remaining
         run.done.append(step)
 
+    # Adaptive searching spaces out a scheduled search that was really tried and ended without a subtitle
+    if run.trigger == 'wanted':
+        _record_failed_attempts(run, [target for target in targets if target in run.tried])
+
     if not targets:
         status = 'resolved'
-    elif run.error is None and lane == 'search' and flow_config.effective_order() and _full_targets(targets):
+    elif run.error is None and lane == 'search' and flow_config.effective_order() and _plain_targets(targets):
         status = 'no_source'
     else:
         status = 'no_result'
@@ -897,6 +994,8 @@ def enqueue_subtitle_pipeline(
     target_languages: Optional[Iterable[str]] = None,
     trigger: str = 'import',
     is_signalr: bool = False,
+    source_language: Optional[str] = None,
+    original_format: Optional[bool] = None,
 ):
     """Enqueue the subtitle flow in the lane of its first step."""
     media_key = (media_type, int(media_id))
@@ -909,7 +1008,8 @@ def enqueue_subtitle_pipeline(
 
     label = _media_display_label(media_type, int(media_id), metadata=metadata, video_path=video_path)
     targets = _normalize_target_list(target_languages) if target_languages else None
-    audio_usable = _whisper_lane_available() and (targets is None or bool(_full_targets(targets)))
+    audio_usable = (not source_language and _whisper_lane_available()
+                    and (targets is None or bool(_plain_targets(targets))))
     steps = [step for step in flow_config.effective_order() if step != 'audio' or audio_usable]
     first_step = steps[0] if steps else None
     kwargs = {
@@ -917,6 +1017,7 @@ def enqueue_subtitle_pipeline(
         'media_id': int(media_id),
         'target_languages': targets,
         'trigger': trigger,
+        **_translation_options(source_language, original_format),
     }
     if first_step == 'audio':
         job_name, func, lane = f'[{_audio_engine_label()}] {label}', 'run_pipeline_whisper_stage', 'whisper'
@@ -944,15 +1045,7 @@ def trigger_subtitle_pipeline_on_import(media_type: str, media_id: int, is_signa
     if not settings.flow.run_on_import:
         return False
     targets = _missing_target_languages(media_type, int(media_id))
-    if not targets:
-        return False
-    return bool(enqueue_subtitle_pipeline(
-        media_type=media_type,
-        media_id=int(media_id),
-        target_languages=targets,
-        trigger='import',
-        is_signalr=is_signalr,
-    ))
+    return _enqueue_targets(media_type, media_id, targets, 'import', is_signalr=is_signalr)
 
 
 def _records_outcome(default_step: str):
@@ -987,6 +1080,9 @@ def run_pipeline_search_stage(
     trigger: str = 'import',
     job_id: Optional[int] = None,
     flow_done: Optional[Iterable[str]] = None,
+    source_language: Optional[str] = None,
+    original_format: Optional[bool] = None,
+    flow_tried: Optional[Iterable[str]] = None,
 ) -> dict:
     """Search-lane job (lane='search'): run the flow from the first step not yet done."""
     jobs_queue.raise_if_cancel_requested(job_id)
@@ -995,7 +1091,8 @@ def run_pipeline_search_stage(
         return {'status': 'missing_video', 'resolved': [], 'next_stage': None}
     run = _FlowRun(media_type, int(media_id), metadata, video_path,
                    _load_existing_subtitles(media_type, int(media_id)), trigger=trigger, job_id=job_id,
-                   done=list(flow_done or []))
+                   done=list(flow_done or []), source_language=source_language, original_format=original_format,
+                   tried=set(flow_tried or ()))
 
     targets = _resolve_targets(media_type, media_id, target_languages)
     if not targets:
@@ -1045,6 +1142,7 @@ def _transcribe_and_persist(run: _FlowRun, targets: list[str]) -> tuple[Optional
         logger.info('Pipeline reusing existing audio transcription: %s', whisper_path)
         return whisper_path, existing_lang, ''
 
+    run.tried.update(targets)
     srt_text, output_code2 = _transcribe_with_whisper_service(
         video_path=run.video_path,
         preferred_audio_lang=preferred_audio_lang,
@@ -1082,6 +1180,8 @@ def run_pipeline_whisper_stage(
     trigger: str = 'import',
     job_id: Optional[int] = None,
     flow_done: Optional[Iterable[str]] = None,
+    original_format: Optional[bool] = None,
+    flow_tried: Optional[Iterable[str]] = None,
 ) -> dict:
     """Audio step (lane='whisper', concurrency=1): transcribe the main audio and translate it if needed."""
     jobs_queue.raise_if_cancel_requested(job_id)
@@ -1095,7 +1195,8 @@ def run_pipeline_whisper_stage(
         flow_done = order[:order.index('audio')] if 'audio' in order else order
     run = _FlowRun(media_type, int(media_id), metadata, video_path,
                    _load_existing_subtitles(media_type, int(media_id)), trigger=trigger, job_id=job_id,
-                   done=list(flow_done))
+                   done=list(flow_done), original_format=original_format,
+                   tried=set(flow_tried or ()))
 
     targets = _drop_targets_on_disk(run, _resolve_targets(media_type, media_id, target_languages))
     if not targets:
@@ -1103,10 +1204,10 @@ def run_pipeline_whisper_stage(
         return {'status': 'already_resolved', 'whisper_path': None, 'next_stage': None}
 
     failure = 'no_result'
-    translatable = _full_targets(targets)
-    if translatable and (not queued_by_flow or 'audio' in order):
+    plain = _plain_targets(targets)
+    if plain and (not queued_by_flow or 'audio' in order):
         _enter_step(run, 'audio')
-        transcription = _attempt(run, lambda: _transcribe_and_persist(run, translatable))
+        transcription = _attempt(run, lambda: _transcribe_and_persist(run, plain))
         whisper_path, lang_code2, failure = transcription or (None, None, 'no_result')
     else:
         whisper_path, lang_code2 = None, None
@@ -1122,7 +1223,7 @@ def run_pipeline_whisper_stage(
 
     _report_whisper_progress(job_id, 100, 'Subtitle saved')
     pending_translate_targets = [t for t in targets if t != lang_code2]
-    if not _full_targets(pending_translate_targets):
+    if not _plain_targets(pending_translate_targets):
         if pending_translate_targets:
             # Only forced targets are left: a later step may still find them
             result = _continue_flow(run, pending_translate_targets, 'whisper')
@@ -1146,6 +1247,9 @@ def run_pipeline_translate_stage(
     original_format: Optional[bool] = None,
     job_id: Optional[int] = None,
     flow_done: Optional[Iterable[str]] = None,
+    trigger: str = 'import',
+    source_language: Optional[str] = None,
+    flow_tried: Optional[Iterable[str]] = None,
 ) -> dict:
     """Translation job (lane='translate', concurrency=1): translate the source subtitle to each target language.
 
@@ -1158,7 +1262,9 @@ def run_pipeline_translate_stage(
     if not video_path or (not source_available and (flow_done is None or not os.path.isfile(video_path))):
         return {'status': 'missing_source', 'produced': []}
     run = _FlowRun(media_type, int(media_id), metadata, video_path,
-                   _load_existing_subtitles(media_type, int(media_id)), job_id=job_id, done=list(flow_done or []))
+                   _load_existing_subtitles(media_type, int(media_id)), trigger=trigger, job_id=job_id,
+                   done=list(flow_done or []), source_language=source_language, original_format=original_format,
+                   tried=set(flow_tried or ()))
 
     preserve_format = (
         bool(getattr(settings.translator, 'auto_translate_original_format', True))
@@ -1175,8 +1281,9 @@ def run_pipeline_translate_stage(
                if target != source_lang]
 
     def translate_missing():
-        for target in _full_targets(missing):
+        for target in _plain_targets(missing):
             jobs_queue.raise_if_cancel_requested(job_id)
+            run.tried.add(target)
             result = translate_subtitles_file(
                 video_path=video_path,
                 source_srt_file=source_path,

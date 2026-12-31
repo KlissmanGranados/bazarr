@@ -806,8 +806,8 @@ def migrate_flow_config() -> None:
     """
     Derive the ``flow`` section from the switches it replaces, once (guarded by ``flow.migrated``).
 
-    A classic-mode install (subtitle pipeline off) only gets the translate step when it already translates, through
-    the translation fallback or on import, so it does not start translating everything.
+    A classic-mode install (subtitle pipeline off) only gets the translate step when it already translates: through
+    the translation fallback, or with language pairs used on import or on demand.
 
     :return: None
     """
@@ -818,9 +818,10 @@ def migrate_flow_config() -> None:
     settings.flow.existing_enabled = True
     settings.flow.search_enabled = True
     translator = settings.translator
-    translates_on_import = translator.auto_translate_on_import and translator.auto_translate_pairs
+    uses_pairs = translator.auto_translate_pairs and (translator.auto_translate_on_import
+                                                      or translator.auto_translate_manual_enabled)
     settings.flow.translate_enabled = bool(translator.use_subtitle_pipeline or translator.translate_fallback_enabled
-                                           or translates_on_import)
+                                           or uses_pairs)
     settings.flow.audio_enabled = bool(settings.general.use_whisper_fallback)
     for step in FLOW_STEPS:
         setattr(settings.flow, f'{step}_wait_for', list(FLOW_DEFAULT_WAIT_FOR[step]))

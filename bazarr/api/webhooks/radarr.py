@@ -106,6 +106,9 @@ class WebHooksRadarr(Resource):
 
         store_subtitles_movie(movie.radarrId)
         if settings.flow.run_on_import:
-            movies_download_subtitles(no=movie.radarrId)
+            try:
+                movies_download_subtitles(no=movie.radarrId)
+            except OSError as error:
+                logging.debug("Search left to the scheduled task: %s", error)
 
         return "Finished processing subtitles.", 200

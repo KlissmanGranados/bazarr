@@ -119,6 +119,9 @@ class WebHooksSonarr(Resource):
 
             store_subtitles(episode.sonarrEpisodeId)
             if settings.flow.run_on_import:
-                episode_download_subtitles(no=episode.sonarrEpisodeId)
+                try:
+                    episode_download_subtitles(no=episode.sonarrEpisodeId)
+                except OSError as error:
+                    logging.debug("Search left to the scheduled task: %s", error)
 
         return "Finished processing subtitles.", 200

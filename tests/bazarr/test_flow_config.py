@@ -228,7 +228,8 @@ def _fake_settings(whisper=False, pipeline_on=False, translate_fallback=False, m
     return SimpleNamespace(
         general=SimpleNamespace(use_whisper_fallback=whisper),
         translator=SimpleNamespace(use_subtitle_pipeline=pipeline_on, translate_fallback_enabled=translate_fallback,
-                                   auto_translate_on_import=False, auto_translate_pairs=[]),
+                                   auto_translate_on_import=False, auto_translate_pairs=[],
+                                   auto_translate_manual_enabled=True),
         flow=SimpleNamespace(migrated=migrated),
     )
 

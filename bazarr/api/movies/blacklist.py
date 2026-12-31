@@ -119,8 +119,11 @@ class MoviesBlacklist(Resource):
                                     provider=provider,
                                     subs_id=subs_id,
                                     language=language)
-                movies_download_subtitles(radarr_id)
                 event_stream(type='movie-history')
+                try:
+                    movies_download_subtitles(radarr_id)
+                except OSError:
+                    return 'Movie file not found. Path mapping issue?', 500
                 return '', 200
 
         return 'Subtitles file not found or permission issue.', 500

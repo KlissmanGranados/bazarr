@@ -3,7 +3,6 @@
 
 import logging
 import operator
-import time
 
 from functools import reduce
 
@@ -16,7 +15,6 @@ from ..adaptive_searching import get_adaptive_search_policy
 from subtitles.wanted_state import (
     due_missing_languages_statement,
     iter_due_missing_languages_maps,
-    record_failed_subtitle_attempts_map,
 )
 
 
@@ -34,50 +32,15 @@ def _count_searchable_due_movies(adaptive_search_policy, exclusion_clause):
     return database.execute(statement).scalar() or 0
 
 
-def wanted_download_subtitles_movie(media_id):
-    """Run the subtitle flow for one wanted movie. Unused: only the package ``__init__`` still exports it."""
-    from subtitles.tools import pipeline
-
-    pipeline.enqueue_pipeline_for_missing('movie', [media_id], trigger='wanted')
-
-
-def _record_failed_movie_attempts(failed_attempt_languages, attempted_at_by_media_id=None):
-    return record_failed_subtitle_attempts_map(
-        'movie',
-        failed_attempt_languages,
-        attempted_at_by_media_id=attempted_at_by_media_id,
-    )
-
-
-def _record_pending_failed_movie_attempts(pending_failed_attempts):
-    if not pending_failed_attempts:
-        return
-    languages_by_media_id = {}
-    attempted_at_by_media_id = {}
-    for media_id, (languages, attempted_at) in pending_failed_attempts.items():
-        languages_by_media_id[media_id] = languages
-        attempted_at_by_media_id[media_id] = attempted_at
-    _record_failed_movie_attempts(languages_by_media_id, attempted_at_by_media_id)
-    pending_failed_attempts.clear()
-
-
 def wanted_search_missing_subtitles_movies(job_id=None, wait_for_completion=False):
     if not job_id:
         jobs_queue.add_job_from_function("Searching for missing movies subtitles", is_progress=True,
                                          wait_for_completion=wait_for_completion, is_cancellable=True)
         return
-    pending_failed_attempts = {}
-    try:
-        _run_wanted_search_missing_subtitles_movies(job_id, pending_failed_attempts)
-    except Exception:
-        try:
-            _record_pending_failed_movie_attempts(pending_failed_attempts)
-        except Exception:
-            logging.exception("BAZARR failed to save completed movie search attempts after a search error")
-        raise
+    _run_wanted_search_missing_subtitles_movies(job_id)
 
 
-def _run_wanted_search_missing_subtitles_movies(job_id, pending_failed_attempts):
+def _run_wanted_search_missing_subtitles_movies(job_id):
     from subtitles.tools import pipeline
 
     job = jobs_queue.get_job(job_id=job_id)
@@ -116,11 +79,8 @@ def _run_wanted_search_missing_subtitles_movies(job_id, pending_failed_attempts)
                 jobs_queue.update_job_progress(job_id=job_id, progress_value=processed_count,
                                                progress_message=movie.title)
 
-                if pipeline.enqueue_for_languages('movie', movie.radarrId, due_languages, trigger='wanted'):
-                    # Each enqueue counts as an attempt, so adaptive searching backs off instead of queueing the
-                    # same media again on every scheduled run.
-                    pending_failed_attempts[movie.radarrId] = (due_languages, time.time())
-            _record_pending_failed_movie_attempts(pending_failed_attempts)
+                # The flow records the attempt when it ends without a subtitle some step tried to get
+                pipeline.enqueue_for_languages('movie', movie.radarrId, due_languages, trigger='wanted')
 
     jobs_queue.update_job_progress(job_id=job_id, progress_message="Search completed")
     jobs_queue.update_job_name(job_id=job_id, new_job_name="Searched for missing movies subtitles")

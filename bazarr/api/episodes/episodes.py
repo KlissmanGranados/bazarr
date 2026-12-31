@@ -106,11 +106,15 @@ class Episodes(Resource):
     @api_ns_episodes.response(204, 'Success')
     @api_ns_episodes.response(400, 'Unknown action')
     @api_ns_episodes.response(401, 'Not Authenticated')
+    @api_ns_episodes.response(500, 'Episode file not found. Path mapping issue?')
     def patch(self):
         """Run actions on specific episodes"""
-        from subtitles.tools.pipeline import enqueue_pipeline_for_missing
+        from subtitles.mass_download import episode_download_subtitles
 
         args = self.patch_request_parser.parse_args()
-        enqueue_pipeline_for_missing('episode', [args.get('episodeid')], trigger='search')
+        try:
+            episode_download_subtitles(args.get('episodeid'))
+        except OSError:
+            return 'Episode file not found. Path mapping issue?', 500
 
         return '', 204

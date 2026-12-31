@@ -28,6 +28,7 @@ class FlowRun:
         self.embedded = set()  # languages with an embedded text track
         self.online = set()  # languages the providers have
         self.transcription = (SRT, 'ja')
+        self.providers = True  # False: every provider is throttled
         self.translation_error = None
         self.broken = {}  # call kind -> error raised instead of answering
         self.calls = []
@@ -67,21 +68,27 @@ class FlowRun:
         path.write_text(SRT, encoding='utf-8')
         return str(path)
 
-    def _find_embedded(self, _video, code2, exclude_code2=None):
-        if code2 not in self.embedded:
+    def _find_embedded(self, _video, code2, exclude_code2=None, hi=None):
+        tracks = [token for token in (code2, f'{code2}:hi') if token in self.embedded
+                  and (hi is None or token.endswith(':hi') == hi)]
+        if not tracks:
             return None
         return EmbeddedSubtitleTrack(stream_index=2, codec_name='subrip', extension='.srt', ffmpeg_format='srt',
-                                     language_code2=code2)
+                                     language_code2=code2, hi=tracks[0].endswith(':hi'))
 
     def _extract(self, _video, track, lang_code2=None, job_id=None):
         self.calls.append(('extract', lang_code2))
         self._break('extract')
-        return self.write(f'{lang_code2}.srt')
+        return self.write(f"{lang_code2}{'.hi' if track.hi else ''}.srt")
 
-    def _search(self, media_type, media_id, video_path, lang_code2, metadata, job_id=None, forced=False):
-        self.calls.append(('online', lang_code2, 'forced') if forced else ('online', lang_code2))
+    def _search(self, media_type, media_id, video_path, lang_code2, metadata, job_id=None, forced=False, hi=False,
+                asked=None):
+        flags = tuple(flag for flag, wanted in (('forced', forced), ('hi', hi)) if wanted)
+        self.calls.append(('online', lang_code2, *flags))
         self._break('online')
-        token = f'{lang_code2}:forced' if forced else lang_code2
+        if asked is not None and self.providers:
+            asked.add(lang_code2)
+        token = ':'.join((lang_code2, *flags))
         return self.write(f"{token.replace(':', '.')}.srt") if token in self.online else None
 
     def _transcribe(self, **_kwargs):
@@ -103,8 +110,8 @@ class FlowRun:
         self.jobs.append(job)
         return len(self.jobs)
 
-    def run(self, targets=('es',)):
-        pipeline.enqueue_subtitle_pipeline('episode', 1, target_languages=list(targets))
+    def run(self, targets=('es',), **options):
+        pipeline.enqueue_subtitle_pipeline('episode', 1, target_languages=list(targets), **options)
         done = 0
         while done < len(self.jobs):
             job = self.jobs[done]

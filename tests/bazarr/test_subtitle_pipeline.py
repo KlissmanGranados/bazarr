@@ -36,7 +36,7 @@ def test_pipeline_online_target_excludes_whisper_and_stops(monkeypatch, tmp_path
 
     seen_providers = []
 
-    def fake_search_online(media_type, media_id, video_path, lang_code2, metadata, job_id=None, forced=False):
+    def fake_search_online(media_type, media_id, video_path, lang_code2, metadata, job_id=None, **_flags):
         seen_providers.append(lang_code2)
         downloaded.write_text('1\n00:00:01,000 --> 00:00:02,000\nHola\n', encoding='utf-8')
         return str(downloaded)
@@ -68,7 +68,7 @@ def test_pipeline_embedded_source_is_persisted_and_handed_to_translate(monkeypat
         stream_index=2, codec_name='ass', extension='.ass', ffmpeg_format='ass', language_code2='ja'
     )
 
-    def fake_find_embedded(_video, lang, exclude_code2=None):
+    def fake_find_embedded(_video, lang, exclude_code2=None, **_flags):
         if lang == 'ja':
             return ja_track
         return None

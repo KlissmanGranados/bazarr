@@ -85,12 +85,15 @@ def seed_media():
 def _capture_flow_requests(monkeypatch):
     from subtitles.tools import pipeline
 
+    monkeypatch.setitem(settings.flow, "translate_enabled", True)
+
     requests = []
     monkeypatch.setattr(pipeline, "enqueue_pipeline_for_missing",
-                        lambda kind, ids, trigger="search": requests.append(("missing", kind, list(ids), trigger)))
+                        lambda kind, ids, trigger="search", **options: requests.append(
+                            ("missing", kind, list(ids), trigger)))
     monkeypatch.setattr(pipeline, "enqueue_for_languages",
-                        lambda kind, media_id, languages, trigger="search": requests.append(
-                            ("languages", kind, media_id, list(languages), trigger)))
+                        lambda kind, media_id, languages, trigger="search", **options: requests.append(
+                            ("languages", kind, media_id, list(languages), trigger, options)))
     return requests
 
 
@@ -355,7 +358,8 @@ def test_api_auto_translate_endpoint_validation_and_dispatch(monkeypatch, seed_m
         headers=headers,
     )
     assert res.status_code == 204
-    assert dispatched == [("languages", "episode", episode_id, ["es"], "manual")
+    options = {"source_language": "fr", "original_format": False}
+    assert dispatched == [("languages", "episode", episode_id, ["es"], "manual", options)
                           for episode_id in (seed_media["ep1_id"], seed_media["ep2_id"])]
 
     # Half-specified pair -> 400
@@ -419,7 +423,8 @@ def test_api_auto_translate_accepts_auto_source_override(monkeypatch, seed_media
         headers=headers,
     )
     assert res_ok.status_code == 204
-    assert dispatched == [("languages", "movie", seed_media["movie_id"], ["es"], "manual")]
+    assert dispatched == [("languages", "movie", seed_media["movie_id"], ["es"], "manual",
+                           {"source_language": "auto"})]
 
     res_bad = client.post(
         "/api/subtitles/auto-translate",

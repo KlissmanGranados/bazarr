@@ -24,8 +24,8 @@ def test_missing_target_languages_reads_missing_table_and_keeps_forced(monkeypat
 
     monkeypatch.setattr('subtitles.wanted_state.get_missing_languages', fake_get_missing_languages)
 
-    assert pipeline._missing_target_languages('episode', 11) == ['en', 'es', 'pt:forced']
-    assert pipeline._missing_target_languages('movie', 12) == ['en', 'es', 'pt:forced']
+    assert pipeline._missing_target_languages('episode', 11) == ['en', 'es:hi', 'pt:forced', 'es']
+    assert pipeline._missing_target_languages('movie', 12) == ['en', 'es:hi', 'pt:forced', 'es']
     assert seen == [('series', 11), ('movie', 12)]
 
 
@@ -113,8 +113,8 @@ def _cleanup_series(series_id):
 
 
 def test_series_search_missing_runs_the_flow(api_client, api_key, monkeypatch, pipeline_spy):
-    import api.series.series as series_api
-
+    monkeypatch.setattr('os.path.isdir', lambda _path: True)
+    monkeypatch.setattr('os.access', lambda *_args: True)
     monkeypatch.setitem(settings.translator, 'use_subtitle_pipeline', False)
     series_id = _seed_series()
     try:
@@ -148,11 +148,12 @@ def test_enqueue_for_languages_normalizes_and_keeps_forced(monkeypatch):
     assert pipeline.enqueue_for_languages('episode', 4, ['es:hi', 'en', 'pt:forced'], trigger='wanted') is True
     assert pipeline.enqueue_for_languages('episode', 5, ['zz']) is False
     assert [(kw['media_id'], kw['target_languages'], kw['trigger']) for kw in enqueued] == [
-        (4, ['es', 'en', 'pt:forced'], 'wanted')]
+        (4, ['es:hi', 'en', 'pt:forced'], 'wanted')]
 
 
 def test_auto_translate_api_uses_missing_languages(api_client, api_key, monkeypatch,
                                                                          pipeline_spy):
+    monkeypatch.setitem(settings.flow, 'translate_enabled', True)
     from app.database import TableMovies, database, delete, insert
 
     monkeypatch.setitem(settings.translator, 'use_subtitle_pipeline', False)

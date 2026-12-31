@@ -128,8 +128,11 @@ class EpisodesBlacklist(Resource):
                               provider=provider,
                               subs_id=subs_id,
                               language=language)
-                episode_download_subtitles(no=sonarr_episode_id)
                 event_stream(type='episode-history')
+                try:
+                    episode_download_subtitles(no=sonarr_episode_id)
+                except OSError:
+                    return 'Episode file not found. Path mapping issue?', 500
                 return '', 200
 
         return 'Subtitles file not found or permission issue.', 500

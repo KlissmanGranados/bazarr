@@ -21,7 +21,7 @@ class SubtitlesAutoTranslate(Resource):
     post_request_parser.add_argument('id', type=int, required=True, help='Media ID (sonarrEpisodeId, radarrId, or sonarrSeriesId)')
     post_request_parser.add_argument('source_language', type=str, required=False, help='Optional source language code2 override or "auto"')
     post_request_parser.add_argument('target_language', type=str, required=False, help='Optional target language code2 override')
-    post_request_parser.add_argument('original_format', type=str, required=False, help='Accepted for compatibility; the flow follows the translator setting')
+    post_request_parser.add_argument('original_format', type=str, required=False, help='Preserve original subtitle format ["True", "False"]')
 
     @authenticate
     @api_ns_subtitles_auto_translate.doc(parser=post_request_parser)
@@ -29,7 +29,7 @@ class SubtitlesAutoTranslate(Resource):
     @api_ns_subtitles_auto_translate.response(400, 'Invalid request or no language pairs configured')
     @api_ns_subtitles_auto_translate.response(401, 'Not Authenticated')
     @api_ns_subtitles_auto_translate.response(404, 'Episode, series, or movie not found')
-    @api_ns_subtitles_auto_translate.response(409, 'On-demand automatic translation is disabled')
+    @api_ns_subtitles_auto_translate.response(409, 'Translation is disabled, or the options cannot be applied')
     def post(self):
         """Queue automatic subtitle translation (external or embedded) for an episode, movie, or series."""
         args = self.post_request_parser.parse_args()
@@ -40,6 +40,10 @@ class SubtitlesAutoTranslate(Resource):
 
         if not getattr(settings.translator, 'auto_translate_manual_enabled', True):
             return 'On-demand automatic translation is disabled in settings', 409
+
+        from subtitles.tools import flow_config, pipeline
+        if 'translate' not in flow_config.effective_order():
+            return 'The translate step of the subtitle flow is off', 409
 
         if media_type not in ('episode', 'movie', 'series'):
             return 'Invalid media type; expected episode, movie, or series', 400
@@ -57,6 +61,11 @@ class SubtitlesAutoTranslate(Resource):
                 return 'No automatic translation language pairs configured', 400
 
         target_langs = list(dict.fromkeys(dst for _, dst in pairs))
+        options = {}
+        if source_language:
+            options['source_language'] = pairs[0][0]
+        if args.get('original_format') is not None:
+            options['original_format'] = str(args['original_format']).strip().lower() == 'true'
 
         if media_type == 'series':
             if not database.execute(
@@ -71,12 +80,15 @@ class SubtitlesAutoTranslate(Resource):
                 return f'{media_type.capitalize()} not found', 404
             kind, ids = media_type, [media_id]
 
+        # A job already queued for a media would make this request skip it and lose its options
+        if options and any(pipeline.has_active_job(kind, item_id) for item_id in ids):
+            return 'A subtitle flow job is already queued for this media; try again when it finishes', 409
+
         # The flow targets what Bazarr reports as missing, unless the caller named a target explicitly.
-        from subtitles.tools import pipeline
         if source_language and target_language:
             for item_id in ids:
-                pipeline.enqueue_for_languages(kind, item_id, target_langs, trigger='manual')
+                pipeline.enqueue_for_languages(kind, item_id, target_langs, trigger='manual', **options)
         else:
-            pipeline.enqueue_pipeline_for_missing(kind, ids, trigger='manual')
+            pipeline.enqueue_pipeline_for_missing(kind, ids, trigger='manual', **options)
 
         return '', 204

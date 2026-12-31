@@ -218,6 +218,7 @@ def find_embedded_source_track(
     video_path: str,
     source_code2: str,
     exclude_code2: Optional[str] = None,
+    hi: Optional[bool] = None,
 ) -> Optional[EmbeddedSubtitleTrack]:
     """Return the best compatible non-forced embedded subtitle track matching source_code2."""
     is_auto = source_code2 == AUTO_SOURCE_LANG
@@ -225,6 +226,7 @@ def find_embedded_source_track(
         track
         for track in probe_embedded_subtitles(video_path, include_unknown_language=is_auto)
         if not track.forced
+        and (hi is None or track.hi == hi)
         and (
             (is_auto and (not exclude_code2 or track.language_code2 != exclude_code2))
             or (not is_auto and track.language_code2 == source_code2)
@@ -563,10 +565,15 @@ def has_target_subtitle(
     target_code2: str,
     existing_subtitles: Optional[list[dict]] = None,
     forced: bool = False,
+    hi: Optional[bool] = None,
 ) -> bool:
-    """Return True if the target subtitle (forced or full) already exists on disk or in indexed subtitles."""
+    """Return True if a subtitle of this language and kind is on disk or in indexed subtitles.
+
+    ``hi`` True or False asks for exactly that kind; None accepts both.
+    """
     for sub in existing_subtitles or []:
-        if sub.get('code2') != target_code2 or bool(sub.get('forced')) != forced:
+        if (sub.get('code2') != target_code2 or bool(sub.get('forced')) != forced
+                or (hi is not None and bool(sub.get('hi')) != hi)):
             continue
         path = sub.get('path')
         if path and os.path.isfile(path):
@@ -574,7 +581,8 @@ def has_target_subtitle(
         if path is None and sub.get('embedded_track_id') is not None:
             return True
 
-    return len(_scan_external_subtitles_on_disk(video_path, target_code2, forced=forced)) > 0
+    return any(hi is None or found.hi == hi
+               for found in _scan_external_subtitles_on_disk(video_path, target_code2, forced=forced))
 
 
 def _load_media_context(media_type: str, media_id: int):
