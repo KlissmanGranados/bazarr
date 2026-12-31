@@ -1,7 +1,9 @@
-import { fireEvent, within } from "@testing-library/react";
+import { fireEvent, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { Mock, vi, vitest } from "vitest";
 import api from "@/apis/raw";
+import { onboardingSteps, stepParts } from "@/pages/Onboarding/steps";
+import { commandOptions } from "@/pages/Settings/SubtitleProcessing/options";
 import { customRender, screen } from "@/tests";
 import {
   baseLanguages,
@@ -20,6 +22,7 @@ vi.mock("@/apis/hooks/system", async (importOriginal) => {
     ...actual,
     useSystemSettings: vitest.fn(),
     useSettingsMutation: vitest.fn(),
+    useSystemStatus: vitest.fn(() => ({ data: { cpu_cores: 4 } })),
   };
 });
 
@@ -129,6 +132,25 @@ const renderPage = (
   });
 
   return customRender(<SettingsSubtitleFlowView />);
+};
+
+// The open step lives in the address, which the whole file shares.
+beforeEach(() => {
+  window.history.replaceState(null, "", "/");
+});
+
+const openAt = (step: string) =>
+  window.history.replaceState(null, "", `/?step=${step}`);
+
+const toggle = (section: string) =>
+  userEvent.click(screen.getByTestId(`section-toggle-${section}`));
+
+const flip = (name: string) =>
+  userEvent.click(screen.getByRole("switch", { name }));
+
+const savedSettings = async (mutate: Mock) => {
+  await userEvent.click(screen.getByRole("button", { name: /^Save/ }));
+  return mutate.mock.calls.at(-1)?.[0] as Record<string, unknown>;
 };
 
 const summary = () => within(screen.getByTestId("subtitle-flow-summary"));
@@ -618,14 +640,16 @@ describe("SettingsSubtitleFlowView", () => {
       ).toHaveAttribute("href", "/settings/languages/profiles");
     });
 
-    it("shows enabled providers as chips with a link to Providers", async () => {
+    it("lists the enabled providers as cards to configure them", async () => {
       renderPage();
       await open("Search online");
 
-      expect(screen.getByText("OpenSubtitles.com")).toBeInTheDocument();
       expect(
-        screen.getByRole("link", { name: "Manage providers" }),
-      ).toHaveAttribute("href", "/settings/providers/subtitles");
+        screen.getByRole("button", { name: /OpenSubtitles\.com/ }),
+      ).toBeInTheDocument();
+      expect(
+        screen.queryByRole("link", { name: "Manage providers" }),
+      ).not.toBeInTheDocument();
     });
 
     it("labels the search controls and shows scores as percentages", async () => {
@@ -824,6 +848,267 @@ describe("SettingsSubtitleFlowView", () => {
         "href",
         "/settings/application/scheduler",
       );
+    });
+  });
+
+  describe("address", () => {
+    it.each([
+      ["existing", "Existing subtitles"],
+      ["search", "Search online"],
+      ["translate", "Translate"],
+      ["after", "After saving"],
+      ["when", "When it runs"],
+    ])("opens the %s step from the address", (step, name) => {
+      openAt(step);
+      renderPage();
+
+      expect(
+        editor().getByText(new RegExp(`Step \\d of \\d: ${name}`)),
+      ).toBeInTheDocument();
+    });
+
+    it("shows the overview for an unknown step", () => {
+      openAt("nope");
+      renderPage();
+
+      expect(screen.getByTestId("subtitle-flow-summary")).toBeInTheDocument();
+      expect(screen.queryByTestId("flow-editor")).not.toBeInTheDocument();
+    });
+
+    it("keeps the address in step with the selection", async () => {
+      renderPage();
+
+      await open("Search online");
+      expect(window.location.search).toBe("?step=search");
+
+      await userEvent.click(screen.getByRole("button", { name: /^Next:/ }));
+      expect(window.location.search).toBe("?step=translate");
+
+      await userEvent.click(
+        screen.getByRole("button", { name: "Back to flow" }),
+      );
+      expect(window.location.search).toBe("");
+    });
+
+    it("changes step without asking to discard staged changes", async () => {
+      openAt("existing");
+      renderPage();
+
+      await flip("Count embedded subtitles");
+      await userEvent.click(screen.getByRole("button", { name: /^Next:/ }));
+
+      expect(screen.queryByText("Unsaved Changes")).not.toBeInTheDocument();
+      expect(window.location.search).toBe("?step=search");
+    });
+  });
+
+  describe("controls moved into the steps", () => {
+    it("handles embedded subtitles in Existing subtitles", async () => {
+      const mutate = vitest.fn();
+      openAt("existing");
+      renderPage({}, mutate);
+
+      await flip("Ignore Embedded PGS Subtitles");
+      await toggle("More settings");
+      await flip("Enable .strm Support");
+      expect(
+        screen.getByRole("combobox", { name: "Embedded subtitles parser" }),
+      ).toBeVisible();
+
+      expect(await savedSettings(mutate)).toMatchObject({
+        "settings-general-ignore_pgs_subs": true,
+        "settings-general-enable_strm_support": true,
+      });
+    });
+
+    it("manages the subtitle providers in Search online", async () => {
+      const mutate = vitest.fn();
+      openAt("search");
+      renderPage({}, mutate);
+
+      await userEvent.click(
+        within(screen.getByTestId("section-Enabled providers")).getByRole(
+          "button",
+          { name: "Add" },
+        ),
+      );
+      const modal = within(await screen.findByRole("dialog"));
+      await userEvent.click(
+        modal.getByPlaceholderText("Click to Select a Provider"),
+      );
+      fireEvent.click(
+        screen.getByRole("option", { hidden: true, name: /TVSubtitles/i }),
+      );
+      await userEvent.click(modal.getByRole("button", { name: "Enable" }));
+      await waitFor(() =>
+        expect(screen.queryByRole("dialog")).not.toBeInTheDocument(),
+      );
+
+      expect(await savedSettings(mutate)).toMatchObject({
+        "settings-general-enabled_providers": [
+          "opensubtitlescom",
+          "podnapisi",
+          "tvsubtitles",
+        ],
+      });
+    });
+
+    it("sets anti-captcha and provider options in Search online", async () => {
+      const mutate = vitest.fn();
+      openAt("search");
+      renderPage({}, mutate);
+      await toggle("More settings");
+
+      await userEvent.click(
+        screen.getByRole("combobox", {
+          name: "Choose the anti-captcha provider you want to use",
+        }),
+      );
+      fireEvent.click(
+        screen.getByRole("option", { hidden: true, name: "Anti-Captcha" }),
+      );
+      await flip("Search enabled providers simultaneously");
+      await flip("Disable All Providers HTTPS Certificate Validation");
+      expect(
+        screen.getByRole("heading", { name: "Metadata providers" }),
+      ).toBeVisible();
+
+      expect(await savedSettings(mutate)).toMatchObject({
+        "settings-general-anti_captcha_provider": "anti-captcha",
+        "settings-general-multithreading": true,
+        "settings-general-disable_all_providers_ssl_verify": true,
+      });
+    });
+
+    it("names subtitle files in After saving", async () => {
+      const mutate = vitest.fn();
+      openAt("after");
+      renderPage({}, mutate);
+
+      expect(
+        screen.getByRole("combobox", { name: "Subtitle Folder" }),
+      ).toBeVisible();
+      await toggle("More settings");
+      await flip("Save Subtitles With M.49 Region Language Tags");
+
+      expect(await savedSettings(mutate)).toMatchObject({
+        "settings-general-use_m49_language_tag": true,
+      });
+    });
+
+    it("sets subtitle modifications in After saving", async () => {
+      const mutate = vitest.fn();
+      openAt("after");
+      renderPage({}, mutate);
+
+      await toggle("Sub-Zero subtitle content modifications");
+      await flip("Remove Tags");
+
+      expect(await savedSettings(mutate)).toMatchObject({
+        "subzero-remove_tags": true,
+      });
+    });
+
+    it("sets timing sync in After saving", async () => {
+      const mutate = vitest.fn();
+      openAt("after");
+      renderPage({}, mutate);
+
+      await toggle("Timing sync");
+      await flip("Enable Automatic Subtitles Audio Synchronization");
+
+      expect(await savedSettings(mutate)).toMatchObject({
+        "settings-subsync-use_subsync": false,
+      });
+    });
+
+    it("keeps the post-processing command and its variables", async () => {
+      const mutate = vitest.fn();
+      openAt("after");
+      renderPage({}, mutate);
+
+      await toggle("Custom post-processing");
+      await flip("Custom Post-Processing");
+      await userEvent.type(
+        screen.getByRole("textbox", { name: "Command" }),
+        "run.sh",
+      );
+      const section = within(
+        screen.getByTestId("section-Custom post-processing"),
+      );
+      commandOptions.forEach((option) => {
+        expect(section.getByText(option.option)).toBeInTheDocument();
+        expect(section.getAllByText(option.description).length).toBeGreaterThan(
+          0,
+        );
+      });
+
+      expect(await savedSettings(mutate)).toMatchObject({
+        "settings-general-use_postprocessing": true,
+        "settings-general-postprocessing_cmd": "run.sh",
+      });
+    });
+
+    it("sets upgrading in When it runs", async () => {
+      const mutate = vitest.fn();
+      openAt("when");
+      renderPage({}, mutate);
+
+      await flip("Upgrade previously downloaded subtitles");
+
+      expect(await savedSettings(mutate)).toMatchObject({
+        "settings-general-upgrade_subs": true,
+      });
+    });
+
+    it("sets on-demand translation in Translate", async () => {
+      const mutate = vitest.fn();
+      openAt("translate");
+      renderPage({}, mutate);
+
+      await toggle("More settings");
+      await flip("Enable on-demand auto-translation (manual / API)");
+      await flip("Preserve original format");
+
+      expect(await savedSettings(mutate)).toMatchObject({
+        "settings-translator-auto_translate_manual_enabled": true,
+        "settings-translator-auto_translate_original_format": true,
+      });
+    });
+
+    it.each(["wanted", "existing", "search", "translate", "after", "when"])(
+      "shows no moved notice nor link to a removed page in %s",
+      (step) => {
+        openAt(step);
+        const { container } = renderPage();
+
+        expect(container).not.toHaveTextContent(/Moved to|Subtitles →/);
+        expect(
+          container.querySelector(
+            'a[href^="/settings/providers"], a[href^="/settings/subtitles"]',
+          ),
+        ).toBeNull();
+      },
+    );
+  });
+
+  describe("onboarding anchors", () => {
+    const flowSteps = onboardingSteps.filter(
+      (step) => step.route === "/settings/subtitle-flow",
+    );
+
+    it("walks providers and subtitle files on this screen", () => {
+      expect(flowSteps.map((step) => step.id)).toEqual([
+        "providers",
+        "subtitles",
+      ]);
+    });
+
+    it.each(flowSteps)("finds the target of the $id step", (step) => {
+      openAt(stepParts[step.id]);
+      renderPage();
+
+      expect(document.querySelector(step.target as string)).not.toBeNull();
     });
   });
 });

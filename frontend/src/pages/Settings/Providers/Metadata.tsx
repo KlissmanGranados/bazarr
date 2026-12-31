@@ -1,19 +1,17 @@
 import { FunctionComponent } from "react";
-import { Layout, Section } from "@/pages/Settings/components";
+import { Section } from "@/pages/Settings/components";
 import { ProviderView } from "./components";
 import { IntegrationList } from "./list";
 
-const SettingsProvidersMetadataView: FunctionComponent = () => {
+const MetadataProvidersSection: FunctionComponent = () => {
   return (
-    <Layout name="Providers">
-      <Section header="Metadata Providers">
-        <ProviderView
-          availableOptions={IntegrationList}
-          settingsKey="settings-general-enabled_integrations"
-        ></ProviderView>
-      </Section>
-    </Layout>
+    <Section header="Metadata providers">
+      <ProviderView
+        availableOptions={IntegrationList}
+        settingsKey="settings-general-enabled_integrations"
+      ></ProviderView>
+    </Section>
   );
 };
 
-export default SettingsProvidersMetadataView;
+export default MetadataProvidersSection;

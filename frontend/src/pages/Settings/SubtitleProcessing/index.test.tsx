@@ -7,8 +7,13 @@ import {
   useSystemSettings,
   useSystemStatus,
 } from "@/apis/hooks";
+import { Layout } from "@/pages/Settings/components";
 import { customRender, screen } from "@/tests";
-import SettingsSubtitleProcessingView from "./index";
+import {
+  CustomPostProcessing,
+  SubtitleModifications,
+  TimingSync,
+} from "./index";
 
 vi.mock("@/apis/hooks", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/apis/hooks")>();
@@ -78,41 +83,43 @@ const setupMocks = () => {
   });
 };
 
+const ProcessingSections = () => (
+  <Layout name="Subtitle flow">
+    <SubtitleModifications />
+    <TimingSync />
+    <CustomPostProcessing />
+  </Layout>
+);
+
 const renderPage = () => {
   setupMocks();
-  return customRender(<SettingsSubtitleProcessingView />);
+  return customRender(<ProcessingSections />);
 };
 
-describe("SettingsSubtitleProcessingView", () => {
+describe("Subtitle processing sections", () => {
   beforeEach(() => {
     vitest.clearAllMocks();
   });
 
-  it("renders the four advanced section headers", () => {
+  it("renders the three processing section headers", () => {
     renderPage();
 
     expect(
-      screen.getByRole("heading", { name: "Generate from audio" }),
-    ).toBeInTheDocument();
-    expect(
       screen.getByRole("heading", {
-        name: "Sub-Zero Subtitle Content Modifications",
+        name: "Sub-Zero subtitle content modifications",
       }),
     ).toBeInTheDocument();
     expect(
-      screen.getByRole("heading", { name: "Audio Synchronization" }),
+      screen.getByRole("heading", { name: "Timing sync" }),
     ).toBeInTheDocument();
     expect(
-      screen.getByRole("heading", { name: "Custom Post-Processing" }),
+      screen.getByRole("heading", { name: "Custom post-processing" }),
     ).toBeInTheDocument();
   });
 
   it("renders feature controls inside the sections", async () => {
     renderPage();
 
-    expect(
-      screen.getByText(/Audio engine: Moved to Subtitle flow/),
-    ).toBeVisible();
     expect(
       screen.queryByText(/Use Whisper as Fallback/i),
     ).not.toBeInTheDocument();
@@ -123,7 +130,7 @@ describe("SettingsSubtitleProcessingView", () => {
     ).toBeInTheDocument();
 
     await userEvent.click(
-      screen.getByTestId("section-toggle-Custom Post-Processing"),
+      screen.getByTestId("section-toggle-Custom post-processing"),
     );
 
     expect(screen.getByRole("textbox", { name: "Command" })).toBeVisible();
@@ -145,11 +152,9 @@ describe("SettingsSubtitleProcessingView", () => {
         isLoading: false,
         isRefetching: false,
       });
-      customRender(<SettingsSubtitleProcessingView />);
+      customRender(<ProcessingSections />);
 
-      await userEvent.click(
-        screen.getByTestId("section-toggle-Audio Synchronization"),
-      );
+      await userEvent.click(screen.getByTestId("section-toggle-Timing sync"));
     };
 
     it("hides the ffsubsync options and links the LAPSE docs", async () => {

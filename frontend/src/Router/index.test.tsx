@@ -1,8 +1,10 @@
 import { ReactElement } from "react";
-import { createBrowserRouter } from "react-router";
+import { createBrowserRouter, matchRoutes } from "react-router";
 import { vi } from "vitest";
 import { useBadges } from "@/apis/hooks";
 import { useEnabledStatus } from "@/apis/hooks/site";
+import { buildNavActions } from "@/components/buildNavActions";
+import { onboardingSteps } from "@/pages/Onboarding/steps";
 import { rawRender } from "@/tests";
 import { Router } from "./index";
 import { CustomRouteObject } from "./type";
@@ -77,8 +79,6 @@ describe("Settings routes", () => {
       ["library", "sonarr"],
       ["integrations", "plex"],
       ["languages", "general"],
-      ["providers", "subtitles"],
-      ["subtitles", "files"],
       ["application", "general"],
     ]) {
       const group = routes.find((route) => route.path === path);
@@ -103,19 +103,61 @@ describe("Settings routes", () => {
     expect(route && getRedirectTarget(route)).toBe(target);
   });
 
-  it.each([
-    ["general", "/settings/subtitles/files"],
-    ["translation", "/settings/providers/translation"],
-  ])("redirects the legacy subtitles/%s URL", (path, target) => {
-    const subtitles = getSettingsRoutes().find(
-      (item) => item.path === "subtitles",
-    );
-    const route = (
-      subtitles?.children as CustomRouteObject[] | undefined
-    )?.find((item) => item.path === path);
+  const flow = (step: string) => `/settings/subtitle-flow?step=${step}`;
 
-    expect(route?.hidden).toBe(true);
+  it.each([
+    ["providers", undefined, flow("search")],
+    ["providers", "subtitles", flow("search")],
+    ["providers", "translation", flow("translate")],
+    ["providers", "protection", flow("search")],
+    ["providers", "metadata", flow("search")],
+    ["providers", "advanced", flow("search")],
+    ["subtitles", undefined, flow("after")],
+    ["subtitles", "files", flow("after")],
+    ["subtitles", "general", flow("after")],
+    ["subtitles", "search", flow("when")],
+    ["subtitles", "processing", flow("after")],
+    ["subtitles", "translation", flow("translate")],
+  ])("redirects the old %s/%s address", (group, path, target) => {
+    const parent = getSettingsRoutes().find((item) => item.path === group);
+    const route = (parent?.children as CustomRouteObject[] | undefined)?.find(
+      (item) => (path ? item.path === path : item.index),
+    );
+
+    expect(parent?.name).toBeUndefined();
+    expect(parent?.hidden).toBe(true);
     expect(route?.name).toBeUndefined();
     expect(route && getRedirectTarget(route)).toBe(target);
+  });
+
+  it("no longer lists Providers or Subtitles in the menu", () => {
+    const actions = buildNavActions(
+      [{ path: "settings", name: "Settings", children: getSettingsRoutes() }],
+      vi.fn(),
+    );
+    const ids = actions.map((action) => action.id);
+
+    expect(ids).toContain("/settings/subtitle-flow");
+    expect(
+      ids.filter((id) => /^\/settings\/(providers|subtitles)(\/|$)/.test(id)),
+    ).toEqual([]);
+  });
+
+  it("has a page behind every address the onboarding tour visits", () => {
+    getSettingsRoutes();
+    const routes = mockedCreateBrowserRouter.mock.calls.at(
+      -1,
+    )?.[0] as CustomRouteObject[];
+
+    onboardingSteps.forEach(({ id, route }) => {
+      if (route === undefined) {
+        return;
+      }
+      const match = matchRoutes(routes, route)?.at(-1)?.route as
+        CustomRouteObject | undefined;
+
+      expect(match?.path, id).not.toBe("*");
+      expect(match && getRedirectTarget(match), id).toBeUndefined();
+    });
   });
 });

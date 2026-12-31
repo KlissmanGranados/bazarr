@@ -1,7 +1,8 @@
 import { Mock, vi, vitest } from "vitest";
 import { useSettingsMutation, useSystemSettings } from "@/apis/hooks";
+import { Layout } from "@/pages/Settings/components";
 import { customRender, screen } from "@/tests";
-import SettingsProvidersTranslationView from "./Translation";
+import AutomaticTranslationSection from "./Translation";
 
 vi.mock("@/apis/hooks", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/apis/hooks")>();
@@ -12,7 +13,7 @@ vi.mock("@/apis/hooks", async (importOriginal) => {
   };
 });
 
-describe("SettingsProvidersTranslationView", () => {
+describe("AutomaticTranslationSection", () => {
   beforeEach(() => {
     (useSystemSettings as Mock).mockReturnValue({
       data: {
@@ -31,19 +32,12 @@ describe("SettingsProvidersTranslationView", () => {
     });
   });
 
-  it("links the moved translation settings to Subtitle flow", () => {
-    customRender(<SettingsProvidersTranslationView />);
-
-    expect(screen.getAllByText(/Moved to Subtitle flow/).length).toBe(2);
-    screen
-      .getAllByRole("link", { name: "Open Subtitle flow" })
-      .forEach((link) =>
-        expect(link).toHaveAttribute("href", "/settings/subtitle-flow"),
-      );
-  });
-
-  it("keeps the on-demand and original-format switches here", () => {
-    customRender(<SettingsProvidersTranslationView />);
+  it("shows the on-demand and original-format switches", () => {
+    customRender(
+      <Layout name="Providers">
+        <AutomaticTranslationSection />
+      </Layout>,
+    );
 
     expect(
       screen.getByRole("switch", {

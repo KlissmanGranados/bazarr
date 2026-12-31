@@ -1,11 +1,19 @@
-import { FunctionComponent, useEffect, useMemo, useRef } from "react";
+import {
+  FunctionComponent,
+  useEffect,
+  useEffectEvent,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
+import { useLocation, useNavigate } from "react-router";
 import { useLanguageProfiles, useSystemSettings } from "@/apis/hooks";
 import { useEnabledStatus } from "@/apis/hooks/site";
 import Tour, { TourStep } from "@/components/tour";
 import { useOnboarding } from "@/contexts/Onboarding";
 import { Environment } from "@/utilities";
 import { useEnabledLanguages } from "@/utilities/languages";
-import { onboardingSteps } from "./steps";
+import { onboardingSteps, stepParts } from "./steps";
 
 const autoStartDelayMs = 600;
 
@@ -70,6 +78,23 @@ const OnboardingTour: FunctionComponent = () => {
     isRadarrConfigured,
   ]);
 
+  // Opens the Subtitle flow step the current tour step points at. Only when the
+  // tour moves or reaches the page, so the user stays free to open other steps.
+  const [position, setPosition] = useState({ session: tourSession, index: 0 });
+  const current = steps[position.session === tourSession ? position.index : 0];
+  const part = isTourOpen && current ? stepParts[current.id] : undefined;
+  const { pathname } = useLocation();
+  const navigate = useNavigate();
+  const openPart = useEffectEvent((route: string, name: string) => {
+    navigate(`${route}?step=${name}`, { replace: true });
+  });
+
+  useEffect(() => {
+    if (part && current.route === pathname) {
+      openPart(pathname, part);
+    }
+  }, [part, current?.route, pathname]);
+
   useEffect(() => {
     if (hasEvaluatedAutoStart.current) {
       return;
@@ -99,6 +124,7 @@ const OnboardingTour: FunctionComponent = () => {
       key={tourSession}
       opened={isTourOpen}
       steps={steps}
+      onStepChange={(index) => setPosition({ session: tourSession, index })}
       onFinish={finishTour}
     />
   );

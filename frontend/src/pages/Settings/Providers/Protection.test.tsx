@@ -2,8 +2,9 @@ import { fireEvent } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { Mock, vi, vitest } from "vitest";
 import { useSettingsMutation, useSystemSettings } from "@/apis/hooks";
+import { Layout } from "@/pages/Settings/components";
 import { customRender, screen } from "@/tests";
-import SettingsProvidersProtectionView from "./Protection";
+import AntiCaptchaSection from "./Protection";
 
 vi.mock("@/apis/hooks", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/apis/hooks")>();
@@ -39,10 +40,14 @@ const setupMocks = () => {
 
 const renderPage = () => {
   setupMocks();
-  return customRender(<SettingsProvidersProtectionView />);
+  return customRender(
+    <Layout name="Providers">
+      <AntiCaptchaSection />
+    </Layout>,
+  );
 };
 
-describe("SettingsProvidersProtectionView", () => {
+describe("AntiCaptchaSection", () => {
   beforeEach(() => {
     vitest.clearAllMocks();
   });
@@ -51,7 +56,7 @@ describe("SettingsProvidersProtectionView", () => {
     renderPage();
 
     expect(
-      screen.getByRole("heading", { name: "Anti-Captcha Options" }),
+      screen.getByRole("heading", { name: "Anti-captcha options" }),
     ).toBeInTheDocument();
   });
 

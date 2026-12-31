@@ -2,8 +2,10 @@ import { fireEvent, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { Mock, vi, vitest } from "vitest";
 import { useSettingsMutation, useSystemSettings } from "@/apis/hooks/system";
+import { Layout } from "@/pages/Settings/components";
 import { customRender, screen } from "@/tests";
-import SettingsProvidersSubtitlesView from "./Subtitles";
+import { ProviderList } from "./list";
+import EnabledProvidersSection from "./Subtitles";
 
 vi.mock("@/apis/hooks/system", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/apis/hooks/system")>();
@@ -43,10 +45,14 @@ const setupMocks = (overrides?: Partial<typeof baseSettings>) => {
 
 const renderPage = (overrides?: Partial<typeof baseSettings>) => {
   setupMocks(overrides);
-  return customRender(<SettingsProvidersSubtitlesView />);
+  return customRender(
+    <Layout name="Providers">
+      <EnabledProvidersSection />
+    </Layout>,
+  );
 };
 
-describe("SettingsProvidersSubtitlesView", () => {
+describe("EnabledProvidersSection", () => {
   beforeEach(() => {
     vitest.clearAllMocks();
   });
@@ -251,6 +257,16 @@ describe("SettingsProvidersSubtitlesView", () => {
     expect(screen.getByText(/Whisper is not a search provider/)).toBeVisible();
     expect(
       screen.getByRole("link", { name: /Subtitle flow → Generate from audio/ }),
-    ).toHaveAttribute("href", "/settings/subtitle-flow");
+    ).toHaveAttribute("href", "/settings/subtitle-flow?step=audio");
+  });
+
+  it("names the current setting in the Embedded Subtitles help", () => {
+    const help = ProviderList.find(
+      (provider) => provider.key === "embeddedsubtitles",
+    )?.description;
+
+    expect(help).toContain(
+      "'Count embedded subtitles' in Subtitle flow → Existing subtitles",
+    );
   });
 });

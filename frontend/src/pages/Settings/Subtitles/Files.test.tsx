@@ -2,8 +2,14 @@ import { fireEvent } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { Mock, vi, vitest } from "vitest";
 import { useSettingsMutation, useSystemSettings } from "@/apis/hooks";
+import { Layout } from "@/pages/Settings/components";
 import { customRender, screen } from "@/tests";
-import SettingsSubtitlesFilesView from "./Files";
+import {
+  EmbeddedSubtitleAdvancedOptions,
+  EmbeddedSubtitleOptions,
+  SubtitleFileOptions,
+  SubtitleFormatOptions,
+} from "./Files";
 
 vi.mock("@/apis/hooks", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/apis/hooks")>();
@@ -39,10 +45,17 @@ const setupMocks = () => {
 
 const renderPage = () => {
   setupMocks();
-  return customRender(<SettingsSubtitlesFilesView />);
+  return customRender(
+    <Layout name="Subtitle flow">
+      <SubtitleFileOptions />
+      <SubtitleFormatOptions />
+      <EmbeddedSubtitleOptions />
+      <EmbeddedSubtitleAdvancedOptions />
+    </Layout>,
+  );
 };
 
-describe("SettingsSubtitlesFilesView", () => {
+describe("Subtitle file options", () => {
   beforeEach(() => {
     vitest.clearAllMocks();
   });
@@ -51,16 +64,13 @@ describe("SettingsSubtitlesFilesView", () => {
     renderPage();
 
     expect(
-      screen.getByRole("heading", { name: "Subtitle File Options" }),
+      screen.getByRole("heading", { name: "Subtitle file options" }),
     ).toBeInTheDocument();
     expect(
-      screen.getByRole("heading", { name: "Embedded Subtitles Handling" }),
+      screen.getByRole("heading", { name: "Embedded subtitles handling" }),
     ).toBeInTheDocument();
     expect(
       screen.getByText(/Parser used to detect embedded subtitles/i),
-    ).toBeInTheDocument();
-    expect(
-      screen.getByText(/Count embedded subtitles: Moved to Subtitle flow/),
     ).toBeInTheDocument();
   });
 
@@ -76,10 +86,9 @@ describe("SettingsSubtitlesFilesView", () => {
   it("should trigger onSaved when changing embedded subtitles parser", async () => {
     renderPage();
 
-    // The embedded subtitles parser is the only labeled Select on the page
-    // after the Subtitle Folder + Hearing-impaired selectors.
-    const selects = screen.getAllByTestId("input-selector");
-    const select = selects[2];
+    const select = screen.getByRole("combobox", {
+      name: "Embedded subtitles parser",
+    });
 
     await userEvent.click(select);
 

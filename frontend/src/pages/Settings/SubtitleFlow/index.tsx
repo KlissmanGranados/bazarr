@@ -1,4 +1,5 @@
-import { FunctionComponent, useState } from "react";
+import { FunctionComponent } from "react";
+import { useSearchParams } from "react-router";
 import { Button, Grid, Group, Text } from "@mantine/core";
 import { Layout } from "@/pages/Settings/components";
 import { EditorPane } from "./EditorPane";
@@ -9,10 +10,15 @@ import { useFlowConfig } from "./useFlowConfig";
 import styles from "./SubtitleFlow.module.scss";
 
 const FlowScreen: FunctionComponent = () => {
-  const [selected, setSelected] = useState<PartId | null>(null);
+  const [searchParams, setSearchParams] = useSearchParams();
   const config = useFlowConfig();
   const warnings = validateFlow(config);
   const parts: PartId[] = ["wanted", ...config.order, "after", "when"];
+  // The open step lives in the address, so it can be linked to.
+  const step = searchParams.get("step");
+  const selected = parts.find((part) => part === step) ?? null;
+  const setSelected = (part: PartId | null) =>
+    setSearchParams(part ? { step: part } : {});
 
   return (
     <>

@@ -1,7 +1,8 @@
 import { Mock, vi, vitest } from "vitest";
 import { useSettingsMutation, useSystemSettings } from "@/apis/hooks";
+import { Layout } from "@/pages/Settings/components";
 import { customRender, screen } from "@/tests";
-import SettingsSubtitlesSearchView from "./Search";
+import { PerformanceOptions, UpgradeOptions } from "./Search";
 
 vi.mock("@/apis/hooks", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/apis/hooks")>();
@@ -38,15 +39,20 @@ const setupMocks = () => {
 
 const renderPage = () => {
   setupMocks();
-  return customRender(<SettingsSubtitlesSearchView />);
+  return customRender(
+    <Layout name="Subtitle flow">
+      <UpgradeOptions />
+      <PerformanceOptions />
+    </Layout>,
+  );
 };
 
-describe("SettingsSubtitlesSearchView", () => {
+describe("Upgrade and performance options", () => {
   beforeEach(() => {
     vitest.clearAllMocks();
   });
 
-  it("should render expanded search sections", () => {
+  it("should render the upgrade and performance options", () => {
     renderPage();
 
     expect(
@@ -55,7 +61,9 @@ describe("SettingsSubtitlesSearchView", () => {
       ),
     ).toBeInTheDocument();
     expect(
-      screen.getAllByText(/Moved to Subtitle flow/).length,
-    ).toBeGreaterThanOrEqual(2);
+      screen.getByRole("switch", {
+        name: "Search enabled providers simultaneously",
+      }),
+    ).toBeInTheDocument();
   });
 });

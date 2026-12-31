@@ -31,12 +31,31 @@ import {
 } from "@/pages/Settings/components";
 import { MappingsEditor } from "@/pages/Settings/Languages/Mappings";
 import { useLatestProfiles } from "@/pages/Settings/Languages/useLatestLanguages";
-import { logLevelOptions, ProviderList } from "@/pages/Settings/Providers/list";
+import ProviderAdvancedSection from "@/pages/Settings/Providers/Advanced";
+import { logLevelOptions } from "@/pages/Settings/Providers/list";
+import MetadataProvidersSection from "@/pages/Settings/Providers/Metadata";
 import { antigravityModelOptions } from "@/pages/Settings/Providers/options";
+import AntiCaptchaSection from "@/pages/Settings/Providers/Protection";
+import EnabledProvidersSection from "@/pages/Settings/Providers/Subtitles";
+import {
+  CustomPostProcessing,
+  SubtitleModifications,
+  TimingSync,
+} from "@/pages/Settings/SubtitleProcessing";
+import {
+  EmbeddedSubtitleAdvancedOptions,
+  EmbeddedSubtitleOptions,
+  SubtitleFileOptions,
+  SubtitleFormatOptions,
+} from "@/pages/Settings/Subtitles/Files";
 import {
   adaptiveSearchingDelayOption,
   adaptiveSearchingDeltaOption,
 } from "@/pages/Settings/Subtitles/options";
+import {
+  PerformanceOptions,
+  UpgradeOptions,
+} from "@/pages/Settings/Subtitles/Search";
 import { useSettingValue } from "@/pages/Settings/utilities/hooks";
 import {
   afterText,
@@ -136,10 +155,11 @@ const ExistingEditor: FunctionComponent = () => (
     ></Check>
     <Message>
       Treat embedded subtitles in media files as already downloaded when
-      determining missing ones. Parser and ignore options stay in Subtitles →
-      Files.
+      determining missing ones.
     </Message>
+    <EmbeddedSubtitleOptions />
     <Section header="More settings" collapsible defaultCollapsed>
+      <EmbeddedSubtitleAdvancedOptions />
       <MantineText size="sm" fw={500}>
         Treat as the same language
       </MantineText>
@@ -149,26 +169,9 @@ const ExistingEditor: FunctionComponent = () => (
 );
 
 const SearchEditor: FunctionComponent = () => {
-  const providers = useSettingValue<string[]>(
-    "settings-general-enabled_providers",
-  );
-
   return (
     <>
-      <MantineText size="sm" fw={500}>
-        Enabled providers
-      </MantineText>
-      <Group gap="xs">
-        {(providers ?? []).length === 0 && (
-          <Message>No providers enabled.</Message>
-        )}
-        {(providers ?? []).map((key) => (
-          <Badge key={key} variant="light" tt="none">
-            {ProviderList.find((p) => p.key === key)?.name ?? key}
-          </Badge>
-        ))}
-      </Group>
-      <FlowLink to="/settings/providers/subtitles">Manage providers</FlowLink>
+      <EnabledProvidersSection />
 
       <Slider
         label="Minimum score for episodes"
@@ -216,6 +219,10 @@ const SearchEditor: FunctionComponent = () => {
           The delay between searches in adaptive mode. If the media has been
           searched more recently than this value, Bazarr skips the search.
         </Message>
+        <PerformanceOptions />
+        <AntiCaptchaSection />
+        <MetadataProvidersSection />
+        <ProviderAdvancedSection />
       </Section>
     </>
   );
@@ -321,9 +328,13 @@ const AfterEditor: FunctionComponent = () => {
   return (
     <>
       <MantineText size="sm">{afterText(config)}</MantineText>
-      <FlowLink to="/settings/subtitles/processing">
-        Edit timing sync and post-processing
-      </FlowLink>
+      <SubtitleFileOptions />
+      <TimingSync />
+      <SubtitleModifications />
+      <CustomPostProcessing />
+      <Section header="More settings" collapsible defaultCollapsed>
+        <SubtitleFormatOptions />
+      </Section>
     </>
   );
 };
@@ -348,7 +359,8 @@ const WhenEditor: FunctionComponent = () => {
       <MantineText size="sm">{whenText(config)}</MantineText>
       <List size="sm" spacing={4}>
         <List.Item>
-          Scheduled search for missing subtitles runs at the intervals set in{" "}
+          Scheduled search for missing subtitles, and upgrading, run at the
+          intervals set in{" "}
           <FlowLink to="/settings/application/scheduler">Scheduler</FlowLink>.
         </List.Item>
         <List.Item>
@@ -356,6 +368,7 @@ const WhenEditor: FunctionComponent = () => {
           same flow on demand.
         </List.Item>
       </List>
+      <UpgradeOptions />
     </>
   );
 };

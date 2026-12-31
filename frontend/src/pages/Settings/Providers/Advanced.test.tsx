@@ -1,7 +1,8 @@
 import { Mock, vi, vitest } from "vitest";
 import { useSettingsMutation, useSystemSettings } from "@/apis/hooks";
+import { Layout } from "@/pages/Settings/components";
 import { customRender, screen } from "@/tests";
-import SettingsProvidersAdvancedView from "./Advanced";
+import ProviderAdvancedSection from "./Advanced";
 
 vi.mock("@/apis/hooks", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/apis/hooks")>();
@@ -37,10 +38,14 @@ const setupMocks = () => {
 
 const renderPage = () => {
   setupMocks();
-  return customRender(<SettingsProvidersAdvancedView />);
+  return customRender(
+    <Layout name="Providers">
+      <ProviderAdvancedSection />
+    </Layout>,
+  );
 };
 
-describe("SettingsProvidersAdvancedView", () => {
+describe("ProviderAdvancedSection", () => {
   beforeEach(() => {
     vitest.clearAllMocks();
   });

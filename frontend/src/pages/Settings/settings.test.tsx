@@ -4,13 +4,6 @@ import { renderTest, RenderTestCase } from "@/tests/render";
 import SettingsLanguagesGeneralView from "./Languages/General";
 import SettingsLanguageMappingsView from "./Languages/Mappings";
 import SettingsLanguageProfilesView from "./Languages/Profiles";
-import SettingsProvidersAdvancedView from "./Providers/Advanced";
-import SettingsProvidersMetadataView from "./Providers/Metadata";
-import SettingsProvidersProtectionView from "./Providers/Protection";
-import SettingsProvidersSubtitlesView from "./Providers/Subtitles";
-import SettingsProvidersTranslationView from "./Providers/Translation";
-import SettingsSubtitlesFilesView from "./Subtitles/Files";
-import SettingsSubtitlesSearchView from "./Subtitles/Search";
 import SettingsGeneralView from "./General";
 import SettingsJellyfinView from "./Jellyfin";
 import SettingsMaintenanceView from "./Maintenance";
@@ -18,7 +11,7 @@ import SettingsNotificationsView from "./Notifications";
 import SettingsRadarrView from "./Radarr";
 import SettingsSchedulerView from "./Scheduler";
 import SettingsSonarrView from "./Sonarr";
-import SettingsSubtitleProcessingView from "./SubtitleProcessing";
+import SettingsSubtitleFlowView from "./SubtitleFlow";
 import SettingsUIView from "./UI";
 
 const mockSystemStatus = () => {
@@ -85,26 +78,6 @@ const cases: RenderTestCase[] = [
     },
   },
   {
-    name: "providers subtitles page",
-    ui: SettingsProvidersSubtitlesView,
-  },
-  {
-    name: "providers translation page",
-    ui: SettingsProvidersTranslationView,
-  },
-  {
-    name: "providers protection page",
-    ui: SettingsProvidersProtectionView,
-  },
-  {
-    name: "providers metadata page",
-    ui: SettingsProvidersMetadataView,
-  },
-  {
-    name: "providers advanced page",
-    ui: SettingsProvidersAdvancedView,
-  },
-  {
     name: "radarr page",
     ui: SettingsRadarrView,
     setupEach: () => {
@@ -153,17 +126,9 @@ const cases: RenderTestCase[] = [
     },
   },
   {
-    name: "subtitles files page",
-    ui: SettingsSubtitlesFilesView,
-  },
-  {
-    name: "subtitles search page",
-    ui: SettingsSubtitlesSearchView,
-  },
-  {
-    name: "subtitle processing page",
-    ui: SettingsSubtitleProcessingView,
-    setupEach: mockSystemStatus,
+    name: "subtitle flow page",
+    ui: SettingsSubtitleFlowView,
+    setupEach: languagesSetup,
   },
   {
     name: "ui page",

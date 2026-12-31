@@ -25,6 +25,15 @@ const hardlinksUrl =
 const saveTarget = '[data-onboarding="settings-save"]';
 
 /**
+ * The Subtitle flow step each tour step needs open. The tour navigates by path
+ * only, so the tour component adds this to the address.
+ */
+export const stepParts: Record<string, string> = {
+  providers: "search",
+  subtitles: "after",
+};
+
+/**
  * The first-run tour; each step maps to a section of the official setup guide.
  */
 export const onboardingSteps: TourStep[] = [
@@ -257,8 +266,8 @@ export const onboardingSteps: TourStep[] = [
     id: "providers",
     title: "Enable subtitle providers",
     icon: faGlobe,
-    route: "/settings/providers/subtitles",
-    target: '[data-testid="section-Enabled Providers"]',
+    route: "/settings/subtitle-flow",
+    target: '[data-testid="section-Enabled providers"]',
     secondaryTargets: [saveTarget],
     placement: "bottom",
     interactive: true,
@@ -286,8 +295,8 @@ export const onboardingSteps: TourStep[] = [
     id: "subtitles",
     title: "Fine-tune subtitle handling",
     icon: faClosedCaptioning,
-    route: "/settings/subtitles/files",
-    target: '[data-testid="section-Subtitle File Options"]',
+    route: "/settings/subtitle-flow",
+    target: '[data-testid="section-Subtitle file options"]',
     secondaryTargets: [saveTarget],
     placement: "bottom",
     interactive: true,
@@ -297,12 +306,13 @@ export const onboardingSteps: TourStep[] = [
     description: (
       <>
         <Text size="sm">
-          Choose where subtitles are saved (AlongSide Media File is recommended)
-          and review how embedded subtitles are treated, then Save.
+          Choose where subtitles are saved (AlongSide Media File is
+          recommended), then Save. How embedded subtitles are treated is in the
+          Existing subtitles step.
         </Text>
         <Text size="sm" mt="xs" c="dimmed">
-          Use the tabs on this page to enable automatic subtitle synchronization
-          under Processing, so out-of-sync subtitles get corrected.
+          Enable automatic subtitle synchronization under Timing sync, below, so
+          out-of-sync subtitles get corrected.
         </Text>
       </>
     ),

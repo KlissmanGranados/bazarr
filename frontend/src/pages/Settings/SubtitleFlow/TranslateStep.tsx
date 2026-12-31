@@ -1,5 +1,5 @@
 import { FunctionComponent } from "react";
-import { Button, Code, Text as MantineText, Table } from "@mantine/core";
+import { Button, Text as MantineText } from "@mantine/core";
 import { notifications } from "@mantine/notifications";
 import { useOpenAICompatibleTranslatorTestMutation } from "@/apis/hooks";
 import {
@@ -9,6 +9,7 @@ import {
   Message,
   Number,
   Password,
+  Section,
   Selector,
   Slider,
   Text,
@@ -21,18 +22,10 @@ import {
   postTranslationModeOptions,
   translatorOption,
 } from "@/pages/Settings/Providers/options";
+import AutomaticTranslationSection from "@/pages/Settings/Providers/Translation";
 import TranslatorFallbacks from "@/pages/Settings/Providers/TranslatorFallbacks";
-import { commandOptions } from "@/pages/Settings/SubtitleProcessing/options";
 import { useSettingValue } from "@/pages/Settings/utilities/hooks";
-
-const postTranslationCommandOptionElements = commandOptions.map((op, idx) => (
-  <tr key={idx}>
-    <td>
-      <Code>{op.option}</Code>
-    </td>
-    <td>{op.description}</td>
-  </tr>
-));
+import { CommandVariables } from "./CommandVariables";
 
 const GlobalPostProcessingNote: FunctionComponent = () => {
   const globalPostProcessingCmd = useSettingValue<string>(
@@ -41,8 +34,8 @@ const GlobalPostProcessingNote: FunctionComponent = () => {
 
   return (
     <Message>
-      Reuses the global command configured under Settings → Subtitles → Custom
-      Post-Processing
+      Reuses the global command configured under Subtitle flow → After saving →
+      Custom post-processing
       {globalPostProcessingCmd
         ? ` (${globalPostProcessingCmd})`
         : " (currently empty)"}
@@ -355,11 +348,12 @@ export const TranslateStep: FunctionComponent = () => {
             placeholders and BAZARR_* environment variables as standard Custom
             Post-Processing.
           </Message>
-          <Table highlightOnHover fs="sm">
-            <tbody>{postTranslationCommandOptionElements}</tbody>
-          </Table>
+          <CommandVariables />
         </CollapseBox>
       </CollapseBox>
+      <Section header="More settings" collapsible defaultCollapsed>
+        <AutomaticTranslationSection />
+      </Section>
     </>
   );
 };

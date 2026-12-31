@@ -7,6 +7,10 @@
   width: 100%;
 }
 
+.editor {
+  overflow-wrap: anywhere;
+}
+
 // Phones: full-width buttons and 44px touch targets, controls wrap.
 @include mantine.phone {
   .controls {
@@ -41,5 +45,21 @@
       min-height: mantine.rem(44px);
       align-items: center;
     }
+  }
+
+  // Each variable is a card, so nothing scrolls sideways.
+  .variables,
+  .variables tbody,
+  .variables tr,
+  .variables td {
+    display: block;
+    width: 100%;
+  }
+
+  .variables tr {
+    margin-bottom: var(--mantine-spacing-xs);
+    border: 1px solid
+      light-dark(var(--mantine-color-gray-3), var(--mantine-color-dark-4));
+    border-radius: var(--mantine-radius-sm);
   }
 }

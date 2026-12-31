@@ -2,8 +2,9 @@ import { within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { Mock, vi, vitest } from "vitest";
 import { useSettingsMutation, useSystemSettings } from "@/apis/hooks";
+import { Layout } from "@/pages/Settings/components";
 import { customRender, screen } from "@/tests";
-import SettingsProvidersMetadataView from "./Metadata";
+import MetadataProvidersSection from "./Metadata";
 
 vi.mock("@/apis/hooks", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/apis/hooks")>();
@@ -42,10 +43,14 @@ const setupMocks = (overrides?: Partial<typeof baseSettings>) => {
 
 const renderPage = (overrides?: Partial<typeof baseSettings>) => {
   setupMocks(overrides);
-  return customRender(<SettingsProvidersMetadataView />);
+  return customRender(
+    <Layout name="Providers">
+      <MetadataProvidersSection />
+    </Layout>,
+  );
 };
 
-describe("SettingsProvidersMetadataView", () => {
+describe("MetadataProvidersSection", () => {
   beforeEach(() => {
     vitest.clearAllMocks();
   });
@@ -54,7 +59,7 @@ describe("SettingsProvidersMetadataView", () => {
     renderPage();
 
     expect(
-      screen.getByRole("heading", { name: "Metadata Providers" }),
+      screen.getByRole("heading", { name: "Metadata providers" }),
     ).toBeInTheDocument();
   });
 

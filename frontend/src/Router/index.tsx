@@ -35,20 +35,10 @@ import SettingsLibraryView from "@/pages/Settings/Library";
 import SettingsMaintenanceView from "@/pages/Settings/Maintenance";
 import SettingsNotificationsView from "@/pages/Settings/Notifications";
 import SettingsPlexView from "@/pages/Settings/Plex";
-import SettingsProvidersAdvancedView from "@/pages/Settings/Providers/Advanced";
-import SettingsProvidersLayout from "@/pages/Settings/Providers/Layout";
-import SettingsProvidersMetadataView from "@/pages/Settings/Providers/Metadata";
-import SettingsProvidersProtectionView from "@/pages/Settings/Providers/Protection";
-import SettingsProvidersSubtitlesView from "@/pages/Settings/Providers/Subtitles";
-import SettingsProvidersTranslationView from "@/pages/Settings/Providers/Translation";
 import SettingsRadarrView from "@/pages/Settings/Radarr";
 import SettingsSchedulerView from "@/pages/Settings/Scheduler";
 import SettingsSonarrView from "@/pages/Settings/Sonarr";
 import SettingsSubtitleFlowView from "@/pages/Settings/SubtitleFlow";
-import SettingsSubtitleProcessingView from "@/pages/Settings/SubtitleProcessing";
-import SettingsSubtitlesFilesView from "@/pages/Settings/Subtitles/Files";
-import SettingsSubtitlesLayout from "@/pages/Settings/Subtitles/Layout";
-import SettingsSubtitlesSearchView from "@/pages/Settings/Subtitles/Search";
 import SettingsUIView from "@/pages/Settings/UI";
 import SystemAnnouncementsView from "@/pages/System/Announcements";
 import SystemBackupsView from "@/pages/System/Backups";
@@ -68,6 +58,27 @@ const HistoryStats = lazy(
   () => import("@/pages/History/Statistics/HistoryStats"),
 );
 const SystemStatusView = lazy(() => import("@/pages/System/Status"));
+
+const toFlowStep = (step: string) => (
+  <Navigate to={`/settings/subtitle-flow?step=${step}`} replace></Navigate>
+);
+
+const flowRedirects = (
+  path: string,
+  indexStep: string,
+  pages: Record<string, string>,
+): CustomRouteObject => ({
+  path,
+  hidden: true,
+  children: [
+    { index: true, element: toFlowStep(indexStep) },
+    ...Object.entries(pages).map(([page, step]) => ({
+      path: page,
+      hidden: true,
+      element: toFlowStep(step),
+    })),
+  ],
+});
 
 const useRoutes = (): CustomRouteObject[] => {
   const { data } = useBadges();
@@ -299,112 +310,21 @@ const useRoutes = (): CustomRouteObject[] => {
                 name: "Subtitle flow",
                 element: <SettingsSubtitleFlowView></SettingsSubtitleFlowView>,
               },
-              {
-                path: "providers",
-                name: "Providers",
-                element: <SettingsProvidersLayout></SettingsProvidersLayout>,
-                children: [
-                  {
-                    index: true,
-                    element: <Navigate to="subtitles" replace></Navigate>,
-                  },
-                  {
-                    path: "subtitles",
-                    name: "Subtitles",
-                    hidden: true,
-                    element: (
-                      <SettingsProvidersSubtitlesView></SettingsProvidersSubtitlesView>
-                    ),
-                  },
-                  {
-                    path: "translation",
-                    name: "Translation",
-                    hidden: true,
-                    element: (
-                      <SettingsProvidersTranslationView></SettingsProvidersTranslationView>
-                    ),
-                  },
-                  {
-                    path: "protection",
-                    name: "Protection",
-                    hidden: true,
-                    element: (
-                      <SettingsProvidersProtectionView></SettingsProvidersProtectionView>
-                    ),
-                  },
-                  {
-                    path: "metadata",
-                    name: "Metadata",
-                    hidden: true,
-                    element: (
-                      <SettingsProvidersMetadataView></SettingsProvidersMetadataView>
-                    ),
-                  },
-                  {
-                    path: "advanced",
-                    name: "Advanced",
-                    hidden: true,
-                    element: (
-                      <SettingsProvidersAdvancedView></SettingsProvidersAdvancedView>
-                    ),
-                  },
-                ],
-              },
-              {
-                path: "subtitles",
-                name: "Subtitles",
-                element: <SettingsSubtitlesLayout></SettingsSubtitlesLayout>,
-                children: [
-                  {
-                    index: true,
-                    element: <Navigate to="files" replace></Navigate>,
-                  },
-                  {
-                    path: "files",
-                    name: "Files",
-                    hidden: true,
-                    element: (
-                      <SettingsSubtitlesFilesView></SettingsSubtitlesFilesView>
-                    ),
-                  },
-                  {
-                    path: "search",
-                    name: "Search",
-                    hidden: true,
-                    element: (
-                      <SettingsSubtitlesSearchView></SettingsSubtitlesSearchView>
-                    ),
-                  },
-                  {
-                    path: "processing",
-                    name: "Processing",
-                    hidden: true,
-                    element: (
-                      <SettingsSubtitleProcessingView></SettingsSubtitleProcessingView>
-                    ),
-                  },
-                  {
-                    path: "general",
-                    hidden: true,
-                    element: (
-                      <Navigate
-                        to="/settings/subtitles/files"
-                        replace
-                      ></Navigate>
-                    ),
-                  },
-                  {
-                    path: "translation",
-                    hidden: true,
-                    element: (
-                      <Navigate
-                        to="/settings/providers/translation"
-                        replace
-                      ></Navigate>
-                    ),
-                  },
-                ],
-              },
+              // Old addresses of the settings that live in the flow steps now.
+              flowRedirects("providers", "search", {
+                subtitles: "search",
+                translation: "translate",
+                protection: "search",
+                metadata: "search",
+                advanced: "search",
+              }),
+              flowRedirects("subtitles", "after", {
+                files: "after",
+                general: "after",
+                search: "when",
+                processing: "after",
+                translation: "translate",
+              }),
               {
                 path: "notifications",
                 name: "Notifications",
