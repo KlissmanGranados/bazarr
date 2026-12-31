@@ -186,6 +186,27 @@ def test_save_rejects_a_dependency_cycle_and_writes_nothing(saving):
     assert app_config.get_settings()['flow'] == stored
 
 
+def test_save_rejects_a_duplicated_step_in_the_order(saving):
+    settings.reload()
+    stored = app_config.get_settings()['flow']
+
+    with pytest.raises(ValidationError) as error:
+        app_config.save_settings([('settings-flow-order', ['search', 'existing', 'search'])])
+
+    assert 'order' in error.value.message
+    assert not saving.path.exists()
+    assert app_config.get_settings()['flow'] == stored
+
+
+def test_save_cannot_change_the_migration_flag(saving):
+    settings.flow['migrated'] = True
+
+    app_config.save_settings([('settings-flow-migrated', ['false'])])
+
+    assert settings.flow.migrated is True
+    assert _persisted(saving)['flow']['migrated'] is True
+
+
 def test_save_of_unrelated_settings_is_not_blocked_by_a_stored_cycle(saving):
     settings.flow['search_wait_for'] = ['translate']
     settings.flow['translate_wait_for'] = ['search']
@@ -206,7 +227,8 @@ def test_get_settings_exposes_the_flow_section():
 def _fake_settings(whisper=False, pipeline_on=False, translate_fallback=False, migrated=False):
     return SimpleNamespace(
         general=SimpleNamespace(use_whisper_fallback=whisper),
-        translator=SimpleNamespace(use_subtitle_pipeline=pipeline_on, translate_fallback_enabled=translate_fallback),
+        translator=SimpleNamespace(use_subtitle_pipeline=pipeline_on, translate_fallback_enabled=translate_fallback,
+                                   auto_translate_on_import=False, auto_translate_pairs=[]),
         flow=SimpleNamespace(migrated=migrated),
     )
 

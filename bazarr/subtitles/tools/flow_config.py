@@ -81,8 +81,33 @@ def effective_order(flow=None):
     return ordered + cyclic
 
 
-def validation_errors(flow=None):
-    """Human-readable errors of a flow configuration; empty when it is valid."""
+def _ignored_value_errors(flow, keys):
+    """Errors for the list values of ``keys`` that ``normalize`` would silently drop."""
+    errors = []
+    if 'order' in keys:
+        order = list(flow.get('order') or ())
+        if any(step not in STEPS for step in order) or len(set(order)) != len(order):
+            errors.append(f"Subtitle flow: the order may only list each of these steps once: {', '.join(STEPS)}.")
+    for step in STEPS:
+        if f'{step}_wait_for' in keys:
+            allowed = [other for other in STEPS if other != step] + [SYNC]
+            if any(value not in allowed for value in flow.get(f'{step}_wait_for') or ()):
+                errors.append(f"Subtitle flow: {STEP_LABELS[step]} may only wait for: {', '.join(allowed)}.")
+    return errors
+
+
+def validation_errors(flow=None, saved_keys=()):
+    """
+    Human-readable errors of a flow configuration; empty when it is valid.
+
+    The values of ``saved_keys`` must also be free of anything ``normalize`` would drop. Other keys stay tolerated,
+    as they may have been hand-edited.
+    """
+    flow = settings.flow if flow is None else flow
+    errors = _ignored_value_errors(flow, saved_keys)
+    if errors:
+        return errors
+
     config = normalize(flow)
     _, cyclic = _sort_steps(config)
     if not cyclic:

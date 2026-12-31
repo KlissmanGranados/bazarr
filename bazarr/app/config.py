@@ -805,8 +805,8 @@ def migrate_flow_config() -> None:
     """
     Derive the ``flow`` section from the switches it replaces, once (guarded by ``flow.migrated``).
 
-    A classic-mode install (subtitle pipeline off) only gets the translate step when the translation fallback was
-    on, so it does not start translating everything.
+    A classic-mode install (subtitle pipeline off) only gets the translate step when it already translates, through
+    the translation fallback or on import, so it does not start translating everything.
 
     :return: None
     """
@@ -816,8 +816,10 @@ def migrate_flow_config() -> None:
     settings.flow.order = list(FLOW_STEPS)
     settings.flow.existing_enabled = True
     settings.flow.search_enabled = True
-    settings.flow.translate_enabled = bool(settings.translator.use_subtitle_pipeline
-                                           or settings.translator.translate_fallback_enabled)
+    translator = settings.translator
+    translates_on_import = translator.auto_translate_on_import and translator.auto_translate_pairs
+    settings.flow.translate_enabled = bool(translator.use_subtitle_pipeline or translator.translate_fallback_enabled
+                                           or translates_on_import)
     settings.flow.audio_enabled = bool(settings.general.use_whisper_fallback)
     for step in FLOW_STEPS:
         setattr(settings.flow, f'{step}_wait_for', list(FLOW_DEFAULT_WAIT_FOR[step]))
@@ -894,11 +896,11 @@ def validate_auth():
             raise ValidationError('A password is required when authentication is enabled.')
 
 
-def validate_flow():
+def validate_flow(saved_keys):
     # Imported here: importing the subtitles package loads the whole subtitle stack
     from subtitles.tools.flow_config import validation_errors
 
-    errors = validation_errors()
+    errors = validation_errors(saved_keys=saved_keys)
     if errors:
         raise ValidationError(' '.join(errors))
 
@@ -942,10 +944,10 @@ def save_settings(settings_items):
     reset_providers = False
     language_equals_changed = False
     revoke_form_sessions = False
-    flow_changed = False
 
     settings_items = convert_whisper_provider_items(settings_items)
     posted_keys = {key for key, _ in settings_items}
+    saved_flow_keys = {key[len('settings-flow-'):] for key in posted_keys if key.startswith('settings-flow-')}
 
     # Subzero Mods
     update_subzero = False
@@ -955,6 +957,10 @@ def save_settings(settings_items):
         subzero_mods = []
 
     for key, value in settings_items:
+
+        # Only the startup migration writes this flag: resetting it would overwrite the user's flow on the next start
+        if key.lower() == 'settings-flow-migrated':
+            continue
 
         settings_keys = key.split('-')
 
@@ -992,9 +998,6 @@ def save_settings(settings_items):
         if key in ['settings-general-use_embedded_subs', 'settings-general-ignore_pgs_subs',
                    'settings-general-ignore_vobsub_subs', 'settings-general-ignore_ass_subs']:
             use_embedded_subs_changed = True
-
-        if key.startswith('settings-flow-'):
-            flow_changed = True
 
         # The UI still edits the old Whisper switch, so it drives the audio step unless that step is posted too
         if (key == 'settings-general-use_whisper_fallback' and value != settings.general.use_whisper_fallback
@@ -1221,8 +1224,8 @@ def save_settings(settings_items):
         validate_log_regex()
         validate_auth()
         # Only when the flow is saved, so a hand-edited cycle does not block every other setting
-        if flow_changed:
-            validate_flow()
+        if saved_flow_keys:
+            validate_flow(saved_flow_keys)
         if settings.auth.type == 'oidc':
             from .oidc import read_oidc_client_secret, validate_oidc_configuration
             try:
