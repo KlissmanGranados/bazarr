@@ -208,14 +208,17 @@ def get_language_equals(settings_=None):
     return items
 
 
-def _classic_provider_names(existing_providers):
-    """Enabled providers plus Whisper when its single switch is on.
+def _provider_names(existing_providers):
+    """Enabled providers plus the audio engine when the flow's audio step is on.
 
-    Whisper is not a listed provider: use_whisper_fallback adds it to the classic pool, where the pool only ever uses
-    it as the fallback (never in the regular pass). It goes through the same throttling as any other provider.
+    The audio engine is not a listed provider. A manual search offers it; automatic searches take it out of their pool.
+    It goes through the same throttling as any other provider.
     """
+    # Imported here: importing the subtitles package loads the whole subtitle stack
+    from subtitles.tools.flow_config import audio_enabled
+
     names = [x for x in settings.general.enabled_providers if x in existing_providers]
-    if settings.general.use_whisper_fallback and 'whisperai' in existing_providers and 'whisperai' not in names:
+    if 'whisperai' in existing_providers and 'whisperai' not in names and audio_enabled():
         names.append('whisperai')
     return names
 
@@ -223,7 +226,7 @@ def _classic_provider_names(existing_providers):
 def get_providers():
     providers_list = []
     existing_providers = provider_registry.names()
-    providers = _classic_provider_names(existing_providers)
+    providers = _provider_names(existing_providers)
     for provider in providers:
         reason, until, throttle_desc = tp.get(provider, (None, None, None))
         providers_list.append(provider)
@@ -545,7 +548,7 @@ def throttled_count(name):
 
 def update_throttled_provider():
     existing_providers = provider_registry.names()
-    providers_list = _classic_provider_names(existing_providers)
+    providers_list = _provider_names(existing_providers)
 
     for provider in list(tp):
         if provider not in providers_list:

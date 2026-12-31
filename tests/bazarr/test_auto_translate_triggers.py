@@ -82,6 +82,18 @@ def seed_media():
     database.execute(delete(TableMovies).where(TableMovies.radarrId == movie_id))
 
 
+def _capture_flow_requests(monkeypatch):
+    from subtitles.tools import pipeline
+
+    requests = []
+    monkeypatch.setattr(pipeline, "enqueue_pipeline_for_missing",
+                        lambda kind, ids, trigger="search": requests.append(("missing", kind, list(ids), trigger)))
+    monkeypatch.setattr(pipeline, "enqueue_for_languages",
+                        lambda kind, media_id, languages, trigger="search": requests.append(
+                            ("languages", kind, media_id, list(languages), trigger)))
+    return requests
+
+
 def _build_api_client(monkeypatch):
     monkeypatch.setitem(sys.modules, "init", SimpleNamespace(startTime=0))
     from api import api_bp
@@ -91,7 +103,7 @@ def _build_api_client(monkeypatch):
     return app.test_client()
 
 
-def test_sonarr_sync_episodes_triggers_auto_translate_only_on_new_or_changed(monkeypatch, seed_media):
+def test_sonarr_sync_episodes_queues_a_search_for_synced_episodes(monkeypatch, seed_media):
     from sonarr.sync import episodes as sonarr_episodes
 
     series_id = seed_media["series_id"]
@@ -161,23 +173,20 @@ def test_sonarr_sync_episodes_triggers_auto_translate_only_on_new_or_changed(mon
         monkeypatch.setattr(sonarr_episodes, "store_subtitles", lambda _id: None)
         monkeypatch.setattr(sonarr_episodes, "event_stream", lambda **_kw: None)
 
-        triggered = []
-        monkeypatch.setattr(
-            sonarr_episodes,
-            "trigger_auto_translate_on_import",
-            lambda media_type, media_id, is_signalr=False: triggered.append((media_type, media_id, is_signalr)),
-        )
+        monkeypatch.setattr(sonarr_episodes, "_is_there_missing_subtitles", lambda **_kw: True)
+        monkeypatch.setattr(sonarr_episodes.os.path, "exists", lambda _p: True)
+        searched = []
+        monkeypatch.setattr(sonarr_episodes.jobs_queue, "feed_jobs_pending_queue",
+                            lambda **kw: searched.append(kw["kwargs"]["no"]) or 1)
 
-        sonarr_episodes.sync_episodes(series_id, defer_search=True, is_signalr=True)
+        sonarr_episodes.sync_episodes(series_id, is_signalr=True)
 
-        assert ("episode", ep3_id, True) in triggered
-        assert ("episode", ep2_id, True) in triggered
-        assert all(item[1] != ep1_id for item in triggered)
+        assert {ep2_id, ep3_id} <= set(searched)
     finally:
         database.execute(delete(TableEpisodes).where(TableEpisodes.sonarrEpisodeId == ep3_id))
 
 
-def test_sonarr_sync_one_episode_triggers_on_insert_and_file_change_only(monkeypatch, seed_media):
+def test_sonarr_sync_one_episode_searches_on_insert_and_file_change_only(monkeypatch, seed_media):
     from sonarr.sync import episodes as sonarr_episodes
 
     ep1_id = seed_media["ep1_id"]
@@ -188,11 +197,10 @@ def test_sonarr_sync_one_episode_triggers_on_insert_and_file_change_only(monkeyp
     monkeypatch.setattr(sonarr_episodes.get_sonarr_info, "is_legacy", lambda: True)
 
     triggered = []
-    monkeypatch.setattr(
-        sonarr_episodes,
-        "trigger_auto_translate_on_import",
-        lambda media_type, media_id, is_signalr=False: triggered.append((media_type, media_id, is_signalr)),
-    )
+    monkeypatch.setattr(sonarr_episodes, "_is_there_missing_subtitles", lambda **_kw: True)
+    monkeypatch.setattr(sonarr_episodes.os.path, "exists", lambda _p: True)
+    monkeypatch.setattr(sonarr_episodes.jobs_queue, "feed_jobs_pending_queue",
+                        lambda **kw: triggered.append(("episode", kw["kwargs"]["no"], kw["is_signalr"])) or 1)
 
     # 1. Existing episode with unchanged path/file_id -> should NOT trigger
     monkeypatch.setattr(
@@ -214,7 +222,7 @@ def test_sonarr_sync_one_episode_triggers_on_insert_and_file_change_only(monkeyp
             "monitored": "True",
         },
     )
-    sonarr_episodes.sync_one_episode(ep1_id, defer_search=True, is_signalr=True)
+    sonarr_episodes.sync_one_episode(ep1_id, is_signalr=True)
     assert triggered == []
 
     # 2. Existing episode with changed file_id -> MUST trigger
@@ -232,7 +240,7 @@ def test_sonarr_sync_one_episode_triggers_on_insert_and_file_change_only(monkeyp
             "monitored": "True",
         },
     )
-    sonarr_episodes.sync_one_episode(ep1_id, defer_search=True, is_signalr=True)
+    sonarr_episodes.sync_one_episode(ep1_id, is_signalr=True)
     assert triggered == [("episode", ep1_id, True)]
 
     # 3. Brand-new episode insert path (existing_episode is None) -> MUST trigger
@@ -254,13 +262,13 @@ def test_sonarr_sync_one_episode_triggers_on_insert_and_file_change_only(monkeyp
                 "monitored": "True",
             },
         )
-        sonarr_episodes.sync_one_episode(new_ep_id, defer_search=True, is_signalr=True)
+        sonarr_episodes.sync_one_episode(new_ep_id, is_signalr=True)
         assert triggered == [("episode", new_ep_id, True)]
     finally:
         database.execute(delete(TableEpisodes).where(TableEpisodes.sonarrEpisodeId == new_ep_id))
 
 
-def test_radarr_sync_movies_triggers_auto_translate_on_add_and_file_change(monkeypatch, seed_media):
+def test_radarr_sync_movies_runs_the_flow_on_add_and_file_change(monkeypatch, seed_media):
     from radarr.sync import movies as radarr_movies
 
     movie_id = seed_media["movie_id"]
@@ -272,11 +280,7 @@ def test_radarr_sync_movies_triggers_auto_translate_on_add_and_file_change(monke
         monkeypatch.setattr(radarr_movies, "event_stream", lambda **_kw: None)
 
         triggered = []
-        monkeypatch.setattr(
-            radarr_movies,
-            "trigger_auto_translate_on_import",
-            lambda media_type, media_id, is_signalr=False: triggered.append((media_type, media_id, is_signalr)),
-        )
+        monkeypatch.setattr(radarr_movies, "_run_flow_on_import", lambda radarr_id: triggered.append(radarr_id))
 
         # add_movie triggers
         radarr_movies.add_movie(
@@ -291,7 +295,7 @@ def test_radarr_sync_movies_triggers_auto_translate_on_add_and_file_change(monke
                 "monitored": "True",
             }
         )
-        assert ("movie", new_movie_id, False) in triggered
+        assert new_movie_id in triggered
 
         # update_movie with unchanged file/path does NOT trigger
         triggered.clear()
@@ -313,127 +317,31 @@ def test_radarr_sync_movies_triggers_auto_translate_on_add_and_file_change(monke
                 "path": "/movies/Trigger Movie (2025).REPACK.mkv",
             }
         )
-        assert triggered == [("movie", movie_id, False)]
-
-        # update_one_movie with changed file_id triggers with is_signalr=True
-        triggered.clear()
-        monkeypatch.setattr(radarr_movies, "check_radarr_rootfolder", lambda: None)
-        monkeypatch.setattr(radarr_movies, "get_profile_list", lambda: [])
-        monkeypatch.setattr(radarr_movies, "get_tags", lambda: {})
-        monkeypatch.setattr(radarr_movies, "get_language_profiles", lambda: [])
-        monkeypatch.setattr(radarr_movies, "get_movies_from_radarr_api", lambda **_kw: {"id": movie_id})
-        monkeypatch.setattr(
-            radarr_movies,
-            "movieParser",
-            lambda *_a, **_kw: {
-                "radarrId": movie_id,
-                "movie_file_id": 2100,
-                "path": "/movies/Trigger Movie (2025).PROPER.mkv",
-                "title": "Trigger Movie",
-                "year": "2025",
-            },
-        )
-        radarr_movies.update_one_movie(movie_id, "updated", defer_search=True, is_signalr=True)
-        assert triggered == [("movie", movie_id, True)]
-
-        # update_one_movie insert path (existing_movie is None) triggers with is_signalr=True
-        insert_movie_id = 93012
-        database.execute(delete(TableMovies).where(TableMovies.radarrId == insert_movie_id))
-        triggered.clear()
-        try:
-            monkeypatch.setattr(radarr_movies, "get_movies_from_radarr_api", lambda **_kw: {"id": insert_movie_id})
-            monkeypatch.setattr(
-                radarr_movies,
-                "movieParser",
-                lambda *_a, **_kw: {
-                    "radarrId": insert_movie_id,
-                    "movie_file_id": 2200,
-                    "path": "/movies/Inserted Movie (2025).mkv",
-                    "title": "Inserted Movie",
-                    "tmdbId": 930012,
-                    "year": "2025",
-                    "monitored": "True",
-                },
-            )
-            radarr_movies.update_one_movie(insert_movie_id, "updated", defer_search=True, is_signalr=True)
-            assert triggered == [("movie", insert_movie_id, True)]
-        finally:
-            database.execute(delete(TableMovies).where(TableMovies.radarrId == insert_movie_id))
+        assert triggered == [movie_id]
     finally:
         database.execute(delete(TableMovies).where(TableMovies.radarrId == new_movie_id))
-
-
-def test_sonarr_and_radarr_webhooks_trigger_auto_translate(monkeypatch, seed_media):
-    client = _build_api_client(monkeypatch)
-    headers = {"X-API-KEY": settings.auth.apikey}
-
-    from api.webhooks import radarr as webhook_radarr, sonarr as webhook_sonarr
-
-    monkeypatch.setattr(webhook_sonarr, "store_subtitles", lambda _id: None)
-    monkeypatch.setattr(webhook_sonarr, "episode_download_subtitles", lambda **_kw: None)
-    monkeypatch.setattr(webhook_radarr, "store_subtitles_movie", lambda _id: None)
-    monkeypatch.setattr(webhook_radarr, "movies_download_subtitles", lambda **_kw: None)
-
-    sonarr_calls = []
-    radarr_calls = []
-    monkeypatch.setattr(
-        webhook_sonarr,
-        "trigger_auto_translate_on_import",
-        lambda media_type, media_id: sonarr_calls.append((media_type, media_id)),
-    )
-    monkeypatch.setattr(
-        webhook_radarr,
-        "trigger_auto_translate_on_import",
-        lambda media_type, media_id: radarr_calls.append((media_type, media_id)),
-    )
-
-    res_s = client.post(
-        "/api/webhooks/sonarr",
-        json={"eventType": "Download", "episodes": [{"id": seed_media["ep1_id"]}], "episodeFiles": [{"id": 1001}]},
-        headers=headers,
-    )
-    assert res_s.status_code == 200
-    assert sonarr_calls == [("episode", seed_media["ep1_id"])]
-
-    res_r = client.post(
-        "/api/webhooks/radarr",
-        json={"eventType": "Download", "movie": {"id": seed_media["movie_id"]}, "movieFile": {"id": 2001}},
-        headers=headers,
-    )
-    assert res_r.status_code == 200
-    assert radarr_calls == [("movie", seed_media["movie_id"])]
 
 
 def test_api_auto_translate_endpoint_validation_and_dispatch(monkeypatch, seed_media):
     client = _build_api_client(monkeypatch)
     headers = {"X-API-KEY": settings.auth.apikey}
 
-    from api.subtitles import auto_translate as api_auto
-
-    dispatched = []
-    monkeypatch.setattr(
-        api_auto,
-        "auto_translate_media",
-        lambda **kw: dispatched.append(kw) or [],
-    )
+    dispatched = _capture_flow_requests(monkeypatch)
     monkeypatch.setitem(settings.translator, "auto_translate_manual_enabled", True)
     monkeypatch.setitem(settings.translator, "auto_translate_pairs", ["en:es"])
 
-    # Episode -> 204
+    # Episode -> 204, missing languages
     res = client.post("/api/subtitles/auto-translate", data={"type": "episode", "id": seed_media["ep1_id"]}, headers=headers)
     assert res.status_code == 204
-    assert dispatched[-1]["media_type"] == "episode"
-    assert dispatched[-1]["media_id"] == seed_media["ep1_id"]
-    assert dispatched[-1]["trigger"] == "manual"
-    assert dispatched[-1]["pairs"] == ["en:es"]
+    assert dispatched == [("missing", "episode", [seed_media["ep1_id"]], "manual")]
 
     # Movie -> 204
+    dispatched.clear()
     res = client.post("/api/subtitles/auto-translate", data={"type": "movie", "id": seed_media["movie_id"]}, headers=headers)
     assert res.status_code == 204
-    assert dispatched[-1]["media_type"] == "movie"
-    assert dispatched[-1]["media_id"] == seed_media["movie_id"]
+    assert dispatched == [("missing", "movie", [seed_media["movie_id"]], "manual")]
 
-    # Series -> 204 (queues both episodes)
+    # Series with a named pair -> 204 (queues both episodes for the named target)
     dispatched.clear()
     res = client.post(
         "/api/subtitles/auto-translate",
@@ -447,8 +355,8 @@ def test_api_auto_translate_endpoint_validation_and_dispatch(monkeypatch, seed_m
         headers=headers,
     )
     assert res.status_code == 204
-    assert [d["media_id"] for d in dispatched] == [seed_media["ep1_id"], seed_media["ep2_id"]]
-    assert all(d["pairs"] == ["fr:es"] and d["original_format"] is False for d in dispatched)
+    assert dispatched == [("languages", "episode", episode_id, ["es"], "manual")
+                          for episode_id in (seed_media["ep1_id"], seed_media["ep2_id"])]
 
     # Half-specified pair -> 400
     res = client.post(
@@ -497,14 +405,7 @@ def test_api_auto_translate_accepts_auto_source_override(monkeypatch, seed_media
     client = _build_api_client(monkeypatch)
     headers = {"X-API-KEY": settings.auth.apikey}
 
-    from api.subtitles import auto_translate as api_auto
-
-    dispatched = []
-    monkeypatch.setattr(
-        api_auto,
-        "auto_translate_media",
-        lambda **kw: dispatched.append(kw) or [],
-    )
+    dispatched = _capture_flow_requests(monkeypatch)
     monkeypatch.setitem(settings.translator, "auto_translate_manual_enabled", True)
 
     res_ok = client.post(
@@ -518,7 +419,7 @@ def test_api_auto_translate_accepts_auto_source_override(monkeypatch, seed_media
         headers=headers,
     )
     assert res_ok.status_code == 204
-    assert dispatched[-1]["pairs"] == ["auto:es"]
+    assert dispatched == [("languages", "movie", seed_media["movie_id"], ["es"], "manual")]
 
     res_bad = client.post(
         "/api/subtitles/auto-translate",

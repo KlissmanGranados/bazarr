@@ -47,7 +47,7 @@ def _run_search(profile, languages, reload_side_effect=None, on_download=None):
 
     with mock.patch('subtitles.download.settings', settings), \
          mock.patch('subtitles.download.get_profiles_list', return_value=profile), \
-         mock.patch('subtitles.download._get_pool') as pool, \
+         mock.patch('subtitles.download._get_pool_excluding') as pool, \
          mock.patch('subtitles.download._set_forced_providers'), \
          mock.patch('subtitles.download._get_scores', return_value=(0, 100, {})), \
          mock.patch('subtitles.download.get_video', return_value=video), \

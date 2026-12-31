@@ -401,6 +401,7 @@ validators = [
               is_type_of=list),
     Validator('flow.audio_wait_for', must_exist=True, default=list(FLOW_DEFAULT_WAIT_FOR['audio']),
               is_type_of=list),
+    Validator('flow.run_on_import', must_exist=True, default=True, is_type_of=bool),
     Validator('flow.migrated', must_exist=True, default=False, is_type_of=bool),
 
     # whisperai section
@@ -823,6 +824,8 @@ def migrate_flow_config() -> None:
     settings.flow.audio_enabled = bool(settings.general.use_whisper_fallback)
     for step in FLOW_STEPS:
         setattr(settings.flow, f'{step}_wait_for', list(FLOW_DEFAULT_WAIT_FOR[step]))
+    # Until now every import triggered a search
+    settings.flow.run_on_import = True
     settings.flow.migrated = True
 
     write_config()

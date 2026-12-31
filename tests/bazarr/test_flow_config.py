@@ -256,7 +256,7 @@ def test_migration_derives_the_flow_from_the_old_switches(monkeypatch, whisper, 
         'order': STEPS,
         'existing_enabled': True, 'search_enabled': True, 'translate_enabled': translate, 'audio_enabled': whisper,
         'existing_wait_for': [], 'search_wait_for': [], 'translate_wait_for': ['sync'], 'audio_wait_for': [],
-        'migrated': True,
+        'run_on_import': True, 'migrated': True,
     }
     assert writes == [True]
     # The old switches stay: other code still reads them.

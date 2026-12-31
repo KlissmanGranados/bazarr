@@ -6,7 +6,8 @@ from types import SimpleNamespace
 
 from app.config import settings
 from app.database import TableEpisodes, TableMovies, TableShows, database, delete, insert
-from subtitles.tools.translate import auto_translate, main as translate_main
+from subtitles.tools import pipeline
+from subtitles.tools.translate import main as translate_main
 from subtitles.tools.translate.core import translator_utils
 from subtitles.tools.translate.services import google_translator, lingarr_translator
 
@@ -235,7 +236,7 @@ def test_translate_enqueue_has_no_extra_locals_for_add_job_from_function(monkeyp
     assert enqueued[-1]['job_name'] == 'Dune fr->es (Lingarr)'
 
 
-def test_auto_translate_enqueue_import_and_fallback_keep_readable_job_names(monkeypatch, tmp_path):
+def test_flow_translate_fallback_keeps_readable_job_names(monkeypatch, tmp_path):
     monkeypatch.setitem(sys.modules, 'init', SimpleNamespace(startTime=0))
     from api.subtitles import subtitles as subtitles_api
     from subtitles.tools.translate.core import post_translation
@@ -297,22 +298,11 @@ def test_auto_translate_enqueue_import_and_fallback_keep_readable_job_names(monk
         monkeypatch.setitem(settings.translator, 'fallback_translators', ['google_translate'])
         monkeypatch.setitem(settings.translator, 'auto_translate_pairs', ['auto:es'])
         monkeypatch.setitem(settings.translator, 'auto_translate_manual_enabled', True)
-        monkeypatch.setitem(settings.translator, 'auto_translate_on_import', True)
         monkeypatch.setitem(settings.translator, 'lingarr_url', 'http://lingarr:9876')
         monkeypatch.setitem(settings.translator, 'lingarr_token', '')
         monkeypatch.setitem(settings.translator, 'translator_info', False)
         monkeypatch.setitem(settings.translator, 'default_score', 50)
         monkeypatch.setitem(settings.translator, 'use_postprocessing', False)
-
-        queued = []
-        monkeypatch.setattr(auto_translate.jobs_queue, 'feed_jobs_pending_queue', lambda **kw: queued.append(kw) or 1)
-
-        # Manual enqueue & import trigger use readable episode / movie names
-        auto_translate.auto_translate_media('episode', ep_id, trigger='manual', job_id=None)
-        assert queued[-1]['job_name'] == 'Nia Liston - The Merciless Maiden 1:10 auto->es (Lingarr)'
-
-        auto_translate.trigger_auto_translate_on_import('movie', movie_id)
-        assert queued[-1]['job_name'] == 'Spirited Away auto->es (Lingarr)'
 
         # Running execution with fallback preserves final winning provider name in Jobs Queue
         job_name_updates = []
@@ -321,7 +311,7 @@ def test_auto_translate_enqueue_import_and_fallback_keep_readable_job_names(monk
             'update_job_name',
             lambda job_id=None, new_job_name=None, **_kw: job_name_updates.append(new_job_name),
         )
-        monkeypatch.setattr(auto_translate.jobs_queue, 'update_job_progress', lambda **_kw: None)
+        monkeypatch.setattr(translate_main.jobs_queue, 'update_job_progress', lambda **_kw: None)
         monkeypatch.setattr(lingarr_translator.jobs_queue, 'update_job_progress', lambda **_kw: None)
         monkeypatch.setattr(google_translator.jobs_queue, 'update_job_progress', lambda **_kw: None)
         monkeypatch.setattr(lingarr_translator, 'get_title', lambda **_kw: 'Nia Liston - The Merciless Maiden')
@@ -339,9 +329,10 @@ def test_auto_translate_enqueue_import_and_fallback_keep_readable_job_names(monk
         monkeypatch.setattr(translate_main, 'run_post_translation_hook', lambda **_kw: None)
         monkeypatch.setattr(subtitles_api, 'postprocess_subtitles', lambda *_a: None)
         monkeypatch.setattr(post_translation, 'set_chmod', lambda subtitles_path: None)
-        monkeypatch.setattr(auto_translate, 'get_subtitles', lambda **_kw: [])
+        monkeypatch.setattr(pipeline, '_load_existing_subtitles', lambda _t, _id: [])
 
-        produced = auto_translate.auto_translate_media('episode', ep_id, trigger='manual', job_id=888)
+        produced = pipeline.run_pipeline_translate_stage(
+            'episode', ep_id, str(ep_source), 'fr', ['es'], job_id=888)['produced']
         assert produced == [str(tmp_path / 'Nia.Liston.S01E10.Translated.es.srt')]
         assert os.path.isfile(produced[0])
         assert job_name_updates[0] == 'Nia Liston - The Merciless Maiden 1:10 fr->es (Lingarr)'

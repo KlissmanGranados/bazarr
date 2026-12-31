@@ -19,7 +19,6 @@ from subtitles.indexer.movies import store_subtitles_movie
 from utilities.helper import bool_map
 from utilities.path_mappings import path_mappings
 from subtitles.wanted_state import delete_media_and_wanted_search_state, get_due_missing_languages_for_media
-from subtitles.tools.translate.auto_translate import trigger_auto_translate_on_import
 
 from sqlalchemy.exc import IntegrityError
 from .parser import movieParser
@@ -90,6 +89,14 @@ def _has_usable_movie_file(movie):
     )
 
 
+def _run_flow_on_import(radarr_id):
+    """A full sync queues no search of its own, so the flow is started here for a new or replaced movie file."""
+    from subtitles.tools.pipeline import trigger_subtitle_pipeline_on_import
+
+    if _is_there_missing_subtitles(radarr_id=radarr_id):
+        trigger_subtitle_pipeline_on_import('movie', radarr_id)
+
+
 # Update movies in DB
 def update_movie(updated_movie):
     try:
@@ -114,7 +121,7 @@ def update_movie(updated_movie):
             # Store subtitles for updated movie where path or movie_file_id changed
             logging.debug(f'BAZARR updating subtitles for movie {updated_movie["path"]}')
             store_subtitles_movie(updated_movie['radarrId'])
-            trigger_auto_translate_on_import('movie', updated_movie['radarrId'])
+            _run_flow_on_import(updated_movie['radarrId'])
         else:
             logging.debug(f'BAZARR skipping subtitle update for movie {updated_movie["path"]} as path '
                           f'and movie_file_id unchanged')
@@ -144,7 +151,7 @@ def add_movie(added_movie):
         logging.error(f"BAZARR cannot insert movie {added_movie['path']} because of {e}")
     else:
         store_subtitles_movie(added_movie['radarrId'])
-        trigger_auto_translate_on_import('movie', added_movie['radarrId'])
+        _run_flow_on_import(added_movie['radarrId'])
         event_stream(type='movie', action='update', payload=int(added_movie['radarrId']))
 
 
@@ -402,7 +409,6 @@ def update_one_movie(movie_id, action, defer_search=False, is_signalr=False):
                 # Store subtitles for updated movie where path or movie_file_id changed
                 logging.debug(f'BAZARR updating subtitles for movie {path_mappings.path_replace_movie(movie["path"])}')
                 store_subtitles_movie(movie_id)
-                trigger_auto_translate_on_import('movie', movie_id, is_signalr=is_signalr)
             else:
                 logging.debug(f'BAZARR skipping subtitle update for movie '
                               f'{path_mappings.path_replace_movie(movie["path"])} as path and movie_file_id unchanged')
@@ -424,7 +430,6 @@ def update_one_movie(movie_id, action, defer_search=False, is_signalr=False):
                           f"of {e}")
         else:
             store_subtitles_movie(movie_id)
-            trigger_auto_translate_on_import('movie', movie_id, is_signalr=is_signalr)
             event_stream(type='movie', action='update', payload=int(movie_id))
             logging.debug(
                 f'BAZARR inserted this movie into the database:{path_mappings.path_replace_movie(movie["path"])}')
@@ -438,6 +443,8 @@ def update_one_movie(movie_id, action, defer_search=False, is_signalr=False):
         if os.path.exists(path_mappings.path_replace_movie(movie["path"])):
             logging.debug(f'BAZARR downloading missing subtitles for this movie: {movie["title"]} ({movie["year"]})')
             if _is_there_missing_subtitles(radarr_id=movie_id):
+                if not settings.flow.run_on_import:
+                    return
                 jobs_queue.feed_jobs_pending_queue(job_name=f'Downloading missing subtitles for {movie["title"]} '
                                                             f'({movie["year"]})',
                                                    module='subtitles.mass_download.movies',

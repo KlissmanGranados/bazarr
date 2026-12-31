@@ -1,7 +1,6 @@
 # coding=utf-8
-"""Whisper is configured once: general.use_whisper_fallback is the only switch, for series and movies."""
+"""The audio engine is configured once: the flow audio step decides where Whisper is offered."""
 import sys
-import threading
 from types import SimpleNamespace
 from unittest import mock
 
@@ -11,109 +10,23 @@ from subliminal_patch.core import SZProviderPool, Language
 from app import config as app_config
 from app import get_providers as app_get_providers
 from app.config import settings
-from subtitles.mass_download import series as mass_series
 from subtitles.tools import pipeline
 
 
-@pytest.fixture(autouse=True)
-def _stub_init_module(monkeypatch):
-    # Importing the api package imports init, which boots the whole app; stub it like the other API tests do.
-    monkeypatch.setitem(sys.modules, 'init', SimpleNamespace(startTime=0))
 
+# --- manual search pool -----------------------------------------------------------------------------------------
 
-# --- single switch at the classic call sites -------------------------------------------------------------------
-
-@pytest.mark.parametrize('switch', [True, False])
-def test_series_mass_download_uses_only_the_main_switch(switch, monkeypatch):
-    monkeypatch.setitem(settings.general, 'use_whisper_fallback', switch)
-    monkeypatch.setitem(settings.general, 'use_whisper_fallback_series', not switch)
-    monkeypatch.setattr(mass_series, '_delegate_series_to_pipeline', lambda _no: False)
-    job = SimpleNamespace(cancel_event=threading.Event())
-    jobs = mock.MagicMock()
-    jobs.get_job.return_value = job
-    monkeypatch.setattr(mass_series, 'jobs_queue', jobs)
-    db = mock.MagicMock()
-    db.execute.return_value.first.return_value = SimpleNamespace(path='/tv/show', title='Show')
-    db.execute.return_value.all.return_value = [
-        SimpleNamespace(sonarrEpisodeId=5, title='Show', season=1, episode=1, episodeTitle='Pilot')]
-    monkeypatch.setattr(mass_series, 'database', db)
-    monkeypatch.setattr(mass_series.os.path, 'exists', lambda _p: True)
-    monkeypatch.setattr(mass_series, 'get_exclusion_clause', lambda _t: [])
-    monkeypatch.setattr(mass_series, 'get_missing_languages_map', lambda _t, ids: {i: ['en'] for i in ids})
-    monkeypatch.setattr(mass_series, 'get_providers', lambda: ['opensubtitlescom'])
-    calls = []
-    monkeypatch.setattr(mass_series, 'episode_download_subtitles', lambda **kw: calls.append(kw))
-
-    mass_series.series_download_subtitles(no=1, job_id=3, job_sub_function=False)
-
-    assert [c['fallback_allowed'] for c in calls] == [switch]
-
-
-def _sonarr_post(monkeypatch, switch):
-    from flask import Flask
-    from api.webhooks import sonarr as hook
-
-    monkeypatch.setitem(settings.general, 'use_whisper_fallback', switch)
-    monkeypatch.setitem(settings.general, 'use_whisper_fallback_on_import', not switch)
-    db = mock.MagicMock()
-    db.execute.return_value.first.return_value = SimpleNamespace(sonarrEpisodeId=9, path='/tv/a.mkv')
-    monkeypatch.setattr(hook, 'database', db)
-    monkeypatch.setattr(hook, 'store_subtitles', lambda _id: None)
-    monkeypatch.setattr(hook, 'pipeline_enabled', lambda: True)
-    calls = []
-    monkeypatch.setattr(hook, 'episode_download_subtitles', lambda **kw: calls.append(kw))
-    payload = {'eventType': 'Download', 'episodeFiles': [{'id': 1}], 'episodes': [{'id': 9}]}
-    app = Flask('t')
-    with app.test_request_context(json=payload):
-        hook.WebHooksSonarr.post.__wrapped__(hook.WebHooksSonarr())
-    return calls
-
-
-def _radarr_post(monkeypatch, switch):
-    from flask import Flask
-    from api.webhooks import radarr as hook
-
-    monkeypatch.setitem(settings.general, 'use_whisper_fallback', switch)
-    monkeypatch.setitem(settings.general, 'use_whisper_fallback_on_import', not switch)
-    db = mock.MagicMock()
-    db.execute.return_value.first.return_value = SimpleNamespace(radarrId=4, path='/movies/a.mkv')
-    monkeypatch.setattr(hook, 'database', db)
-    monkeypatch.setattr(hook, 'store_subtitles_movie', lambda _id: None)
-    monkeypatch.setattr(hook, 'pipeline_enabled', lambda: True)
-    calls = []
-    monkeypatch.setattr(hook, 'movies_download_subtitles', lambda **kw: calls.append(kw))
-    payload = {'eventType': 'Download', 'movieFile': {'id': 1}, 'movie': {'id': 4}}
-    app = Flask('t')
-    with app.test_request_context(json=payload):
-        hook.WebHooksRadarr.post.__wrapped__(hook.WebHooksRadarr())
-    return calls
-
-
-@pytest.mark.parametrize('switch', [True, False])
-def test_sonarr_webhook_uses_only_the_main_switch(switch, monkeypatch):
-    calls = _sonarr_post(monkeypatch, switch)
-    assert [c['fallback_allowed'] for c in calls] == [switch]
-
-
-@pytest.mark.parametrize('switch', [True, False])
-def test_radarr_webhook_uses_only_the_main_switch(switch, monkeypatch):
-    calls = _radarr_post(monkeypatch, switch)
-    assert [c['fallback_allowed'] for c in calls] == [switch]
-
-
-# --- classic pool ----------------------------------------------------------------------------------------------
-
-def test_classic_providers_include_whisperai_when_switch_on_without_enabling_it(monkeypatch):
+def test_manual_providers_include_whisperai_when_switch_on_without_enabling_it(monkeypatch):
     monkeypatch.setitem(settings.general, 'enabled_providers', ['opensubtitlescom'])
-    monkeypatch.setitem(settings.general, 'use_whisper_fallback', True)
+    monkeypatch.setitem(settings.flow, 'audio_enabled', True)
 
     providers = app_get_providers.get_providers()
 
     assert providers == ['opensubtitlescom', 'whisperai']
 
 
-def test_classic_providers_include_whisperai_once_and_even_when_it_is_the_only_one(monkeypatch):
-    monkeypatch.setitem(settings.general, 'use_whisper_fallback', True)
+def test_manual_providers_include_whisperai_once_and_even_when_it_is_the_only_one(monkeypatch):
+    monkeypatch.setitem(settings.flow, 'audio_enabled', True)
     monkeypatch.setitem(settings.general, 'enabled_providers', [])
     assert app_get_providers.get_providers() == ['whisperai']
 
@@ -121,9 +34,9 @@ def test_classic_providers_include_whisperai_once_and_even_when_it_is_the_only_o
     assert app_get_providers.get_providers().count('whisperai') == 1
 
 
-def test_classic_providers_exclude_whisperai_when_switch_off(monkeypatch):
+def test_manual_providers_exclude_whisperai_when_switch_off(monkeypatch):
     monkeypatch.setitem(settings.general, 'enabled_providers', ['opensubtitlescom'])
-    monkeypatch.setitem(settings.general, 'use_whisper_fallback', False)
+    monkeypatch.setitem(settings.flow, 'audio_enabled', False)
 
     assert app_get_providers.get_providers() == ['opensubtitlescom']
 
@@ -131,7 +44,7 @@ def test_classic_providers_exclude_whisperai_when_switch_off(monkeypatch):
 def test_pipeline_online_pool_still_excludes_whisperai(monkeypatch):
     from subtitles import pool
 
-    monkeypatch.setitem(settings.general, 'use_whisper_fallback', True)
+    monkeypatch.setitem(settings.flow, 'audio_enabled', True)
     monkeypatch.setitem(settings.general, 'enabled_providers', ['opensubtitlescom'])
     seen = []
     monkeypatch.setattr(pool, '_init_pool', lambda media_type, profile_id=None, providers=None: seen.append(providers) or
@@ -336,10 +249,10 @@ def test_save_settings_leaves_other_provider_lists_alone(monkeypatch):
     assert settings.general.use_whisper_fallback is False
 
 
-def test_throttled_whisperai_stays_out_of_the_classic_pool(monkeypatch):
+def test_throttled_whisperai_stays_out_of_the_provider_pool(monkeypatch):
     import datetime
     monkeypatch.setitem(settings.general, 'enabled_providers', ['opensubtitlescom'])
-    monkeypatch.setitem(settings.general, 'use_whisper_fallback', True)
+    monkeypatch.setitem(settings.flow, 'audio_enabled', True)
     until = datetime.datetime.now() + datetime.timedelta(minutes=5)
     monkeypatch.setitem(app_get_providers.tp, 'whisperai', ('ConnectionError', until, '5 minutes'))
     monkeypatch.setattr(app_get_providers, 'set_throttled_providers', lambda _data: None)
@@ -350,7 +263,7 @@ def test_throttled_whisperai_stays_out_of_the_classic_pool(monkeypatch):
 def test_update_throttled_provider_keeps_the_whisperai_throttle_when_switch_on(monkeypatch):
     import datetime
     monkeypatch.setitem(settings.general, 'enabled_providers', ['opensubtitlescom'])
-    monkeypatch.setitem(settings.general, 'use_whisper_fallback', True)
+    monkeypatch.setitem(settings.flow, 'audio_enabled', True)
     until = datetime.datetime.now() + datetime.timedelta(minutes=5)
     monkeypatch.setitem(app_get_providers.tp, 'whisperai', ('ConnectionError', until, '5 minutes'))
     monkeypatch.setattr(app_get_providers, 'set_throttled_providers', lambda _data: None)

@@ -107,7 +107,7 @@ def _run_generate_subtitles(save_error):
          mock.patch('subtitles.download.get_array_from', return_value=[]), \
          mock.patch('subtitles.download.get_profiles_list',
                     return_value={'originalFormat': False, 'items': []}), \
-         mock.patch('subtitles.download._get_pool') as pool, \
+         mock.patch('subtitles.download._get_pool_excluding') as pool, \
          mock.patch('subtitles.download._get_language_obj', return_value=[Language('eng')]), \
          mock.patch('subtitles.download._set_forced_providers'), \
          mock.patch('subtitles.download._get_scores', return_value=(0, 100, {})), \

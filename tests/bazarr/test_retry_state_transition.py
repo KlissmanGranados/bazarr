@@ -9,72 +9,60 @@ import pytest
 from sqlalchemy import event, insert, select
 
 from subtitles import adaptive_searching, wanted_state
+from subtitles.tools import pipeline
+
+
+def _run_scheduled_search(monkeypatch, wanted_module, jobs_queue_factory, policy, queued):
+    """Run the scheduled wanted search and return the (media id, languages) it asked the flow for."""
+    requested = []
+    monkeypatch.setattr(pipeline, 'enqueue_for_languages',
+                        lambda _type, media_id, languages, **_kw: requested.append((media_id, list(languages)))
+                        or queued)
+    monkeypatch.setattr(wanted_module, 'jobs_queue', jobs_queue_factory())
+    monkeypatch.setattr(wanted_module, 'get_exclusion_clause', lambda _type: [])
+    monkeypatch.setattr(wanted_module, 'get_adaptive_search_policy', lambda: policy)
+    monkeypatch.setattr(wanted_state, 'get_adaptive_search_policy', lambda: policy)
+    name = 'movies' if wanted_module.__name__.endswith('movies') else 'series'
+    getattr(wanted_module, f'wanted_search_missing_subtitles_{name}')(job_id='job')
+    return requested
 
 
 @pytest.mark.parametrize('kind', ['movies', 'series'])
 def test_wanted_search_uses_normalized_retries_and_missing_languages(
-    kind: str, row_factory: Callable[..., SimpleNamespace], wanted_module: ModuleType, monkeypatch: pytest.MonkeyPatch,
+    kind: str, row_factory: Callable[..., SimpleNamespace], wanted_module: ModuleType, jobs_queue_factory,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     now = datetime.now()
     row = row_factory(
         missing_languages=['en', 'fr:hi:forced'],
         failed_attempts=[['en', (now - timedelta(days=30)).timestamp()], ['en', now.timestamp()]],
     )
-    media_type, media_id, search = (
-        ('movie', row.radarrId, wanted_module._wanted_movie)
-        if kind == 'movies' else
-        ('series', row.sonarrEpisodeId, wanted_module._wanted_episode)
-    )
-    monkeypatch.setattr(adaptive_searching, 'get_adaptive_search_policy', lambda: {
+    media_type, media_id = ('movie', row.radarrId) if kind == 'movies' else ('series', row.sonarrEpisodeId)
+    policy = {
         'delay': timedelta(days=21), 'delta': timedelta(days=7),
         'initial_search_cutoff': (now - timedelta(days=21)).timestamp(),
         'latest_search_cutoff': (now - timedelta(days=7)).timestamp(),
-    })
-    requested = []
-    monkeypatch.setattr(wanted_module, 'generate_subtitles', lambda path, languages, *args, **kwargs:
-                        requested.extend(languages) or iter([]))
-    search(row, ['provider'])
+    }
+    requested = _run_scheduled_search(monkeypatch, wanted_module, jobs_queue_factory, policy, queued=True)
 
-    assert requested == [('fr', 'True', 'True')]
+    assert requested == [(media_id, ['fr:forced:hi'])]
     attempts = wanted_state.get_failed_attempt_pairs(media_type, media_id)
     assert ['en', now.timestamp()] in attempts
     assert any(language == 'fr:forced:hi' for language, _ in attempts)
 
 
 @pytest.mark.parametrize('kind', ['movies', 'series'])
-@pytest.mark.parametrize('outcome', ['failed', 'success', 'partial_success', 'no_providers', 'exception'])
-def test_wanted_search_records_all_failed_languages_only_after_a_completed_failed_search(
-    kind, outcome, row_factory, wanted_module, monkeypatch,
+@pytest.mark.parametrize('queued', [True, False])
+def test_wanted_search_records_an_attempt_only_when_the_flow_is_queued(
+    kind, queued, row_factory, wanted_module, jobs_queue_factory, monkeypatch,
 ):
     row = row_factory(missing_languages=['en', 'fr'], failed_attempts=[])
-    media_type, media_id, search = (
-        ('movie', row.radarrId, wanted_module._wanted_movie) if kind == 'movies' else
-        ('series', row.sonarrEpisodeId, wanted_module._wanted_episode)
-    )
-    monkeypatch.setattr(adaptive_searching, 'get_adaptive_search_policy', lambda: None)
-    for name in ('store_subtitles_movie', 'store_subtitles', 'history_log_movie', 'history_log',
-                 'send_notifications_movie', 'send_notifications', 'event_stream'):
-        if hasattr(wanted_module, name):
-            monkeypatch.setattr(wanted_module, name, lambda *args, **kwargs: None)
+    media_type, media_id = ('movie', row.radarrId) if kind == 'movies' else ('series', row.sonarrEpisodeId)
 
-    def generate(*args, **kwargs):
-        if outcome == 'exception':
-            raise RuntimeError('search interrupted')
-        if outcome in {'success', 'partial_success'}:
-            wanted_state.refresh_wanted_search_state(
-                media_type, media_id, ['fr'] if outcome == 'partial_success' else [],
-            )
-            yield SimpleNamespace(message='downloaded')
+    _run_scheduled_search(monkeypatch, wanted_module, jobs_queue_factory, None, queued=queued)
 
-    monkeypatch.setattr(wanted_module, 'generate_subtitles', generate)
-    if outcome == 'exception':
-        with pytest.raises(RuntimeError, match='interrupted'):
-            search(row, ['provider'])
-    else:
-        search(row, [] if outcome == 'no_providers' else ['provider'])
     attempts = wanted_state.get_failed_attempt_pairs(media_type, media_id)
-    expected = {'failed': {'en', 'fr'}, 'partial_success': {'fr'}}.get(outcome, set())
-    assert {language for language, _ in attempts} == expected
+    assert {language for language, _ in attempts} == ({'en', 'fr'} if queued else set())
 
 
 @pytest.mark.parametrize('kind', ['movies', 'series'])

@@ -7,7 +7,7 @@ import pytest
 
 from app.config import settings
 from subtitles.tools import pipeline
-from subtitles.tools.translate.auto_translate import EmbeddedSubtitleTrack, trigger_auto_translate_on_import
+from subtitles.tools.translate.auto_translate import EmbeddedSubtitleTrack
 
 
 @pytest.fixture(autouse=True)
@@ -36,7 +36,7 @@ def test_pipeline_online_target_excludes_whisper_and_stops(monkeypatch, tmp_path
 
     seen_providers = []
 
-    def fake_search_online(media_type, media_id, video_path, lang_code2, metadata, job_id=None):
+    def fake_search_online(media_type, media_id, video_path, lang_code2, metadata, job_id=None, forced=False):
         seen_providers.append(lang_code2)
         downloaded.write_text('1\n00:00:01,000 --> 00:00:02,000\nHola\n', encoding='utf-8')
         return str(downloaded)
@@ -198,19 +198,19 @@ def test_pipeline_whisper_native_matches_target_skips_translate(monkeypatch, tmp
     assert queued == []
 
 
-def test_trigger_auto_translate_on_import_routes_to_pipeline_when_enabled(monkeypatch):
-    monkeypatch.setitem(settings.translator, 'auto_translate_on_import', True)
-    monkeypatch.setitem(settings.translator, 'use_subtitle_pipeline', True)
+def test_trigger_on_import_queues_the_flow_for_the_missing_languages(monkeypatch):
     queued = []
+    monkeypatch.setattr(pipeline, '_missing_target_languages', lambda _t, _id: ['es'])
     monkeypatch.setattr(pipeline, '_load_media_context', lambda _t, _id: (None, '', []))
     monkeypatch.setattr(pipeline.jobs_queue, 'feed_jobs_pending_queue', lambda **kw: queued.append(kw) or 77)
 
-    assert trigger_auto_translate_on_import('episode', 999, is_signalr=True) is True
+    assert pipeline.trigger_subtitle_pipeline_on_import('episode', 999, is_signalr=True) is True
     assert len(queued) == 1
     assert queued[0]['module'] == 'subtitles.tools.pipeline'
     assert queued[0]['func'] == 'run_pipeline_search_stage'
     assert queued[0]['queue_lane'] == 'search'
     assert queued[0]['media_key'] == ('episode', 999)
+    assert queued[0]['is_signalr'] is True
 
 
 def _real_generate_subtitles_params():
@@ -260,8 +260,7 @@ def test_search_online_calls_generate_subtitles_with_its_real_signature(monkeypa
     bound = calls[0]
     assert bound['profile_id'] == 3
     assert bound['media_type'] == 'series'
-    assert bound['exclude_providers'] == ['whisperai']
-    assert bound['fallback_allowed'] is False
+    assert bound['translate_fallback'] is False
     assert bound['job_id'] == 4
     assert indexed == [('episode', 101, str(downloaded))]
 

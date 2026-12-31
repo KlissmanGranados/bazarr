@@ -149,7 +149,7 @@ def _fallback_search(mocker):
     mocker.patch("subtitles.download.settings", settings)
     mocker.patch("subtitles.download.get_array_from", return_value=[])
     mocker.patch("subtitles.download.get_profiles_list", return_value={"originalFormat": False, "items": []})
-    mocker.patch("subtitles.download._get_pool", return_value=pool)
+    mocker.patch("subtitles.download._get_pool_excluding", return_value=pool)
     mocker.patch("subtitles.download._get_language_obj", return_value={Language("fra")})
     mocker.patch("subtitles.download._set_forced_providers")
     mocker.patch("subtitles.download._get_scores", return_value=(0, 100, {}))

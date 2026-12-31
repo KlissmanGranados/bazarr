@@ -22,7 +22,7 @@ from subtitles.serialization import parse_missing_subtitles, missing_subtitle_to
 
 from app.get_providers import blacklist_subtitle
 
-from .pool import update_pools, _get_pool, _get_embedded_pool, _get_pool_excluding
+from .pool import update_pools, _get_embedded_pool, _get_pool_excluding
 from .utils import get_video, _get_lang_obj, _get_scores, _set_forced_providers
 from .processing import process_subtitle
 from .tools.translate.main import translate_subtitles_file
@@ -107,11 +107,16 @@ def _extract_and_translate_embedded_fallback(subtitles_id, video_path, from_lang
                                       job_id=job_id)
 
 
+# The audio engine generates subtitles from audio: the flow runs it as its own step, and a person can pick its result
+# in a manual search. An automatic search never has it in its provider pool.
+_AUDIO_ENGINE_PROVIDER = 'whisperai'
+
+
 @update_pools
 def generate_subtitles(path, languages, audio_language, sceneName, title, media_type, profile_id,
                        forced_minimum_score=None, is_upgrade=False, check_if_still_required=False,
-                       previous_subtitles_to_delete=None, job_id=None, fallback_allowed=False,
-                       attempted_languages=None, exclude_providers=None):
+                       previous_subtitles_to_delete=None, job_id=None, attempted_languages=None,
+                       translate_fallback=True):
     if not languages:
         return None
 
@@ -122,11 +127,11 @@ def generate_subtitles(path, languages, audio_language, sceneName, title, media_
     else:
         os.environ["SZ_KEEP_ENCODING"] = "True"
 
-    if exclude_providers:
-        pool = _get_pool_excluding(media_type, profile_id, exclude_providers)
-    else:
-        pool = _get_pool(media_type, profile_id)
+    pool = _get_pool_excluding(media_type, profile_id, [_AUDIO_ENGINE_PROVIDER])
     providers = pool.providers
+    if providers and _AUDIO_ENGINE_PROVIDER in providers:
+        # A pool left empty by the exclusion is built with every provider again
+        providers = [x for x in providers if x != _AUDIO_ENGINE_PROVIDER]
 
     language_items_by_object = {} if attempted_languages is not None else None
     language_set = _get_language_obj(
@@ -200,8 +205,7 @@ def generate_subtitles(path, languages, audio_language, sceneName, title, media_
                                     pool_instance=embedded_pool,
                                     min_score=int(min_score),
                                     hearing_impaired=hi_mode,
-                                    use_original_format=original_format in (1, "1", "True", True),
-                                    fallback_allowed=fallback_allowed)
+                                    use_original_format=original_format in (1, "1", "True", True))
                                 if downloaded_subtitles and any(downloaded_subtitles.values()):
                                     logging.debug(f"BAZARR found an embedded subtitle for "
                                                   f"{parse_language_object(language)}; skipping external providers.")
@@ -212,11 +216,10 @@ def generate_subtitles(path, languages, audio_language, sceneName, title, media_
                                                                            pool_instance=pool,
                                                                            min_score=int(min_score),
                                                                            hearing_impaired=hi_mode,
-                                                                           use_original_format=original_format in (1, "1", "True", True),
-                                                                           fallback_allowed=fallback_allowed)
+                                                                           use_original_format=original_format in (1, "1", "True", True))
 
                         if (not (downloaded_subtitles and any(downloaded_subtitles.values())) and
-                                settings.translator.translate_fallback_enabled and
+                                translate_fallback and settings.translator.translate_fallback_enabled and
                                 lang_alpha2 != settings.translator.translate_fallback_source_language):
                             downloaded_subtitles = download_best_subtitles(
                                 videos={video},
@@ -224,8 +227,7 @@ def generate_subtitles(path, languages, audio_language, sceneName, title, media_
                                 pool_instance=pool,
                                 min_score=int(min_score),
                                 hearing_impaired=hi_mode,
-                                use_original_format=original_format in (1, "1", "True", True),
-                                fallback_allowed=fallback_allowed)
+                                use_original_format=original_format in (1, "1", "True", True))
                             if downloaded_subtitles and any(downloaded_subtitles.values()):
                                 logging.info(f'BAZARR translating fallback subtitle '
                                              f'{settings.translator.translate_fallback_source_language} to '
@@ -308,7 +310,7 @@ def generate_subtitles(path, languages, audio_language, sceneName, title, media_
                                 _remove_superseded_subtitle(previous_subtitles_to_delete, saved_subtitles,
                                                             subtitle_formats)
                             for subtitle in saved_subtitles:
-                                if (settings.translator.translate_fallback_enabled and
+                                if (translate_fallback and settings.translator.translate_fallback_enabled and
                                         lang_alpha2 != settings.translator.translate_fallback_source_language and
                                         alpha2_from_alpha3(subtitle.language.alpha3) ==
                                         settings.translator.translate_fallback_source_language):

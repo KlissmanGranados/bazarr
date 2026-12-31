@@ -5,13 +5,11 @@ import json
 import logging
 import os
 import subprocess
-import tempfile
 import time
 from typing import Callable, Iterable, Optional
 
 from app.config import settings
-from app.database import TableEpisodes, TableMovies, TableShows, database, get_subtitles, select
-from app.jobs_queue import jobs_queue
+from app.database import TableEpisodes, TableMovies, TableShows, database, select
 from languages.custom_lang import CustomLanguage
 from languages.get_languages import alpha2_from_alpha3, alpha3_from_alpha2
 from subtitles.embedded import EmbeddedSubtitlesExtractionError
@@ -20,8 +18,7 @@ from utilities.binaries import BinaryNotFound, get_binary
 from utilities.helper import get_target_folder
 from utilities.path_mappings import path_mappings
 
-from .core.translator_utils import convert_language_codes, format_translation_job_name
-from .main import resolve_translator_chain, translate_subtitles_file
+from .core.translator_utils import convert_language_codes
 
 logger = logging.getLogger(__name__)
 
@@ -49,10 +46,6 @@ _TRANSLATED_MARKER = 'translated'
 _WHISPER_MARKER = 'whisper'
 _PRE_LANG_MARKERS = (_TRANSLATED_MARKER, _WHISPER_MARKER)
 AUTO_SOURCE_LANG = 'auto'
-
-
-class AutoTranslationDisabledError(Exception):
-    """Raised when an on-demand auto-translation is requested while manual trigger is disabled."""
 
 
 @dataclass(frozen=True)
@@ -360,7 +353,8 @@ def _extract_external_suffix_tokens(video_path: str, subtitle_path: str) -> Opti
     return [tok.lower() for tok in sub_stem[len(prefix):].split('.') if tok]
 
 
-def _scan_external_subtitles_on_disk(video_path: str, code2: str) -> list[ExternalSubtitleSource]:
+def _scan_external_subtitles_on_disk(video_path: str, code2: str,
+                                     forced: bool = False) -> list[ExternalSubtitleSource]:
     video_stem = os.path.splitext(os.path.basename(video_path))[0]
     prefix = f'{video_stem}.'
     lang_tokens = _language_tokens_for(code2)
@@ -369,7 +363,8 @@ def _scan_external_subtitles_on_disk(video_path: str, code2: str) -> list[Extern
 
     # Check canonical Bazarr naming first (non-HI, then HI across supported extensions)
     try:
-        for hi_flag in (False, True):
+        # Forced subtitles are only recognized by their name tag, found by the directory scan below
+        for hi_flag in (() if forced else (False, True)):
             lang_obj, _ = convert_language_codes(code2, forced=False, hi=hi_flag)
             for ext in EXTERNAL_SOURCE_EXTENSIONS:
                 candidate = get_subtitle_path(
@@ -408,7 +403,7 @@ def _scan_external_subtitles_on_disk(video_path: str, code2: str) -> list[Extern
                 continue
             raw_tokens = [tok.lower() for tok in stem[len(prefix):].split('.') if tok]
             suffix_tokens, is_translated, is_whisper = _parse_external_suffix_tokens(raw_tokens)
-            if not suffix_tokens or 'forced' in suffix_tokens:
+            if not suffix_tokens or ('forced' in suffix_tokens) != forced:
                 continue
             first_tok = suffix_tokens[0]
             if first_tok in lang_tokens or _normalize_external_language_token(first_tok) == code2:
@@ -418,7 +413,7 @@ def _scan_external_subtitles_on_disk(video_path: str, code2: str) -> list[Extern
                     ExternalSubtitleSource(
                         path=full_path,
                         hi=is_hi,
-                        forced=False,
+                        forced=forced,
                         language_code2=code2,
                         is_translated=is_translated,
                         is_whisper=is_whisper,
@@ -567,10 +562,11 @@ def has_target_subtitle(
     video_path: str,
     target_code2: str,
     existing_subtitles: Optional[list[dict]] = None,
+    forced: bool = False,
 ) -> bool:
-    """Return True if a non-forced target subtitle already exists on disk or in indexed subtitles."""
+    """Return True if the target subtitle (forced or full) already exists on disk or in indexed subtitles."""
     for sub in existing_subtitles or []:
-        if sub.get('code2') != target_code2 or sub.get('forced'):
+        if sub.get('code2') != target_code2 or bool(sub.get('forced')) != forced:
             continue
         path = sub.get('path')
         if path and os.path.isfile(path):
@@ -578,7 +574,7 @@ def has_target_subtitle(
         if path is None and sub.get('embedded_track_id') is not None:
             return True
 
-    return len(_scan_external_subtitles_on_disk(video_path, target_code2)) > 0
+    return len(_scan_external_subtitles_on_disk(video_path, target_code2, forced=forced)) > 0
 
 
 def _load_media_context(media_type: str, media_id: int):
@@ -620,234 +616,3 @@ def _load_media_context(media_type: str, media_id: int):
     video_path = path_mappings.path_replace_movie(metadata.path)
     media_title = f'{metadata.title} ({metadata.year})' if metadata.year else metadata.title
     return metadata, video_path, media_title
-
-
-def _build_auto_translate_job_name(
-    media_type: str,
-    media_id: int,
-    resolved_pairs: list[tuple[str, str]],
-    metadata=None,
-    video_path: Optional[str] = None,
-) -> str:
-    if metadata is None:
-        try:
-            metadata, loaded_video_path, _ = _load_media_context(media_type, media_id)
-            if not video_path:
-                video_path = loaded_video_path
-        except Exception:
-            logger.debug('Unable to load media context for auto-translate job name', exc_info=True)
-
-    src_lang, dst_lang = resolved_pairs[0] if resolved_pairs else ('auto', '')
-    provider = resolve_translator_chain()[0]
-    return format_translation_job_name(
-        media_type=media_type,
-        from_lang=src_lang,
-        to_lang=dst_lang,
-        provider=provider,
-        metadata=metadata,
-        sonarr_series_id=getattr(metadata, 'sonarrSeriesId', None) if media_type == 'episode' else None,
-        sonarr_episode_id=media_id if media_type == 'episode' else None,
-        radarr_id=media_id if media_type != 'episode' else None,
-        video_path=video_path,
-    )
-
-
-def auto_translate_media(
-    media_type: str,
-    media_id: int,
-    trigger: str = 'manual',
-    pairs: Optional[Iterable[str]] = None,
-    original_format: Optional[bool] = None,
-    job_id: Optional[int] = None,
-) -> list[str]:
-    """Run or enqueue automatic subtitle translation for an episode or movie."""
-    if trigger == 'import' and not getattr(settings.translator, 'auto_translate_on_import', False):
-        return []
-    if trigger == 'manual' and not getattr(settings.translator, 'auto_translate_manual_enabled', True):
-        raise AutoTranslationDisabledError('On-demand automatic translation is disabled in settings.')
-
-    resolved_pairs = parse_auto_translate_pairs(pairs)
-    if not resolved_pairs:
-        return []
-
-    if not job_id:
-        jobs_queue.feed_jobs_pending_queue(
-            job_name=_build_auto_translate_job_name(media_type, media_id, resolved_pairs),
-            module='subtitles.tools.translate.auto_translate',
-            func='auto_translate_media',
-            args=[],
-            kwargs={
-                'media_type': media_type,
-                'media_id': media_id,
-                'trigger': trigger,
-                'pairs': [f'{src}:{dst}' for src, dst in resolved_pairs],
-                'original_format': original_format,
-            },
-            is_progress=True,
-        )
-        return []
-
-    metadata = None
-    video_path = None
-    produced_files: list[str] = []
-    translation_attempted = False
-
-    try:
-        metadata, video_path, _ = _load_media_context(media_type, media_id)
-
-        if not metadata or not video_path or not os.path.isfile(video_path):
-            logger.warning(
-                f'BAZARR cannot auto-translate {media_type} {media_id}: media record or video file missing ({video_path}).'
-            )
-            return []
-
-        preserve_format = (
-            bool(getattr(settings.translator, 'auto_translate_original_format', True))
-            if original_format is None
-            else bool(original_format)
-        )
-
-        sonarr_series_id = metadata.sonarrSeriesId if media_type == 'episode' else None
-        sonarr_episode_id = media_id if media_type == 'episode' else None
-        radarr_id = media_id if media_type == 'movie' else None
-
-        existing_subtitles = get_subtitles(
-            sonarr_episode_id=sonarr_episode_id,
-            radarr_id=radarr_id,
-        )
-
-        for source_lang, target_lang in resolved_pairs:
-            if has_target_subtitle(video_path, target_lang, existing_subtitles=existing_subtitles):
-                logger.debug(
-                    f'BAZARR skipping auto-translation {source_lang}->{target_lang} for {video_path}: '
-                    f'target subtitle already exists.'
-                )
-                continue
-
-            ext_source = find_external_source_subtitle(
-                video_path,
-                source_lang,
-                existing_subtitles=existing_subtitles,
-                exclude_code2=target_lang,
-            )
-
-            try:
-                if ext_source is not None:
-                    effective_from_lang = (
-                        ext_source.language_code2 or AUTO_SOURCE_LANG
-                        if source_lang == AUTO_SOURCE_LANG
-                        else source_lang
-                    )
-                    translation_attempted = True
-                    dest_path = translate_subtitles_file(
-                        video_path=video_path,
-                        source_srt_file=ext_source.path,
-                        from_lang=effective_from_lang,
-                        to_lang=target_lang,
-                        forced=False,
-                        hi=ext_source.hi,
-                        media_type=media_type,
-                        sonarr_series_id=sonarr_series_id,
-                        sonarr_episode_id=sonarr_episode_id,
-                        radarr_id=radarr_id,
-                        metadata=metadata,
-                        original_format=preserve_format,
-                        job_id=job_id,
-                    )
-                else:
-                    embedded_track = find_embedded_source_track(
-                        video_path,
-                        source_lang,
-                        exclude_code2=target_lang,
-                    )
-                    if embedded_track is None:
-                        logger.debug(
-                            f'BAZARR no external or compatible embedded {source_lang} subtitle found for {video_path}.'
-                        )
-                        continue
-
-                    effective_from_lang = (
-                        embedded_track.language_code2 or AUTO_SOURCE_LANG
-                        if source_lang == AUTO_SOURCE_LANG
-                        else source_lang
-                    )
-                    with tempfile.TemporaryDirectory(prefix='bazarr_auto_translate_') as temp_dir:
-                        extracted_path = extract_embedded_track(
-                            video_path,
-                            embedded_track,
-                            temp_dir,
-                            effective_from_lang,
-                        )
-                        translation_attempted = True
-                        dest_path = translate_subtitles_file(
-                            video_path=video_path,
-                            source_srt_file=extracted_path,
-                            from_lang=effective_from_lang,
-                            to_lang=target_lang,
-                            forced=False,
-                            hi=embedded_track.hi,
-                            media_type=media_type,
-                            sonarr_series_id=sonarr_series_id,
-                            sonarr_episode_id=sonarr_episode_id,
-                            radarr_id=radarr_id,
-                            metadata=metadata,
-                            original_format=preserve_format,
-                            job_id=job_id,
-                        )
-
-                if dest_path:
-                    produced_files.append(dest_path)
-                    existing_subtitles = get_subtitles(
-                        sonarr_episode_id=sonarr_episode_id,
-                        radarr_id=radarr_id,
-                    )
-            except Exception as error:
-                logger.error(
-                    f'BAZARR auto-translation {source_lang}->{target_lang} failed for {video_path}: {error}',
-                    exc_info=True,
-                )
-
-        return produced_files
-    finally:
-        if not translation_attempted:
-            jobs_queue.update_job_name(
-                job_id=job_id,
-                new_job_name=_build_auto_translate_job_name(
-                    media_type,
-                    media_id,
-                    resolved_pairs,
-                    metadata=metadata,
-                    video_path=video_path,
-                ),
-            )
-
-
-def trigger_auto_translate_on_import(media_type: str, media_id: int, is_signalr: bool = False) -> bool:
-    """Enqueue automatic translation (or unified 3-queue pipeline) for newly imported/indexed media."""
-    if not getattr(settings.translator, 'auto_translate_on_import', False):
-        return False
-
-    if getattr(settings.translator, 'use_subtitle_pipeline', False):
-        from subtitles.tools.pipeline import trigger_subtitle_pipeline_on_import
-        return trigger_subtitle_pipeline_on_import(media_type, media_id, is_signalr=is_signalr)
-
-    pairs = parse_auto_translate_pairs()
-    if not pairs:
-        return False
-
-    queued = jobs_queue.feed_jobs_pending_queue(
-        job_name=_build_auto_translate_job_name(media_type, media_id, pairs),
-        module='subtitles.tools.translate.auto_translate',
-        func='auto_translate_media',
-        args=[],
-        kwargs={
-            'media_type': media_type,
-            'media_id': media_id,
-            'trigger': 'import',
-        },
-        is_progress=True,
-        is_signalr=is_signalr,
-        queue_lane='translate',
-        media_key=(media_type, int(media_id)),
-    )
-    return bool(queued)

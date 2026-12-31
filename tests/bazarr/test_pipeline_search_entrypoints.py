@@ -15,7 +15,7 @@ def _stub_init_module(monkeypatch):
     monkeypatch.setitem(sys.modules, 'init', SimpleNamespace(startTime=0))
 
 
-def test_missing_target_languages_reads_missing_table_and_skips_forced(monkeypatch):
+def test_missing_target_languages_reads_missing_table_and_keeps_forced(monkeypatch):
     seen = []
 
     def fake_get_missing_languages(media_type, media_id):
@@ -24,8 +24,8 @@ def test_missing_target_languages_reads_missing_table_and_skips_forced(monkeypat
 
     monkeypatch.setattr('subtitles.wanted_state.get_missing_languages', fake_get_missing_languages)
 
-    assert pipeline._missing_target_languages('episode', 11) == ['en', 'es']
-    assert pipeline._missing_target_languages('movie', 12) == ['en', 'es']
+    assert pipeline._missing_target_languages('episode', 11) == ['en', 'es', 'pt:forced']
+    assert pipeline._missing_target_languages('movie', 12) == ['en', 'es', 'pt:forced']
     assert seen == [('series', 11), ('movie', 12)]
 
 
@@ -112,12 +112,10 @@ def _cleanup_series(series_id):
     database.execute(delete(TableShows).where(TableShows.sonarrSeriesId == series_id))
 
 
-def test_series_search_missing_routes_to_pipeline_when_enabled(api_client, api_key, monkeypatch, pipeline_spy):
+def test_series_search_missing_runs_the_flow(api_client, api_key, monkeypatch, pipeline_spy):
     import api.series.series as series_api
 
-    monkeypatch.setitem(settings.translator, 'use_subtitle_pipeline', True)
-    monkeypatch.setattr(series_api.series_download_subtitles.__globals__['jobs_queue'], 'add_job_from_function',
-                        lambda *_a, **_kw: pytest.fail('classic search job was queued'))
+    monkeypatch.setitem(settings.translator, 'use_subtitle_pipeline', False)
     series_id = _seed_series()
     try:
         response = api_client.patch(
@@ -130,28 +128,10 @@ def test_series_search_missing_routes_to_pipeline_when_enabled(api_client, api_k
     assert pipeline_spy == [('episode', [95002, 95003], 'search')]
 
 
-def test_series_search_missing_keeps_classic_search_when_disabled(api_client, api_key, monkeypatch, pipeline_spy):
-    import api.series.series as series_api
-
-    classic = []
-    monkeypatch.setitem(settings.translator, 'use_subtitle_pipeline', False)
-    monkeypatch.setattr(series_api, 'series_download_subtitles', lambda seriesid: classic.append(seriesid))
-
-    response = api_client.patch(
-        '/api/series', data={'seriesid': 95001, 'action': 'search-missing'}, headers={'X-API-KEY': api_key}
-    )
-
-    assert response.status_code == 204
-    assert classic == [95001]
-    assert pipeline_spy == []
-
-
-def test_movie_search_missing_routes_to_pipeline_when_enabled(api_client, api_key, monkeypatch, pipeline_spy):
+def test_movie_search_missing_runs_the_flow(api_client, api_key, monkeypatch, pipeline_spy):
     import api.movies.movies as movies_api
 
-    monkeypatch.setitem(settings.translator, 'use_subtitle_pipeline', True)
-    monkeypatch.setattr(movies_api.movies_download_subtitles.__globals__['jobs_queue'], 'add_job_from_function',
-                        lambda *_a, **_kw: pytest.fail('classic search job was queued'))
+    monkeypatch.setitem(settings.translator, 'use_subtitle_pipeline', False)
 
     response = api_client.patch(
         '/api/movies', data={'radarrid': 96001, 'action': 'search-missing'}, headers={'X-API-KEY': api_key}
@@ -161,221 +141,21 @@ def test_movie_search_missing_routes_to_pipeline_when_enabled(api_client, api_ke
     assert pipeline_spy == [('movie', [96001], 'search')]
 
 
-def test_movie_search_missing_keeps_classic_search_when_disabled(api_client, api_key, monkeypatch, pipeline_spy):
-    import api.movies.movies as movies_api
-
-    classic = []
-    monkeypatch.setitem(settings.translator, 'use_subtitle_pipeline', False)
-    monkeypatch.setattr(movies_api, 'movies_download_subtitles', lambda radarrid, **_kw: classic.append(radarrid))
-
-    response = api_client.patch(
-        '/api/movies', data={'radarrid': 96001, 'action': 'search-missing'}, headers={'X-API-KEY': api_key}
-    )
-
-    assert response.status_code == 204
-    assert classic == [96001]
-    assert pipeline_spy == []
-
-
-@pytest.mark.parametrize('switch', [True, False])
-def test_movie_search_missing_uses_the_whisper_switch_like_series(api_client, api_key, monkeypatch, switch):
-    import api.movies.movies as movies_api
-
-    calls = []
-    monkeypatch.setitem(settings.translator, 'use_subtitle_pipeline', False)
-    monkeypatch.setitem(settings.general, 'use_whisper_fallback', switch)
-    monkeypatch.setattr(movies_api, 'movies_download_subtitles',
-                        lambda radarrid, **kw: calls.append((radarrid, kw.get('fallback_allowed'))))
-
-    response = api_client.patch(
-        '/api/movies', data={'radarrid': 96001, 'action': 'search-missing'}, headers={'X-API-KEY': api_key}
-    )
-
-    assert response.status_code == 204
-    assert calls == [(96001, switch)]
-
-
-# --- Every classic search entrypoint delegates to the pipeline when it is enabled ---
-
-
-@pytest.fixture
-def languages_spy(monkeypatch):
-    calls = []
-    monkeypatch.setattr(
-        pipeline,
-        'enqueue_for_languages',
-        lambda media_type, media_id, language_tokens, trigger='search': calls.append(
-            (media_type, media_id, list(language_tokens), trigger)) or True,
-    )
-    return calls
-
-
-@pytest.fixture
-def classic_jobs(monkeypatch):
-    from app.jobs_queue import jobs_queue
-
-    calls = []
-    monkeypatch.setattr(jobs_queue, 'add_job_from_function', lambda *a, **kw: calls.append(a) or 1)
-    return calls
-
-
-@pytest.mark.parametrize('enabled', [True, False])
-def test_episode_download_subtitles_routes_by_flag(monkeypatch, pipeline_spy, classic_jobs, enabled):
-    from subtitles.mass_download.series import episode_download_subtitles
-
-    monkeypatch.setitem(settings.translator, 'use_subtitle_pipeline', enabled)
-    episode_download_subtitles(no=5)
-
-    if enabled:
-        assert pipeline_spy == [('episode', [5], 'search')]
-        assert classic_jobs == []
-    else:
-        assert pipeline_spy == []
-        assert len(classic_jobs) == 1
-
-
-@pytest.mark.parametrize('enabled', [True, False])
-def test_movies_download_subtitles_routes_by_flag(monkeypatch, pipeline_spy, classic_jobs, enabled):
-    from subtitles.mass_download.movies import movies_download_subtitles
-
-    monkeypatch.setitem(settings.translator, 'use_subtitle_pipeline', enabled)
-    movies_download_subtitles(no=7)
-
-    if enabled:
-        assert pipeline_spy == [('movie', [7], 'search')]
-        assert classic_jobs == []
-    else:
-        assert pipeline_spy == []
-        assert len(classic_jobs) == 1
-
-
-def test_specific_language_search_routes_to_pipeline_except_forced(monkeypatch, languages_spy, classic_jobs):
-    from subtitles.mass_download.movies import movie_download_specific_subtitles
-    from subtitles.mass_download.series import episode_download_specific_subtitles
-
-    monkeypatch.setitem(settings.translator, 'use_subtitle_pipeline', True)
-    episode_download_specific_subtitles(1, 21, 'es', 'False', 'False')
-    movie_download_specific_subtitles(31, 'en', 'True', 'False')
-    assert languages_spy == [('episode', 21, ['es'], 'manual'), ('movie', 31, ['en'], 'manual')]
-    assert classic_jobs == []
-
-    # Forced subtitles are never produced by the pipeline: keep the classic search for them.
-    episode_download_specific_subtitles(1, 21, 'es', 'False', 'True')
-    assert len(classic_jobs) == 1
-
-    monkeypatch.setitem(settings.translator, 'use_subtitle_pipeline', False)
-    movie_download_specific_subtitles(31, 'en', 'False', 'False')
-    assert len(classic_jobs) == 2
-    assert len(languages_spy) == 2
-
-
-def test_enqueue_for_languages_skips_forced_and_normalizes(monkeypatch):
+def test_enqueue_for_languages_normalizes_and_keeps_forced(monkeypatch):
     enqueued = []
     monkeypatch.setattr(pipeline, 'enqueue_subtitle_pipeline', lambda **kw: enqueued.append(kw) or 3)
 
     assert pipeline.enqueue_for_languages('episode', 4, ['es:hi', 'en', 'pt:forced'], trigger='wanted') is True
-    assert pipeline.enqueue_for_languages('episode', 5, ['pt:forced']) is False
-    assert [(kw['media_id'], kw['target_languages'], kw['trigger']) for kw in enqueued] == [(4, ['es', 'en'], 'wanted')]
+    assert pipeline.enqueue_for_languages('episode', 5, ['zz']) is False
+    assert [(kw['media_id'], kw['target_languages'], kw['trigger']) for kw in enqueued] == [
+        (4, ['es', 'en', 'pt:forced'], 'wanted')]
 
 
-def _fake_job():
-    import threading
-    from types import SimpleNamespace
-
-    return SimpleNamespace(cancel_event=threading.Event())
-
-
-@pytest.mark.parametrize('media_type', ['series', 'movie'])
-def test_wanted_search_enqueues_pipeline_instead_of_searching(monkeypatch, languages_spy, media_type):
-    from app.database import TableEpisodes, TableMissingSubtitles, TableMovies, TableShows, database, delete, insert
-    from app.jobs_queue import jobs_queue
-
-    if media_type == 'series':
-        from subtitles.wanted import series as wanted_module
-        run = wanted_module._run_wanted_search_missing_subtitles_series
-        search_name = 'wanted_download_subtitles'
-        media_id = 95102
-    else:
-        from subtitles.wanted import movies as wanted_module
-        run = wanted_module._run_wanted_search_missing_subtitles_movies
-        search_name = 'wanted_download_subtitles_movie'
-        media_id = 96102
-
-    def cleanup():
-        database.execute(delete(TableMissingSubtitles).where(TableMissingSubtitles.media_id == media_id))
-        database.execute(delete(TableEpisodes).where(TableEpisodes.sonarrSeriesId == 95101))
-        database.execute(delete(TableShows).where(TableShows.sonarrSeriesId == 95101))
-        database.execute(delete(TableMovies).where(TableMovies.radarrId == media_id))
-
-    cleanup()
-    if media_type == 'series':
-        database.execute(insert(TableShows).values(
-            sonarrSeriesId=95101, title='Wanted Show', path='/tv/Wanted Show', tvdbId=951010,
-        ))
-        database.execute(insert(TableEpisodes).values(
-            sonarrEpisodeId=media_id, sonarrSeriesId=95101, episode_file_id=95103, path='/tv/Wanted Show/S01E01.mkv',
-            season=1, episode=1, title='Ep 1', monitored='True', missing_subtitles_calculated=True,
-        ))
-    else:
-        database.execute(insert(TableMovies).values(
-            radarrId=media_id, movie_file_id=96103, title='Wanted Movie', path='/movies/Wanted Movie.mkv',
-            tmdbId=961020, monitored='True', missing_subtitles_calculated=True,
-        ))
-    database.execute(insert(TableMissingSubtitles).values(media_type=media_type, media_id=media_id, language='es'))
-    database.execute(insert(TableMissingSubtitles).values(
-        media_type=media_type, media_id=media_id, language='en:forced'))
-
-    monkeypatch.setitem(settings.translator, 'use_subtitle_pipeline', True)
-    monkeypatch.setattr(jobs_queue, 'get_job', lambda job_id: _fake_job())
-    monkeypatch.setattr(jobs_queue, 'update_job_progress', lambda **_kw: None)
-    monkeypatch.setattr(wanted_module, 'get_exclusion_clause', lambda _t: [])
-    classic = []
-
-    def classic_search(media, **kwargs):
-        classic.append((media, kwargs['due_languages']))
-        return kwargs['due_languages']
-
-    monkeypatch.setattr(wanted_module, search_name, classic_search)
-    monkeypatch.setattr(wanted_module, 'get_providers', lambda: ['opensubtitlescom'])
-    recorded = {}
-    record_name = '_record_failed_episode_attempts' if media_type == 'series' else '_record_failed_movie_attempts'
-    monkeypatch.setattr(wanted_module, record_name,
-                        lambda languages, attempted_at=None: recorded.update(
-                            {key: (languages[key], attempted_at[key]) for key in languages}))
-    try:
-        run(1, {})
-    finally:
-        cleanup()
-
-    expected_type = 'episode' if media_type == 'series' else 'movie'
-    assert (expected_type, media_id, ['es'], 'wanted') in languages_spy
-    # Forced subtitles are never produced by the pipeline: only they go through the classic search.
-    assert classic == [(media_id, ['en:forced'])]
-    # The pipeline enqueue counts as an attempt, so adaptive searching backs off before re-queueing it.
-    languages, attempted_at = recorded[media_id]
-    assert sorted(languages) == ['en:forced', 'es']
-    assert attempted_at > 0
-
-
-@pytest.mark.parametrize('webhook', ['sonarr', 'radarr'])
-def test_import_webhooks_do_not_enqueue_twice_when_pipeline_enabled(monkeypatch, webhook):
-    import inspect
-
-    import api.webhooks.radarr as radarr_hook
-    import api.webhooks.sonarr as sonarr_hook
-
-    module = sonarr_hook if webhook == 'sonarr' else radarr_hook
-    source = inspect.getsource(module)
-    # The legacy auto-translate trigger must be skipped when the pipeline owns the search,
-    # otherwise the same media is queued by two different paths.
-    assert 'if not pipeline_enabled()' in source
-
-
-def test_auto_translate_api_uses_missing_languages_when_pipeline_enabled(api_client, api_key, monkeypatch,
+def test_auto_translate_api_uses_missing_languages(api_client, api_key, monkeypatch,
                                                                          pipeline_spy):
     from app.database import TableMovies, database, delete, insert
 
-    monkeypatch.setitem(settings.translator, 'use_subtitle_pipeline', True)
+    monkeypatch.setitem(settings.translator, 'use_subtitle_pipeline', False)
     monkeypatch.setitem(settings.translator, 'auto_translate_pairs', ['en:es'])
     database.execute(delete(TableMovies).where(TableMovies.radarrId == 96201))
     database.execute(insert(TableMovies).values(

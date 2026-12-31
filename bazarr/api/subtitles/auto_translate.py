@@ -4,11 +4,7 @@ from flask_restx import Namespace, Resource, reqparse
 
 from app.config import settings
 from app.database import TableEpisodes, TableMovies, TableShows, database, select
-from subtitles.tools.translate.auto_translate import (
-    AutoTranslationDisabledError,
-    auto_translate_media,
-    parse_auto_translate_pairs,
-)
+from subtitles.tools.translate.auto_translate import parse_auto_translate_pairs
 
 from ..utils import authenticate
 
@@ -25,7 +21,7 @@ class SubtitlesAutoTranslate(Resource):
     post_request_parser.add_argument('id', type=int, required=True, help='Media ID (sonarrEpisodeId, radarrId, or sonarrSeriesId)')
     post_request_parser.add_argument('source_language', type=str, required=False, help='Optional source language code2 override or "auto"')
     post_request_parser.add_argument('target_language', type=str, required=False, help='Optional target language code2 override')
-    post_request_parser.add_argument('original_format', type=str, required=False, help='Preserve original subtitle format ["True", "False"]')
+    post_request_parser.add_argument('original_format', type=str, required=False, help='Accepted for compatibility; the flow follows the translator setting')
 
     @authenticate
     @api_ns_subtitles_auto_translate.doc(parser=post_request_parser)
@@ -41,7 +37,6 @@ class SubtitlesAutoTranslate(Resource):
         media_id = args.get('id')
         source_language = args.get('source_language')
         target_language = args.get('target_language')
-        raw_original_format = args.get('original_format')
 
         if not getattr(settings.translator, 'auto_translate_manual_enabled', True):
             return 'On-demand automatic translation is disabled in settings', 409
@@ -61,77 +56,27 @@ class SubtitlesAutoTranslate(Resource):
             if not pairs:
                 return 'No automatic translation language pairs configured', 400
 
-        original_format = None
-        if raw_original_format is not None:
-            original_format = str(raw_original_format).strip().lower() == 'true'
-
-        pair_strings = [f'{src}:{dst}' for src, dst in pairs]
-        use_pipeline = bool(getattr(settings.translator, 'use_subtitle_pipeline', False))
         target_langs = list(dict.fromkeys(dst for _, dst in pairs))
 
-        def _enqueue_pipeline(kind, ids):
-            # The pipeline targets what Bazarr reports as missing, unless the caller named a target explicitly.
-            from subtitles.tools import pipeline
-            if source_language and target_language:
-                for item_id in ids:
-                    pipeline.enqueue_for_languages(kind, item_id, target_langs, trigger='manual')
-            else:
-                pipeline.enqueue_pipeline_for_missing(kind, ids, trigger='manual')
+        if media_type == 'series':
+            if not database.execute(
+                    select(TableShows.sonarrSeriesId).where(TableShows.sonarrSeriesId == media_id)).first():
+                return 'Series not found', 404
+            kind = 'episode'
+            ids = [episode.sonarrEpisodeId for episode in database.execute(
+                select(TableEpisodes.sonarrEpisodeId).where(TableEpisodes.sonarrSeriesId == media_id)).all()]
+        else:
+            id_column = TableEpisodes.sonarrEpisodeId if media_type == 'episode' else TableMovies.radarrId
+            if not database.execute(select(id_column).where(id_column == media_id)).first():
+                return f'{media_type.capitalize()} not found', 404
+            kind, ids = media_type, [media_id]
 
-        try:
-            if media_type == 'episode':
-                row = database.execute(
-                    select(TableEpisodes.sonarrEpisodeId).where(TableEpisodes.sonarrEpisodeId == media_id)
-                ).first()
-                if not row:
-                    return 'Episode not found', 404
-                if use_pipeline:
-                    _enqueue_pipeline('episode', [media_id])
-                else:
-                    auto_translate_media(
-                        media_type='episode',
-                        media_id=media_id,
-                        trigger='manual',
-                        pairs=pair_strings,
-                        original_format=original_format,
-                    )
-            elif media_type == 'movie':
-                row = database.execute(
-                    select(TableMovies.radarrId).where(TableMovies.radarrId == media_id)
-                ).first()
-                if not row:
-                    return 'Movie not found', 404
-                if use_pipeline:
-                    _enqueue_pipeline('movie', [media_id])
-                else:
-                    auto_translate_media(
-                        media_type='movie',
-                        media_id=media_id,
-                        trigger='manual',
-                        pairs=pair_strings,
-                        original_format=original_format,
-                    )
-            else:
-                show = database.execute(
-                    select(TableShows.sonarrSeriesId).where(TableShows.sonarrSeriesId == media_id)
-                ).first()
-                if not show:
-                    return 'Series not found', 404
-                episodes = database.execute(
-                    select(TableEpisodes.sonarrEpisodeId).where(TableEpisodes.sonarrSeriesId == media_id)
-                ).all()
-                if use_pipeline:
-                    _enqueue_pipeline('episode', [ep.sonarrEpisodeId for ep in episodes])
-                else:
-                    for ep in episodes:
-                        auto_translate_media(
-                            media_type='episode',
-                            media_id=ep.sonarrEpisodeId,
-                            trigger='manual',
-                            pairs=pair_strings,
-                            original_format=original_format,
-                        )
-        except AutoTranslationDisabledError as error:
-            return str(error), 409
+        # The flow targets what Bazarr reports as missing, unless the caller named a target explicitly.
+        from subtitles.tools import pipeline
+        if source_language and target_language:
+            for item_id in ids:
+                pipeline.enqueue_for_languages(kind, item_id, target_langs, trigger='manual')
+        else:
+            pipeline.enqueue_pipeline_for_missing(kind, ids, trigger='manual')
 
         return '', 204

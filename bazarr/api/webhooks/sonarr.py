@@ -8,17 +8,11 @@ from app.database import TableEpisodes, TableShows, database, select
 from sonarr.sync.episodes import sync_one_episode
 from subtitles.mass_download import episode_download_subtitles
 from subtitles.indexer.series import store_subtitles
-from subtitles.tools.translate.auto_translate import trigger_auto_translate_on_import
 
 from utilities.path_mappings import path_mappings
 
 
 from ..utils import authenticate
-
-
-def pipeline_enabled():
-    from subtitles.tools import pipeline
-    return pipeline.is_enabled()
 
 
 api_ns_webhooks_sonarr = Namespace(
@@ -124,11 +118,7 @@ class WebHooksSonarr(Resource):
                 continue
 
             store_subtitles(episode.sonarrEpisodeId)
-            if not pipeline_enabled():
-                trigger_auto_translate_on_import('episode', episode.sonarrEpisodeId)
-            episode_download_subtitles(
-                no=episode.sonarrEpisodeId,
-                fallback_allowed=settings.general.use_whisper_fallback,
-            )
+            if settings.flow.run_on_import:
+                episode_download_subtitles(no=episode.sonarrEpisodeId)
 
         return "Finished processing subtitles.", 200

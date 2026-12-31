@@ -22,7 +22,6 @@ from sonarr.info import get_sonarr_info
 from app.jobs_queue import jobs_queue
 from app.notifier import send_notifications
 from subtitles.wanted_state import delete_media_and_wanted_search_state, get_due_missing_languages_map
-from subtitles.tools.translate.auto_translate import trigger_auto_translate_on_import
 
 from .parser import episodeParser
 from .utils import get_episodes_from_sonarr_api, get_episodesFiles_from_sonarr_api
@@ -171,7 +170,6 @@ def sync_episodes(series_id, defer_search=False, is_signalr=False):
                 episodes_to_update.append(added_episode)
             else:
                 store_subtitles(added_episode['sonarrEpisodeId'])
-                trigger_auto_translate_on_import('episode', added_episode['sonarrEpisodeId'], is_signalr=is_signalr)
                 event_stream(type='episode', payload=added_episode['sonarrEpisodeId'])
 
     # Update existing episodes in DB
@@ -200,7 +198,6 @@ def sync_episodes(series_id, defer_search=False, is_signalr=False):
                     logging.debug(f'BAZARR updating subtitles for episode '
                                   f'{path_mappings.path_replace(updated_episode["path"])}')
                     store_subtitles(previous_episode_id)
-                    trigger_auto_translate_on_import('episode', previous_episode_id, is_signalr=is_signalr)
                 else:
                     logging.debug(f'BAZARR skipping subtitle update for episode '
                                   f'{path_mappings.path_replace(updated_episode["path"])} as path and episode_file_id '
@@ -226,7 +223,10 @@ def sync_episodes(series_id, defer_search=False, is_signalr=False):
                 episode_title = (f'{series_data.title} - S{episode["season"]:02d}E{episode["episode"]:02d} '
                                  f'- {episode["title"]}')
                 if _is_there_missing_subtitles(episode_id=episode['sonarrEpisodeId']):
-                    if os.path.exists(path_mappings.path_replace(episode['path'])):
+                    if not settings.flow.run_on_import:
+                        logging.debug(f'BAZARR run on import is off; the scheduled search will pick up this episode: '
+                                      f'{episode_title}')
+                    elif os.path.exists(path_mappings.path_replace(episode['path'])):
                         logging.debug(f'BAZARR downloading missing subtitles for this episode: {episode_title}')
                         jobs_queue.feed_jobs_pending_queue(job_name=f'Downloading missing subtitles for '
                                                                     f'{episode_title}',
@@ -311,7 +311,6 @@ def sync_one_episode(episode_id, defer_search=False, is_signalr=False):
                 # Store subtitles for updated episode where path or episode_file_id changed
                 logging.debug(f'BAZARR updating subtitles for episode {path_mappings.path_replace(episode["path"])}')
                 store_subtitles(episode_id)
-                trigger_auto_translate_on_import('episode', episode_id, is_signalr=is_signalr)
             else:
                 logging.debug(f'BAZARR skipping subtitle update for episode '
                               f'{path_mappings.path_replace(episode["path"])} as path and episode_file_id unchanged')
@@ -332,7 +331,6 @@ def sync_one_episode(episode_id, defer_search=False, is_signalr=False):
             logging.error(f"BAZARR cannot insert episode {episode['path']} because of {e}")
         else:
             store_subtitles(episode_id)
-            trigger_auto_translate_on_import('episode', episode_id, is_signalr=is_signalr)
             event_stream(type='episode', action='update', payload=int(episode_id))
             logging.debug(
                 f'BAZARR inserted this episode into the database:{path_mappings.path_replace(episode["path"])}')
@@ -353,6 +351,8 @@ def sync_one_episode(episode_id, defer_search=False, is_signalr=False):
         if os.path.exists(path_mappings.path_replace(episode["path"])):
             logging.debug(f'BAZARR downloading missing subtitles for this episode: {episode_full_title}')
             if _is_there_missing_subtitles(episode_id=episode_id):
+                if not settings.flow.run_on_import:
+                    return
                 jobs_queue.feed_jobs_pending_queue(job_name=f'Downloading missing subtitles for {series_title}',
                                                    module='subtitles.mass_download.series',
                                                    func='episode_download_subtitles',

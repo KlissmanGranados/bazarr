@@ -11,7 +11,8 @@ import pytest
 from app import config
 from app.config import settings
 from app.database import TableMovies, database, delete, insert
-from subtitles.tools.translate import auto_translate, main as translate_main
+from subtitles.tools import pipeline
+from subtitles.tools.translate import main as translate_main
 from subtitles.tools.translate.core import translator_utils
 from subtitles.tools.translate.services import gemini_translator, google_translator, lingarr_translator
 from subtitles.tools.translate.services.translator_factory import TranslatorFactory
@@ -386,7 +387,7 @@ def test_translate_subtitles_file_raises_aggregated_error_when_all_providers_fai
     assert postprocess_calls == []
 
 
-def test_auto_translate_media_inherits_translator_fallback_chain(monkeypatch, tmp_path):
+def test_flow_translate_step_inherits_translator_fallback_chain(monkeypatch, tmp_path):
     monkeypatch.setitem(sys.modules, 'init', SimpleNamespace(startTime=0))
     from api.subtitles import subtitles as subtitles_api
     from subtitles.tools.translate.core import post_translation
@@ -443,19 +444,14 @@ def test_auto_translate_media_inherits_translator_fallback_chain(monkeypatch, tm
         monkeypatch.setattr(translate_main, 'run_post_translation_hook', lambda **kw: hook_calls.append(kw))
         monkeypatch.setattr(subtitles_api, 'postprocess_subtitles', lambda *_a: None)
         monkeypatch.setattr(translate_main.jobs_queue, 'update_job_name', lambda **_kw: None)
-        monkeypatch.setattr(auto_translate.jobs_queue, 'update_job_name', lambda **_kw: None)
-        monkeypatch.setattr(auto_translate.jobs_queue, 'update_job_progress', lambda **_kw: None)
+        monkeypatch.setattr(translate_main.jobs_queue, 'update_job_progress', lambda **_kw: None)
         monkeypatch.setattr(lingarr_translator.jobs_queue, 'update_job_progress', lambda **_kw: None)
         monkeypatch.setattr(google_translator.jobs_queue, 'update_job_progress', lambda **_kw: None)
         monkeypatch.setattr(post_translation, 'set_chmod', lambda subtitles_path: None)
-        monkeypatch.setattr(auto_translate, 'get_subtitles', lambda **_kw: [])
+        monkeypatch.setattr(pipeline, '_load_existing_subtitles', lambda _t, _id: [])
 
-        produced = auto_translate.auto_translate_media(
-            media_type='movie',
-            media_id=radarr_id,
-            trigger='manual',
-            job_id=209,
-        )
+        produced = pipeline.run_pipeline_translate_stage(
+            'movie', radarr_id, str(source_srt), 'en', ['es'], job_id=209)['produced']
 
         expected_dest = str(tmp_path / 'Movie (2026).Translated.es.srt')
         assert produced == [expected_dest]

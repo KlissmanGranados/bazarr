@@ -123,6 +123,11 @@ def validation_errors(flow=None, saved_keys=()):
             "where each step waits for the next one)."]
 
 
+def audio_enabled(flow=None):
+    """Whether the flow may generate subtitles from audio."""
+    return normalize(flow).enabled['audio']
+
+
 def waits_for_sync(step, flow=None):
     """Whether ``step`` is held while a timing sync of the subtitle it consumes is running or pending."""
     return SYNC in normalize(flow).wait_for[step]

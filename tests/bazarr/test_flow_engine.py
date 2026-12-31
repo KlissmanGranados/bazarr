@@ -78,10 +78,11 @@ class FlowRun:
         self._break('extract')
         return self.write(f'{lang_code2}.srt')
 
-    def _search(self, media_type, media_id, video_path, lang_code2, metadata, job_id=None):
-        self.calls.append(('online', lang_code2))
+    def _search(self, media_type, media_id, video_path, lang_code2, metadata, job_id=None, forced=False):
+        self.calls.append(('online', lang_code2, 'forced') if forced else ('online', lang_code2))
         self._break('online')
-        return self.write(f'{lang_code2}.srt') if lang_code2 in self.online else None
+        token = f'{lang_code2}:forced' if forced else lang_code2
+        return self.write(f"{token.replace(':', '.')}.srt") if token in self.online else None
 
     def _transcribe(self, **_kwargs):
         self.calls.append(('transcribe',))
