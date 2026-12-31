@@ -72,6 +72,7 @@ class World:
         monkeypatch.setattr(pipeline, '_load_existing_subtitles', lambda _t, _id: [])
         monkeypatch.setattr(pipeline, '_notify_postprocess', lambda *_a, **_kw: None)
         monkeypatch.setattr(pipeline, '_load_search_fields', lambda _t, _id: {'profile_id': 1})
+        monkeypatch.setattr(pipeline, '_keeps_original_format', lambda _run: False)
         monkeypatch.setattr(pipeline, 'find_embedded_source_track', self._find_embedded)
         monkeypatch.setattr(pipeline, 'extract_embedded_track', self._extract)
         monkeypatch.setattr(pipeline, '_transcribe_with_whisper_service', lambda **_kw: self.transcription)
@@ -991,7 +992,7 @@ def mine(world, suffix):
 @pytest.mark.parametrize('order, disabled', [(['existing', 'search', 'audio'], ['existing', 'audio']),
                                              (['search', 'existing', 'audio'], ['audio']),
                                              (['existing', 'search', 'audio'], ['audio'])])
-@pytest.mark.parametrize('suffix', ['en.srt', 'en.hi.srt', 'en.vtt'])
+@pytest.mark.parametrize('suffix', ['en.srt', 'en.hi.srt'])
 def test_search_never_downloads_over_a_source_on_disk(monkeypatch, tmp_path, media_type, targets, order, disabled,
                                                       suffix):
     pipeline_status.clear_stage_outcomes()
@@ -1008,9 +1009,41 @@ def test_search_never_downloads_over_a_source_on_disk(monkeypatch, tmp_path, med
     assert world.named('subtitle.downloaded') == []
     assert world.history == []
     assert [entry for entry in world.of('command', 'event') if entry[-1] in (suffix, 'en.srt')] == []
-    # .vtt is not a format Translate reads
-    used = 'existing' not in disabled and suffix != 'en.vtt'
+    used = 'existing' not in disabled
     assert [entry[1] for entry in world.of('translate')] == ([suffix] * len(targets) if used else [])
+
+
+@pytest.mark.parametrize('suffix', ['en.vtt', 'en.sub', 'en.ass', 'Translated.en.srt'])
+@pytest.mark.parametrize('disabled', [['audio'], ['existing', 'audio']])
+def test_a_file_a_download_cannot_write_over_does_not_stop_the_search(world, suffix, disabled):
+    # A download is saved as .srt under the plain name, so none of these is written over
+    world.configure(disabled=disabled)
+    mine(world, suffix)
+    world.online = {'en': 50}
+
+    world.run()
+
+    # Translated from the download, or from the file itself when Existing subtitles is on and can read it (the
+    # translation then keeps that file's format)
+    assert world.read(suffix) == MINE
+    assert [entry[2].split('.')[:2] for entry in world.of('translate')] == [['Translated', 'es']]
+    if 'existing' in disabled:
+        assert os.path.isfile(world.path('en.srt'))
+
+
+@pytest.mark.parametrize('suffix', ['en.vtt', 'en.ass'])
+def test_a_download_kept_in_its_own_format_is_not_saved_over_a_file_of_that_name(world, monkeypatch, suffix):
+    # With a profile that keeps the original format the download could take the extension of the file on disk
+    monkeypatch.setattr(pipeline, '_keeps_original_format', lambda _run: True)
+    world.configure(disabled=['existing', 'audio'])
+    mine(world, suffix)
+    world.online = {'en': 50}
+
+    world.run()
+
+    assert world.read(suffix) == MINE
+    assert world.named('subtitle.downloaded') == []
+    assert not os.path.isfile(world.path('en.srt'))
 
 
 def test_search_never_downloads_over_the_only_file_of_single_language_mode(world, monkeypatch):

@@ -1240,23 +1240,33 @@ def _run_search_step(run: _FlowRun, targets: list[str]) -> list[str]:
 _SEARCH_LANE_STEPS = {'existing': _run_existing_step, 'search': _run_search_step}
 
 
-def _source_on_disk(run: _FlowRun, code2: str) -> bool:
-    """Whether the video already has a subtitle file in ``code2``, which a download could write over.
+def _keeps_original_format(run: _FlowRun) -> bool:
+    """Whether a download of this media may be saved in the provider's own format; assumed so when it cannot be told."""
+    try:
+        from app.database import get_profiles_list
 
-    It is one named after the video with that language, in any subtitle format, or an indexed one with another name.
-    In single-language mode every download gets the plain name, so that file counts whatever its language.
+        fields = _load_search_fields(run.media_type, int(run.media_id)) or {}
+        profile = get_profiles_list(profile_id=fields.get('profile_id')) or {}
+        return profile.get('originalFormat') in (1, '1', 'True', True)
+    except Exception:
+        return True
+
+
+def _download_would_overwrite(run: _FlowRun, code2: str) -> bool:
+    """Whether a download in ``code2`` would be saved over a subtitle file that is already there.
+
+    A download is saved under the name of the video with that language, with or without the hearing-impaired tag, as
+    .srt, or in the provider's format when the languages profile keeps the original one. In single-language mode every
+    download gets the plain name, so that file counts whatever its language. A file with another name, or in a format
+    the download cannot take, is not written over, so it does not stop the search.
     """
-    if any(item.get('code2') == code2 and not item.get('forced') and item.get('path')
-           and os.path.isfile(item['path']) for item in run.existing_subtitles):
-        return True
-    if has_target_subtitle(run.video_path, code2):
-        return True
+    extensions = SUBTITLE_EXTENSIONS if _keeps_original_format(run) else ('.srt',)
     names = []
     for hi in (False, True):
         language, _ = convert_language_codes(code2, forced=False, hi=hi)
-        names += [(language, hi, extension) for extension in SUBTITLE_EXTENSIONS]
+        names += [(language, hi, extension) for extension in extensions]
     if settings.general.single_language:
-        names += [(None, False, extension) for extension in SUBTITLE_EXTENSIONS]
+        names += [(None, False, extension) for extension in extensions]
     folder = get_target_folder(run.video_path)
     for language, hi, extension in names:
         path = get_subtitle_path(run.video_path, language=language, extension=extension, hi_tag=hi,
@@ -1331,7 +1341,7 @@ def _resolve_translation_source(run: _FlowRun, targets: list[str],
             if written:
                 return written['path'], src
             # A subtitle that was there before the run is never downloaded over; only Existing subtitles uses it
-            if _source_on_disk(run, src):
+            if _download_would_overwrite(run, src):
                 continue
             asked = set()
             _reset_obtained(source=True)
