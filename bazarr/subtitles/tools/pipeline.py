@@ -1096,7 +1096,10 @@ def enqueue_subtitle_upgrade(media_type: str, media_id: int, upgrades: list[dict
 
     Each entry of ``upgrades`` has the ``target``, the ``minimum_score`` to beat, the ``previous_subtitles_path`` to
     replace, the ``upgraded_from_id`` of the history and the media fields of the search. False when the media already
-    has a flow job.
+    has a flow job or an upgrade job.
+
+    The upgrade has its own slot, so it never keeps a request for the missing subtitles of that media out of the
+    queue; the queue still runs the two one after the other.
     """
     metadata, video_path = None, ''
     try:
@@ -1115,7 +1118,8 @@ def enqueue_subtitle_upgrade(media_type: str, media_id: int, upgrades: list[dict
         is_progress=True,
         is_cancellable=True,
         queue_lane='search',
-        media_key=(media_type, int(media_id)),
+        media_key=(media_type, int(media_id), 'upgrade'),
+        blocked_by_media_key=(media_type, int(media_id)),
         flow_step='search',
     ))
 
@@ -1131,7 +1135,8 @@ def trigger_subtitle_pipeline_on_import(media_type: str, media_id: int, is_signa
 def _records_outcome(default_step: str):
     """Record each job result for the per-media flow status; a status-store failure never breaks the job.
 
-    A step error carried by the result is raised afterwards, so the queue reports the job as failed.
+    A step error carried by the result is raised afterwards, so the queue reports the job as failed. An upgrade is
+    not recorded: it says nothing about what the media is missing, so what the flow last said about it stays.
     """
     def decorator(func):
         @functools.wraps(func)
@@ -1140,8 +1145,9 @@ def _records_outcome(default_step: str):
             error = result.pop('error', None)
             try:
                 from subtitles.tools import pipeline_status
-                pipeline_status.record_stage_outcome(media_type, media_id, result.get('step') or default_step,
-                                                     result)
+                if not kwargs.get('upgrades'):
+                    pipeline_status.record_stage_outcome(media_type, media_id, result.get('step') or default_step,
+                                                         result)
             except Exception:
                 logger.debug('Could not record %s step outcome for %s %s', default_step, media_type, media_id,
                              exc_info=True)

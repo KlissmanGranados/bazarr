@@ -8,7 +8,7 @@ import pytest
 from subzero.language import Language
 
 from app.config import settings
-from app.jobs_queue import JobsQueue
+from app.jobs_queue import JobCanceled, JobsQueue
 from subtitles import download, upgrade
 from subtitles.tools import pipeline, pipeline_status
 
@@ -159,7 +159,8 @@ def test_an_upgradable_subtitle_enqueues_a_flow_search_job(media):
 
     [job] = media.jobs
     assert (job.module, job.func) == ('subtitles.tools.pipeline', 'run_pipeline_search_stage')
-    assert (job.queue_lane, job.flow_step, job.media_key) == ('search', 'search', (media.media_type, media.media_id))
+    assert (job.queue_lane, job.flow_step) == ('search', 'search')
+    assert job.media_key == (media.media_type, media.media_id, 'upgrade')
     assert job.job_name.startswith('[Search] Upgrade ') and job.job_name.endswith('(es:hi)')
     assert job.kwargs['trigger'] == 'upgrade'
     assert job.kwargs['target_languages'] == ['es:hi']
@@ -258,6 +259,63 @@ def test_a_failing_search_records_no_outcome(media, monkeypatch):
     assert pipeline_status._last_outcome(media.media_type, media.media_id) is None
 
 
+def test_a_better_subtitle_leaves_what_the_flow_last_said_about_the_media(media):
+    media.fake_providers()
+    media.better = True
+    pipeline_status.record_stage_outcome(media.media_type, media.media_id, 'search', {'status': 'no_source'})
+
+    upgrade.upgrade_subtitles()
+    media.run_jobs()
+
+    assert media.written.read_bytes() == NEW
+    assert pipeline_status._last_outcome(media.media_type, media.media_id)['status'] == 'no_source'
+
+
+def test_a_provider_that_fails_keeps_the_subtitle(media, monkeypatch):
+    media.fake_providers()
+    media.better = True
+
+    def down(**_kwargs):
+        raise RuntimeError('provider down')
+
+    monkeypatch.setattr(download, 'download_best_subtitles', down)
+
+    upgrade.upgrade_subtitles()
+    media.run_jobs()
+
+    assert media.previous.read_bytes() == OLD
+    assert not media.written.exists()
+    assert (media.history, media.stored, media.notified) == ([], [], [])
+
+
+def test_a_cancelled_upgrade_keeps_the_subtitle(media):
+    media.fake_providers()
+    media.better = True
+    upgrade.upgrade_subtitles()
+    job = media.queue._reserve_next_runnable_job()
+    job.cancel_event.set()
+
+    with pytest.raises(JobCanceled):
+        pipeline.run_pipeline_search_stage(**job.kwargs, job_id=job.job_id)
+
+    assert media.previous.read_bytes() == OLD
+    assert not media.written.exists()
+    assert (media.history, media.stored, media.notified) == ([], [], [])
+
+
+def test_an_upgrade_whose_video_is_gone_keeps_the_subtitle(media):
+    media.fake_providers()
+    media.better = True
+    upgrade.upgrade_subtitles()
+    media.video.unlink()
+
+    media.run_jobs()
+
+    assert media.previous.read_bytes() == OLD
+    assert not media.written.exists()
+    assert (media.searches, media.history, media.stored, media.notified) == ([], [], [], [])
+
+
 def test_a_subtitle_deleted_while_the_job_waited_is_not_downloaded_again(media, monkeypatch):
     monkeypatch.setattr(download, 'generate_subtitles', lambda *_a, **_kw: pytest.fail('searched'))
 
@@ -292,6 +350,51 @@ def test_a_media_with_an_active_flow_job_is_skipped(media):
 
     [job] = media.jobs
     assert 'upgrades' not in job.kwargs
+
+
+def test_a_manual_search_during_a_queued_upgrade_is_not_dropped(media, monkeypatch):
+    from subtitles.mass_download import movies, series
+    monkeypatch.setattr(pipeline, '_is_excluded', lambda *_a: False)
+    monkeypatch.setattr(pipeline, 'require_media_file', lambda *_a: None)
+    upgrade.upgrade_subtitles()
+
+    if media.media_type == 'episode':
+        series.episode_download_specific_subtitles(3, 5, 'fr', 'False', 'False')
+    else:
+        movies.movie_download_specific_subtitles(7, 'fr', 'False', 'False')
+
+    assert [job.kwargs['target_languages'] for job in media.jobs] == [['es'], ['fr']]
+
+
+def test_an_import_during_a_queued_upgrade_is_not_dropped(media, monkeypatch):
+    monkeypatch.setitem(settings.flow, 'run_on_import', True)
+    monkeypatch.setattr(pipeline, '_is_excluded', lambda *_a: False)
+    monkeypatch.setattr(pipeline, '_missing_target_languages', lambda *_a: ['fr'])
+    upgrade.upgrade_subtitles()
+
+    assert pipeline.trigger_subtitle_pipeline_on_import(media.media_type, media.media_id)
+    assert [job.kwargs['target_languages'] for job in media.jobs] == [['es'], ['fr']]
+
+
+def test_a_request_during_a_running_upgrade_is_queued_and_waits_for_it(media, monkeypatch):
+    monkeypatch.setitem(settings.general, 'concurrent_jobs', 5)
+    monkeypatch.setattr(pipeline, '_is_excluded', lambda *_a: False)
+    upgrade.upgrade_subtitles()
+    running = media.queue._reserve_next_runnable_job()
+
+    assert pipeline.enqueue_for_languages(media.media_type, media.media_id, ['fr'])
+    assert [job.kwargs['target_languages'] for job in media.jobs] == [['fr']]
+    assert media.queue._reserve_next_runnable_job() is None  # never two jobs on one media at the same time
+
+    media.queue.jobs_running_queue.remove(running)
+    assert media.queue._reserve_next_runnable_job().kwargs['target_languages'] == ['fr']
+
+
+def test_an_upgrade_is_queued_once_per_media(media):
+    upgrade.upgrade_subtitles()
+    upgrade.upgrade_subtitles()
+
+    assert len(media.jobs) == 1
 
 
 def test_nothing_is_enqueued_when_the_search_step_is_off(media, caplog):

@@ -103,6 +103,58 @@ def test_media_key_deduplication_and_stage_handoff(monkeypatch):
     assert next_job.job_id == t_id
 
 
+def test_two_jobs_of_one_media_have_their_own_slot_but_never_run_together(monkeypatch):
+    q = _make_queue(monkeypatch)
+
+    upgrade_id = q.feed_jobs_pending_queue('[Search] Upgrade Ep 10', 'm', 'upgrade', queue_lane='search',
+                                           media_key=('episode', 10, 'upgrade'))
+    flow_id = q.feed_jobs_pending_queue('[Search] Ep 10', 'm', 'flow', queue_lane='search', media_key=('episode', 10))
+    assert isinstance(upgrade_id, int) and isinstance(flow_id, int)
+
+    first = q._reserve_next_runnable_job()
+    assert first.job_id == flow_id
+    assert q._reserve_next_runnable_job() is None
+
+    q.jobs_running_queue.remove(first)
+    assert q._reserve_next_runnable_job().job_id == upgrade_id
+
+
+def test_a_job_with_its_own_slot_lets_the_other_jobs_of_its_lane_go_first(monkeypatch):
+    q = _make_queue(monkeypatch, concurrent_jobs=1)
+    upgrades = [q.feed_jobs_pending_queue(f'[Search] Upgrade Ep {n}', 'm', f'upgrade{n}', queue_lane='search',
+                                          media_key=('episode', n, 'upgrade')) for n in (1, 2)]
+    translation = q.feed_jobs_pending_queue('[Translate] Ep 3', 'm', 'translate', queue_lane='translate',
+                                            media_key=('episode', 3))
+    search = q.feed_jobs_pending_queue('[Search] Ep 4', 'm', 'search', queue_lane='search', media_key=('episode', 4))
+
+    order = []
+    while (job := q._reserve_next_runnable_job()) is not None:
+        order.append(job.job_id)
+        q.jobs_running_queue.remove(job)
+
+    assert order == [search, *upgrades, translation]
+
+
+def test_a_job_is_not_queued_while_the_key_that_blocks_it_is_active(monkeypatch):
+    q = _make_queue(monkeypatch)
+    q.feed_jobs_pending_queue('[Search] Ep 10', 'm', 'flow', queue_lane='search', media_key=('episode', 10))
+
+    def upgrade(media_id):
+        return q.feed_jobs_pending_queue(f'[Search] Upgrade Ep {media_id}', 'm', f'upgrade{media_id}',
+                                         queue_lane='search', media_key=('episode', media_id, 'upgrade'),
+                                         blocked_by_media_key=('episode', media_id))
+
+    assert upgrade(10) is False
+    assert isinstance(upgrade(11), int)
+
+    running = q._reserve_next_runnable_job()
+    assert running.media_key == ('episode', 10)
+    assert upgrade(10) is False  # still blocked while that job runs
+
+    q.jobs_running_queue.remove(running)
+    assert isinstance(upgrade(10), int)
+
+
 def _sync_job(q, path):
     return q.feed_jobs_pending_queue(f'Syncing {path}', 'subtitles.sync', 'sync_subtitles', kwargs={'srt_path': path})
 

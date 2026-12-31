@@ -185,7 +185,7 @@ class JobsQueue:
     def feed_jobs_pending_queue(self, job_name, module, func, args: list = None, kwargs: dict = None,
                                 is_progress=False, is_signalr=False, progress_max: int = 0, is_cancellable=False,
                                 queue_lane: str = None, media_key=None, allow_handoff_from_job_id: int = None,
-                                flow_step: str = None, wait_for_sync: bool = True):
+                                flow_step: str = None, wait_for_sync: bool = True, blocked_by_media_key=None):
         """
         Adds a new job to the pending jobs queue with specified details and triggers an event
         to notify about the queue update. Each job is uniquely identified by a job ID,
@@ -212,7 +212,10 @@ class JobsQueue:
         :type is_cancellable: bool
         :param queue_lane: Optional lane name ('search', 'translate', 'whisper') for priority and concurrency limits.
         :type queue_lane: str | None
-        :param media_key: Optional (media_type, media_id) key enforcing single-stage execution per media item.
+        :param media_key: Optional (media_type, media_id) key enforcing single-stage execution per media item. A third
+            element, (media_type, media_id, role), gives a job of another kind its own slot for the same media: it is
+            queued next to the first one, but the two never run at the same time.
+        :param blocked_by_media_key: Optional key of another slot: the job is not queued while that slot is taken.
         :param allow_handoff_from_job_id: Optional running job ID allowed to enqueue the next stage for its media_key.
         :param flow_step: Optional subtitle flow step the job starts with.
         :param wait_for_sync: Hold a translation job while its source is being synchronized, defaults to True.
@@ -227,6 +230,10 @@ class JobsQueue:
         with self._queue_lock:
             if media_key is not None and self._has_active_media_key(media_key, exclude_running_job_id=allow_handoff_from_job_id):
                 logging.debug(f"Media {media_key} already has an active pipeline job in queue; skipping {job_name}")
+                return False
+
+            if blocked_by_media_key is not None and self._has_active_media_key(blocked_by_media_key):
+                logging.debug(f"Media {blocked_by_media_key} has an active pipeline job in queue; skipping {job_name}")
                 return False
 
             if self._is_an_existing_job(module, func, args, kwargs):
@@ -755,28 +762,29 @@ class JobsQueue:
             can_run_sync = running_syncs < settings.subsync.concurrent_syncs
 
             running_by_lane = {}
-            running_media_keys = set()
+            running_media = set()
             for running_job in running_jobs:
                 if running_job.queue_lane is not None:
                     running_by_lane[running_job.queue_lane] = running_by_lane.get(running_job.queue_lane, 0) + 1
                 if running_job.media_key is not None:
-                    running_media_keys.add(running_job.media_key)
+                    running_media.add(running_job.media_key[:2])
 
             # A translation keeps the timings of its source, so it waits until that file is synchronized, unless the
             # subtitle flow is configured not to.
             paths_to_sync = {job.kwargs.get('srt_path') for job in running_jobs + list(self.jobs_pending_queue)
                              if job.is_sync}
 
-            # Python's sort is stable, so FIFO order is preserved within the same priority tier.
+            # Python's sort is stable, so FIFO order is preserved within the same priority tier. Within a lane, a job
+            # with its own slot for a media (an upgrade) lets the other jobs go first.
             ordered_candidates = sorted(
                 self.jobs_pending_queue,
-                key=lambda candidate: LANE_PRIORITY.get(candidate.queue_lane, 0),
+                key=lambda candidate: (LANE_PRIORITY.get(candidate.queue_lane, 0), len(candidate.media_key or ()) > 2),
             )
 
             for job in ordered_candidates:
                 if job.is_sync and not can_run_sync:
                     continue
-                if job.media_key is not None and job.media_key in running_media_keys:
+                if job.media_key is not None and job.media_key[:2] in running_media:
                     continue
                 if job.wait_for_sync and job.translation_source and job.translation_source in paths_to_sync:
                     continue
