@@ -90,6 +90,28 @@ def test_the_migrated_webhook_authenticates_as_the_old_call(server, monkeypatch,
     assert sent == [basic(expected)]
 
 
+@pytest.mark.parametrize("method, values", [
+    ("oauth", {"token": "", "server_url": "http://plex.local:32400"}),
+    ("oauth", {"token": "encrypted", "server_url": ""}),
+    ("apikey", {"apikey": ""}),
+])
+def test_testing_plex_that_is_enabled_but_not_set_up_says_so(server, monkeypatch, api_client, api_key,  # noqa: F811
+                                                            method, values):
+    from plex import operations as plex_operations
+
+    asked = []
+    monkeypatch.setattr(plex_operations, "get_plex_server", lambda: asked.append("plex"))
+    monkeypatch.setitem(settings.general, "use_plex", True)
+    monkeypatch.setitem(settings.plex, "auth_method", method)
+    for key, value in values.items():
+        monkeypatch.setitem(settings.plex, key, value)
+
+    response = shared.send_test(api_client, api_key, "plex")
+
+    assert (response.status_code, response.get_json()) == (502, {"message": "Plex is not configured"})
+    assert asked == []
+
+
 @pytest.mark.parametrize("kind, setting, label", [("plex", "use_plex", "Plex"),
                                                   ("jellyfin", "use_jellyfin", "Jellyfin")])
 def test_testing_a_server_that_is_not_connected_fails(server, monkeypatch, api_client, api_key,  # noqa: F811

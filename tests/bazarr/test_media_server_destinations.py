@@ -647,6 +647,7 @@ def test_testing_plex_connects_with_the_saved_connection(server, monkeypatch, ap
 
     monkeypatch.setattr(operations, "get_plex_server", connect)
     monkeypatch.setitem(settings.plex, "auth_method", "oauth")
+    monkeypatch.setitem(settings.plex, "token", "encrypted")
     monkeypatch.setitem(settings.plex, "server_url", "http://plex.local:32400")
 
     response = send_test(api_client, api_key, "plex")

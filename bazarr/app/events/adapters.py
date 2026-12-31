@@ -271,7 +271,13 @@ class PlexAdapter(MediaServerAdapter):
     kind = 'plex'
 
     def unavailable(self):
-        return None if settings.general.use_plex else 'Plex is not connected'
+        if not settings.general.use_plex:
+            return 'Plex is not connected'
+        if settings.plex.get('auth_method', 'apikey') == 'oauth':
+            configured = settings.plex.get('token') and settings.plex.get('server_url')
+        else:
+            configured = settings.plex.get('apikey')
+        return None if configured else 'Plex is not configured'
 
     def send(self, config, event):
         if not settings.general.use_plex:
