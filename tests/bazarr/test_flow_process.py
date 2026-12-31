@@ -972,3 +972,184 @@ def test_an_upload_follows_the_step_switches(monkeypatch, emitted, tmp_path, syn
     assert len(queued) == int(sync_on)
     # without a sync job Sonarr is refreshed right away; with one, when it ends
     assert refreshed == ([] if sync_on else [7])
+
+
+# --- a subtitle already on disk is never downloaded over ---------------------------------------------------------
+
+MINE = '1\n00:00:01,000 --> 00:00:02,000\n<i>my hand-made subtitle</i>\n'
+
+
+def mine(world, suffix):
+    path = world.path(suffix)
+    with open(path, 'w', encoding='utf-8') as handle:
+        handle.write(MINE)
+    return path
+
+
+@pytest.mark.parametrize('media_type', ['episode', 'movie'])
+@pytest.mark.parametrize('targets', [('es',), ('es', 'fr')])
+@pytest.mark.parametrize('order, disabled', [(['existing', 'search', 'audio'], ['existing', 'audio']),
+                                             (['search', 'existing', 'audio'], ['audio']),
+                                             (['existing', 'search', 'audio'], ['audio'])])
+@pytest.mark.parametrize('suffix', ['en.srt', 'en.hi.srt', 'en.vtt'])
+def test_search_never_downloads_over_a_source_on_disk(monkeypatch, tmp_path, media_type, targets, order, disabled,
+                                                      suffix):
+    pipeline_status.clear_stage_outcomes()
+    world = World(monkeypatch, tmp_path, media_type)
+    monkeypatch.setitem(settings.translator, 'auto_translate_pairs', ['en:es', 'en:fr'])
+    world.configure(disabled=disabled, obtain_order=order)
+    mine(world, suffix)
+    world.online = {'en': 50}
+
+    world.run(targets=targets)
+
+    assert world.read(suffix) == MINE
+    assert world.of('sync') == []
+    assert world.named('subtitle.downloaded') == []
+    assert world.history == []
+    assert [entry for entry in world.of('command', 'event') if entry[-1] in (suffix, 'en.srt')] == []
+    # .vtt is not a format Translate reads
+    used = 'existing' not in disabled and suffix != 'en.vtt'
+    assert [entry[1] for entry in world.of('translate')] == ([suffix] * len(targets) if used else [])
+
+
+def test_search_never_downloads_over_the_only_file_of_single_language_mode(world, monkeypatch):
+    monkeypatch.setitem(settings.general, 'single_language', True)
+    world.configure(disabled=['existing', 'audio'])
+    mine(world, 'srt')
+    asked = []
+    monkeypatch.setattr('subtitles.download.generate_subtitles',
+                        lambda _v, languages, *_a, **_kw: asked.append(languages[0][0]) or iter(()))
+
+    world.run()
+
+    assert asked == ['es']
+    assert world.read('srt') == MINE
+
+
+def test_a_file_the_run_downloaded_is_the_source_without_existing_subtitles(world):
+    world.configure(disabled=['existing', 'audio'])
+    world.online = {'en': 50}
+
+    world.run(targets=('en', 'es'))
+
+    assert [entry[1:] for entry in world.of('translate')] == [('en.srt', 'Translated.es.srt')]
+    assert world.history == [1]
+
+
+# --- fixes of a file whose language is not known -----------------------------------------------------------------
+
+def test_fixes_skips_a_file_whose_language_is_not_known(world, monkeypatch):
+    monkeypatch.setitem(settings.translator, 'auto_translate_pairs', [])
+    world.configure(process=['fixes', 'translate', 'sync'], disabled=['audio'])
+    monkeypatch.setattr(pipeline, 'find_embedded_source_track', lambda _v, code2, exclude_code2=None, hi=None: (
+        EmbeddedSubtitleTrack(stream_index=2, codec_name='subrip', extension='.srt', ffmpeg_format='srt',
+                              language_code2=None, hi=False) if code2 == 'auto' else None))
+
+    world.run()
+
+    assert world.errors == []
+    assert world.named('step.failed') == []
+    assert world.read('srt') == SRT
+    assert [entry[:2] for entry in world.of('translate')] == [('translate', 'srt')]
+    assert len(world.named('subtitle.extracted')) == len(world.named('subtitle.translated')) == 1
+
+
+# --- rules pinned ------------------------------------------------------------------------------------------------
+
+def test_a_download_from_a_blacklisted_provider_is_not_synchronized(world, monkeypatch):
+    monkeypatch.setitem(settings.subsync.checker, 'blacklisted_providers', ['opensubtitlescom'])
+    world.online = {'es': 50}
+
+    world.run()
+
+    assert world.of('sync') == []
+    assert world.journal == announced('es.srt')
+
+
+def test_a_file_obtained_for_two_targets_is_processed_and_announced_once(world, monkeypatch):
+    real, fixed = pipeline.subtitles_apply_mods, []
+    monkeypatch.setattr(pipeline, 'subtitles_apply_mods', lambda **kw: fixed.append(kw) or real(**kw))
+    world.online = {'es': 50}
+
+    # the provider gives both kinds under the same name
+    world.run(targets=('es', 'es:hi'))
+
+    assert world.journal == [('sync', 'es.srt'), *announced('es.srt')]
+    assert len(fixed) == 1
+
+
+def test_a_step_that_failed_is_not_reported_again_by_a_later_job(world, monkeypatch):
+    def broken(**_kwargs):
+        raise RuntimeError('bad cue')
+
+    monkeypatch.setattr(pipeline, 'subtitles_apply_mods', broken)
+    world.configure(process=['fixes', 'translate', 'sync'], obtain_order=['existing', 'audio', 'search'],
+                    disabled=['sync'])
+    # audio stays on: it keeps Search after the round that finds the source
+    world.embedded = {'en'}
+    world.online = {'es': 50}
+
+    world.run(targets=('es', 'es:forced'))
+
+    assert [job['queue_lane'] for job in world.jobs] == ['search', 'translate', 'search']
+    assert world.of('command')[-1] == ('command', 'es.srt')
+    assert [event.extra for event in world.named('step.failed')] == [{'step': 'fixes'}]
+
+
+def test_a_sync_job_that_finds_no_video_announces_the_file_once(world):
+    world.online = {'es': 50}
+    world.enqueue()
+    world.drain(limit=1)
+    os.remove(world.video)
+
+    world.drain()
+
+    assert world.results[-1]['status'] == 'missing_video'
+    assert closed(world, 'es.srt') == (1, 1)
+
+
+def holding_case(world, stage):
+    """Make the job of ``stage`` write a file that Process still has to act on; return how many jobs come first."""
+    if stage == 'search':
+        world.online = {'es': 50}
+        return 'es', 'es.srt', 0
+    return 'ja', 'Whisper.ja.srt', 1
+
+
+@pytest.mark.parametrize('stop', ['cancel', 'crash'])
+@pytest.mark.parametrize('stage', ['search', 'audio'])
+def test_a_search_or_audio_job_that_stops_announces_what_it_wrote(world, monkeypatch, stage, stop):
+    target, name, before = holding_case(world, stage)
+    world.enqueue(targets=(target,))
+    world.drain(limit=before)
+    error = JobCanceled() if stop == 'cancel' else RuntimeError('queue gone')
+
+    def stops(*_args, **_kwargs):
+        raise error
+
+    # the hand-off to the sync job is where the job stops
+    monkeypatch.setattr(pipeline.jobs_queue, 'feed_jobs_pending_queue', stops)
+    with pytest.raises(type(error)):
+        getattr(pipeline, world.jobs[before]['func'])(**world.jobs[before]['kwargs'], job_id=before + 1)
+
+    assert len([event for event in world.of('event') if event[2] == name]) == 1
+
+
+@pytest.mark.parametrize('lane', ['whisper', 'search'])
+def test_a_removed_search_or_audio_job_announces_what_the_run_wrote(world, queue, inline_threads, monkeypatch,
+                                                                    lane):
+    monkeypatch.setitem(settings.translator, 'auto_translate_pairs', ['en:es', 'en:fr'])
+    world.configure(obtain_order=['existing', 'audio', 'search'])
+    world.embedded = {'es'}
+    world.transcription = (None, None)
+    world.enqueue(targets=('es', 'fr'))
+    for _ in range(1 if lane == 'whisper' else 2):
+        queue._run_job()
+    [waiting] = queue.jobs_pending_queue
+    assert waiting.queue_lane == lane
+    assert closed(world, 'es.srt') == (0, 0)
+
+    queue.remove_job_from_pending_queue(waiting.job_id)
+
+    assert len([event for event in world.of('event') if event[2] == 'es.srt']) == 1

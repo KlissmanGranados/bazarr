@@ -335,7 +335,6 @@ def test_online_result_without_a_subtitle_file_is_not_used(monkeypatch, tmp_path
 def test_online_source_subtitle_is_what_the_translate_stage_receives(monkeypatch, tmp_path):
     video = _setup_video(tmp_path, 'Black Jack - S00E01.mkv')
     subtitle = tmp_path / 'Black Jack - S00E01.en.srt'
-    subtitle.write_text('1\n00:00:01,000 --> 00:00:02,000\nHello\n', encoding='utf-8')
     monkeypatch.setitem(settings.translator, 'auto_translate_pairs', ['en:es'])
     metadata = SimpleNamespace(title='Black Jack', season=0, episode=1, path=video, audio_language="['English']")
     monkeypatch.setattr(pipeline, '_load_media_context', lambda _t, _id: (metadata, video, 'Black Jack'))
@@ -351,8 +350,12 @@ def test_online_source_subtitle_is_what_the_translate_stage_receives(monkeypatch
     )
     monkeypatch.setattr(pipeline, '_index_media_subtitles', lambda *_a: None)
     # Online: nothing in es, the en source is found.
-    monkeypatch.setattr(download, 'generate_subtitles', lambda _v, langs, *_a, **_kw: iter(
-        [_download_result(video, str(subtitle))] if langs[0][0] == 'en' else []))
+    def generate(_video, langs, *_args, **_kwargs):
+        if langs[0][0] == 'en':
+            subtitle.write_text('1\n00:00:01,000 --> 00:00:02,000\nHello\n', encoding='utf-8')
+            yield _download_result(video, str(subtitle))
+
+    monkeypatch.setattr(download, 'generate_subtitles', generate)
     queued = []
     monkeypatch.setattr(pipeline.jobs_queue, 'feed_jobs_pending_queue', lambda **kw: queued.append(kw) or 3)
 

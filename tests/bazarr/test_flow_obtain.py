@@ -69,7 +69,11 @@ def test_the_second_round_finds_a_source_and_hands_it_over(flow, where, calls, o
 ])
 def test_a_step_that_is_off_takes_part_in_neither_round(flow, disabled, calls):
     flow.configure(disabled=disabled)
-    flow.write('en.srt')
+    if 'existing' in disabled:
+        # a source on disk would keep Search from downloading that language, so this one is in the video
+        flow.embedded = {'en'}
+    else:
+        flow.write('en.srt')
     flow.online = {'en'}
 
     flow.run()

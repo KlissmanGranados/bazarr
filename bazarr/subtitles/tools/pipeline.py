@@ -13,7 +13,7 @@ from types import SimpleNamespace
 from typing import Iterable, Optional
 
 import requests
-from subliminal_patch.core import get_subtitle_path
+from subliminal_patch.core import SUBTITLE_EXTENSIONS, get_subtitle_path
 from subzero.language import Language
 
 from app.config import get_array_from, settings
@@ -300,7 +300,9 @@ def _acts_on(step: str, entry: dict, order: list) -> bool:
     if entry['source'] and 'translate' in order and order.index(step) > order.index('translate'):
         return False
     if step == 'fixes':
-        return entry['new'] and any(get_array_from(settings.general.subzero_mods))
+        # The modifications depend on the language, so an untagged track is left as it is
+        return (entry['new'] and entry.get('language', '') not in (None, AUTO_SOURCE_LANG)
+                and any(get_array_from(settings.general.subzero_mods)))
     if entry['forced'] or not entry['syncable']:
         return False
     if entry['origin'] == 'audio':
@@ -882,8 +884,13 @@ def _add_obtained(run: _FlowRun, path: str, language: Optional[str], origin: str
     if origin == 'downloaded' and saved_hi is not None:
         hi = saved_hi
     # The first note of a file says how this run got it; finding it again on disk does not change that
-    if any(item['path'] == path for item in run.obtained):
-        _announce(run.media_type, run.media_id, run.metadata, held)
+    known = next((item for item in run.obtained if item['path'] == path), None)
+    if known:
+        if held and 'held' in known:
+            # Written again before it was announced: one command and event, those of what the file holds now
+            known['held'] = held
+        else:
+            _announce(run.media_type, run.media_id, run.metadata, held)
         return
     # ``new``: the flow wrote it. ``done``: the Process steps that are over for it. ``held``: its command and event
     run.obtained.append({'path': path, 'language': language, 'forced': forced, 'hi': hi, 'origin': origin,
@@ -1233,6 +1240,39 @@ def _run_search_step(run: _FlowRun, targets: list[str]) -> list[str]:
 _SEARCH_LANE_STEPS = {'existing': _run_existing_step, 'search': _run_search_step}
 
 
+def _source_on_disk(run: _FlowRun, code2: str) -> bool:
+    """Whether the video already has a subtitle file in ``code2``, which a download could write over.
+
+    It is one named after the video with that language, in any subtitle format, or an indexed one with another name.
+    In single-language mode every download gets the plain name, so that file counts whatever its language.
+    """
+    if any(item.get('code2') == code2 and not item.get('forced') and item.get('path')
+           and os.path.isfile(item['path']) for item in run.existing_subtitles):
+        return True
+    if has_target_subtitle(run.video_path, code2):
+        return True
+    names = []
+    for hi in (False, True):
+        language, _ = convert_language_codes(code2, forced=False, hi=hi)
+        names += [(language, hi, extension) for extension in SUBTITLE_EXTENSIONS]
+    if settings.general.single_language:
+        names += [(None, False, extension) for extension in SUBTITLE_EXTENSIONS]
+    folder = get_target_folder(run.video_path)
+    for language, hi, extension in names:
+        path = get_subtitle_path(run.video_path, language=language, extension=extension, hi_tag=hi,
+                                 m49_language_tag=settings.general.use_m49_language_tag)
+        if os.path.isfile(os.path.join(folder, os.path.basename(path)) if folder else path):
+            return True
+    return False
+
+
+def _written_by_run(run: _FlowRun, code2: str) -> Optional[dict]:
+    """The file in ``code2`` that this run already wrote, if any."""
+    return next((item for item in run.obtained
+                 if item['new'] and item['language'] == code2 and not item['forced']
+                 and os.path.isfile(item['path'])), None)
+
+
 def _resolve_translation_source(run: _FlowRun, targets: list[str],
                                 kinds: Iterable[str]) -> Optional[tuple[str, str]]:
     """Return (path, code2) of a subtitle the missing targets can be translated from, or None.
@@ -1286,6 +1326,12 @@ def _resolve_translation_source(run: _FlowRun, targets: list[str],
             continue
         for src in sources:
             if src == AUTO_SOURCE_LANG:
+                continue
+            written = _written_by_run(run, src)
+            if written:
+                return written['path'], src
+            # A subtitle that was there before the run is never downloaded over; only Existing subtitles uses it
+            if _source_on_disk(run, src):
                 continue
             asked = set()
             _reset_obtained(source=True)
