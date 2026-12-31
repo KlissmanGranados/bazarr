@@ -53,16 +53,41 @@ const jobs = [
 ];
 
 const flow = {
-  order: ["existing", "translate", "search", "audio"],
+  obtain_order: ["existing", "search", "audio"],
+  process_order: ["translate", "sync", "fixes"],
   existing_enabled: true,
   search_enabled: true,
-  translate_enabled: true,
   audio_enabled: false,
+  sync_enabled: false,
+  translate_enabled: true,
+  fixes_enabled: false,
   existing_wait_for: [],
   search_wait_for: [],
-  translate_wait_for: ["search"],
   audio_wait_for: [],
+  sync_wait_for: [],
+  translate_wait_for: [],
+  fixes_wait_for: [],
 };
+
+const allOn = {
+  ...flow,
+  audio_enabled: true,
+  sync_enabled: true,
+  fixes_enabled: true,
+};
+
+const serve = (saved: object, queued: object[] = jobs) =>
+  server.use(
+    http.get("/api/system/settings", () =>
+      HttpResponse.json({ general: {}, flow: saved }),
+    ),
+    http.get("/api/system/jobs", () => HttpResponse.json({ data: queued })),
+  );
+
+const regionNames = (scope: HTMLElement = document.body) =>
+  within(scope)
+    .queryAllByRole("region")
+    .map((region) => region.getAttribute("aria-label"));
 
 const column = (name: string) => within(screen.getByRole("region", { name }));
 
@@ -83,26 +108,81 @@ describe("Activity queue", () => {
   beforeEach(() => {
     actionOnJobs.mockReset().mockResolvedValue();
     deleteJobs.mockReset().mockResolvedValue();
-    server.use(
-      http.get("/api/system/settings", () =>
-        HttpResponse.json({ general: {}, flow }),
-      ),
-      http.get("/api/system/jobs", () => HttpResponse.json({ data: jobs })),
-    );
+    serve(flow);
   });
 
-  it("has one column per enabled step in the effective order, then Other", async () => {
+  it("groups the enabled steps under Obtain and Process, then Other", async () => {
     await renderQueue();
 
-    expect(
-      screen.getAllByRole("region").map((r) => r.getAttribute("aria-label")),
-    ).toEqual([
+    expect(regionNames()).toEqual([
+      "Obtain",
       "Existing subtitles",
       "Search online",
+      "Process",
       "Translate",
       "Other",
       "Recent",
     ]);
+  });
+
+  it("lists all six steps in the saved order of each group", async () => {
+    serve({
+      ...allOn,
+      obtain_order: ["audio", "search", "existing"],
+      process_order: ["fixes", "translate", "sync"],
+    });
+    await renderQueue();
+
+    expect(regionNames(screen.getByRole("region", { name: "Obtain" }))).toEqual(
+      ["Generate from audio", "Search online", "Existing subtitles"],
+    );
+    expect(
+      regionNames(screen.getByRole("region", { name: "Process" })),
+    ).toEqual(["Fixes", "Translate", "Timing sync"]);
+  });
+
+  it("runs a step after what it waits for", async () => {
+    serve({
+      ...allOn,
+      process_order: ["fixes", "translate", "sync"],
+      translate_wait_for: ["sync"],
+    });
+    await renderQueue();
+
+    expect(
+      regionNames(screen.getByRole("region", { name: "Process" })),
+    ).toEqual(["Fixes", "Timing sync", "Translate"]);
+  });
+
+  it("puts the job of every step in its column and unknown ones in Other", async () => {
+    const names = {
+      existing: "Existing subtitles",
+      search: "Search online",
+      audio: "Generate from audio",
+      sync: "Timing sync",
+      translate: "Translate",
+      fixes: "Fixes",
+      ocr: "Other",
+    };
+    serve(
+      allOn,
+      Object.keys(names).map((step, index) =>
+        job(index + 1, `Job ${step}`, { flow_step: step }),
+      ),
+    );
+    customRender(<ActivityQueueView />);
+    await screen.findByText("Job ocr");
+
+    Object.entries(names).forEach(([step, name]) =>
+      expect(column(name).getByText(`Job ${step}`)).toBeVisible(),
+    );
+  });
+
+  it("omits a group with every step off", async () => {
+    serve({ ...flow, translate_enabled: false });
+    await renderQueue();
+
+    expect(screen.queryByRole("region", { name: "Process" })).toBeNull();
   });
 
   it("puts each job in the column of its step, the rest in Other", async () => {

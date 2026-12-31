@@ -7,13 +7,11 @@ import { PartId, partsOf, validateFlow } from "./flow";
 import { StepList } from "./StepList";
 import Summary from "./Summary";
 import { useFlowConfig } from "./useFlowConfig";
-import { useObtainOrderWithChanges } from "./useFlowSettings";
 import styles from "./SubtitleFlow.module.scss";
 
 const FlowScreen: FunctionComponent = () => {
   const [searchParams, setSearchParams] = useSearchParams();
   const config = useFlowConfig();
-  useObtainOrderWithChanges();
   const warnings = validateFlow(config);
   const parts = partsOf(config);
   // The open step lives in the address, so it can be linked to.

@@ -428,11 +428,6 @@ export const useSystem = () => {
   );
 };
 
-export const useSystemWebhookTestMutation = () =>
-  useMutation({
-    mutationFn: () => api.system.testWebhook(),
-  });
-
 export const useLapseTestMutation = () =>
   useMutation({
     mutationFn: (data: { url: string; path: string }) =>

@@ -145,14 +145,6 @@ class SystemApi extends BaseApi {
     await this.patch("/notifications", { url });
   }
 
-  async testWebhook() {
-    const response =
-      await this.post<DataWrapper<{ success: boolean; message: string }>>(
-        "/webhooks/test",
-      );
-    return response.data;
-  }
-
   async testOpenAICompatibleTranslator(data: {
     baseUrl: string;
     model: string;

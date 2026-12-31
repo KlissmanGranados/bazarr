@@ -1,12 +1,17 @@
-// Name and color of each step of the subtitle flow, and the queue lane that runs it.
-export const FLOW_STEPS: Record<
-  FlowStatus.Step,
-  { label: string; color: string }
-> = {
-  existing: { label: "Existing subtitles", color: "blue" },
-  search: { label: "Search online", color: "blue" },
-  translate: { label: "Translate", color: "green" },
-  audio: { label: "Generate from audio", color: "yellow" },
+import {
+  flowSteps,
+  groupNames,
+  groupOf,
+  partNames,
+} from "@/pages/Settings/SubtitleFlow/flow";
+
+const colors: Record<FlowStatus.Step, string> = {
+  existing: "blue",
+  search: "blue",
+  audio: "yellow",
+  sync: "cyan",
+  translate: "green",
+  fixes: "grape",
 };
 
 // Jobs that do not name their step are still told apart by their queue lane.
@@ -18,5 +23,16 @@ export const LANE_STEP: Record<FlowStatus.Lane, FlowStatus.Step> = {
 
 const UNKNOWN_STEP = { label: "Subtitle flow", color: "gray" };
 
-export const stepOf = (step: string | null | undefined) =>
-  FLOW_STEPS[step as FlowStatus.Step] ?? UNKNOWN_STEP;
+/** Name, color and group of a step, in the words of the Subtitle flow screen. */
+export const stepOf = (
+  id: string | null | undefined,
+): { label: string; color: string; group?: string } => {
+  const step = flowSteps.find((known) => known === id);
+  return step
+    ? {
+        label: partNames[step],
+        color: colors[step],
+        group: groupNames[groupOf(step)],
+      }
+    : UNKNOWN_STEP;
+};

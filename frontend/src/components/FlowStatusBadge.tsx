@@ -35,6 +35,20 @@ const FOUND_STATUSES = new Set([
   "already_resolved",
 ]);
 
+/** The step a running or queued item is at. */
+const currentStep = (status: FlowStatus.Item) =>
+  status.step ?? LANE_STEP[status.lane ?? "search"];
+
+// The step the details speak of: the current one, or else the last that ran.
+const detailStep = (status: FlowStatus.Item) => {
+  const active = status.state === "running" || status.state === "queued";
+  const id = active ? currentStep(status) : status.last?.stage;
+  const { label, group } = stepOf(id);
+  return group
+    ? `${active ? "Step" : "Last step"}: ${label}, in ${group}`
+    : null;
+};
+
 const formatRelative = (target: string, now: Date) => {
   const minutes = Math.max(
     1,
@@ -51,9 +65,7 @@ const describe = (status: FlowStatus.Item, now: Date) => {
   switch (status.state) {
     case "running":
     case "queued": {
-      const step = stepOf(
-        status.step ?? LANE_STEP[status.lane ?? ("search" as const)],
-      );
+      const step = stepOf(currentStep(status));
       const position =
         status.state === "queued" && status.position
           ? ` #${status.position}`
@@ -81,7 +93,10 @@ const describe = (status: FlowStatus.Item, now: Date) => {
       return {
         color: "teal",
         text:
-          last.status === "already_resolved"
+          // Sync and Fixes work on a subtitle, they do not find one.
+          last.status === "already_resolved" ||
+          last.stage === "sync" ||
+          last.stage === "fixes"
             ? "Found"
             : `${stepOf(last.stage).label}: found`,
       };
@@ -113,6 +128,7 @@ const FlowStatusBadge: FunctionComponent<Props> = ({
   }
 
   const { color, text } = description;
+  const step = detailStep(status);
 
   return (
     <Popover
@@ -142,6 +158,11 @@ const FlowStatusBadge: FunctionComponent<Props> = ({
       </Popover.Target>
       <Popover.Dropdown>
         <Stack gap="xs">
+          {step && (
+            <Text size="sm" fw={600}>
+              {step}
+            </Text>
+          )}
           {status.missing.length > 0 && (
             <Text size="sm">Missing: {status.missing.join(", ")}</Text>
           )}
@@ -157,9 +178,11 @@ const FlowStatusBadge: FunctionComponent<Props> = ({
               ))}
             </List>
           ) : (
-            <Text size="sm" c="dimmed">
-              No subtitle flow step has run for this item yet.
-            </Text>
+            !step && (
+              <Text size="sm" c="dimmed">
+                No subtitle flow step has run for this item yet.
+              </Text>
+            )
           )}
         </Stack>
       </Popover.Dropdown>

@@ -58,4 +58,24 @@ describe("SeriesFlowSummary", () => {
       screen.queryByText(/running|queued|result|waiting/),
     ).not.toBeInTheDocument();
   });
+
+  it("counts the episodes running the Process steps", () => {
+    customRender(
+      <SeriesFlowSummary
+        status={{
+          ...empty,
+          missing: 3,
+          running: [
+            { step: "sync", count: 1 },
+            { step: "fixes", count: 2 },
+          ],
+        }}
+      />,
+    );
+
+    expect(
+      screen.getByText("Timing sync: 1 episode running"),
+    ).toBeInTheDocument();
+    expect(screen.getByText("Fixes: 2 episodes running")).toBeInTheDocument();
+  });
 });

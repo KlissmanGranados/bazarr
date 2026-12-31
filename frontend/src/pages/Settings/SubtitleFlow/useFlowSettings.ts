@@ -1,13 +1,4 @@
-import { useEffect } from "react";
-import { isEqual } from "lodash";
-import {
-  useFormActions,
-  useStagedValues,
-} from "@/pages/Settings/utilities/FormValues";
-import {
-  useBaseInput,
-  useSettingValue,
-} from "@/pages/Settings/utilities/hooks";
+import { useBaseInput } from "@/pages/Settings/utilities/hooks";
 import { flowGroups, FlowStep } from "./flow";
 
 export interface StagedSetting<T> {
@@ -52,31 +43,4 @@ export const useFlowSettings = () => {
   };
 
   return { order, enabled, waitFor, setEnabled };
-};
-
-const obtainOrderKey = "settings-flow-obtain_order";
-const obtainKeys = flowGroups.obtain.flatMap((step) => [
-  `settings-flow-${step}_enabled`,
-  `settings-flow-${step}_wait_for`,
-]);
-
-/**
- * The server only validates the Obtain group when its order is posted, so the
- * order goes along with any staged switch or dependency of that group.
- */
-export const useObtainOrderWithChanges = () => {
-  const staged = useStagedValues();
-  const { setValue, removeValue } = useFormActions();
-  const saved = useSettingValue<string[]>(obtainOrderKey, { original: true });
-  const needed = obtainKeys.some((key) => key in staged);
-  const posted = obtainOrderKey in staged;
-  const unchanged = posted && isEqual(staged[obtainOrderKey], saved);
-
-  useEffect(() => {
-    if (needed && !posted) {
-      setValue(saved ?? [...flowGroups.obtain], obtainOrderKey);
-    } else if (!needed && unchanged) {
-      removeValue(obtainOrderKey);
-    }
-  }, [needed, posted, unchanged, saved, setValue, removeValue]);
 };

@@ -171,14 +171,6 @@ export const TimingSync: FunctionComponent = () => {
       defaultCollapsed
       summary="Automatic subtitle timing alignment"
     >
-      <Check
-        label="Enable Automatic Subtitles Audio Synchronization"
-        settingKey="settings-subsync-use_subsync"
-      ></Check>
-      <Message>
-        Enable automatic audio synchronization after downloading subtitles for
-        series and movies based on selections below.
-      </Message>
       <Selector
         label="Concurrent Syncs"
         options={range(1, (status?.cpu_cores ?? 3) + 1).map((opt) => ({
@@ -236,14 +228,14 @@ export const TimingSync: FunctionComponent = () => {
           </Anchor>
         </Message>
       </CollapseBox>
-      <CollapseBox settingKey="settings-subsync-use_subsync">
+      <CollapseBox settingKey="settings-flow-sync_enabled">
         <Message>
           This feature uses the synchronization engine selected above, which can
           provide better synchronization results than traditional methods,
           especially for subtitles that are significantly out of sync. However,
           it may also increase the time it takes to process subtitles. If you
           have a lot of subtitles that need synchronization or if you are on a
-          low-powered device, you may want to leave this option disabled and
+          low-powered device, you may want to turn the Timing sync step off and
           synchronize subtitles manually when needed.
         </Message>
         <Check

@@ -200,8 +200,6 @@ declare namespace Settings {
   }
 
   interface Flow {
-    /** The single list of before the groups; only the queue still reads it. */
-    order: string[];
     obtain_order: string[];
     process_order: string[];
     sync_enabled: boolean;

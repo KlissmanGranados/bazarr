@@ -30,11 +30,15 @@ const last = (
 ): FlowStatus.Item["last"] => ({ stage, status, at: "2026-01-01T00:00:00" });
 
 const steps = [
-  ["existing", "Existing subtitles", "blue"],
-  ["search", "Search online", "blue"],
-  ["translate", "Translate", "green"],
-  ["audio", "Generate from audio", "yellow"],
+  ["existing", "Existing subtitles", "blue", "Obtain"],
+  ["search", "Search online", "blue", "Obtain"],
+  ["audio", "Generate from audio", "yellow", "Obtain"],
+  ["sync", "Timing sync", "cyan", "Process"],
+  ["translate", "Translate", "green", "Process"],
+  ["fixes", "Fixes", "grape", "Process"],
 ] as const;
+
+const openDetail = () => userEvent.click(screen.getByRole("button"));
 
 describe("FlowStatusBadge", () => {
   it("renders nothing without a status", () => {
@@ -77,10 +81,18 @@ describe("FlowStatusBadge", () => {
     expect(screen.getByText(`${label}: queued`)).toBeInTheDocument();
   });
 
-  it.each(steps)("says the %s step found the subtitle", (step, label) => {
+  it.each([
+    ["existing", "Existing subtitles: found"],
+    ["search", "Search online: found"],
+    ["audio", "Generate from audio: found"],
+    ["translate", "Translate: found"],
+    // These two only work on a subtitle another step got.
+    ["sync", "Found"],
+    ["fixes", "Found"],
+  ] as const)("says what was found after the %s step", (step, text) => {
     render({ state: "resolved", missing: [], last: last(step, "resolved") });
 
-    expect(colorOf(`${label}: found`)).toBe("teal");
+    expect(colorOf(text)).toBe("teal");
   });
 
   it("says found without a step when the subtitle was already there", () => {
@@ -160,5 +172,95 @@ describe("FlowStatusBadge", () => {
         "No subtitle flow step has run for this item yet.",
       ),
     ).toBeInTheDocument();
+  });
+
+  it.each(steps)(
+    "details the running %s step and its group",
+    async (step, label, _color, group) => {
+      render({ state: "running", step });
+
+      await openDetail();
+
+      expect(
+        await screen.findByText(`Step: ${label}, in ${group}`),
+      ).toBeInTheDocument();
+      expect(
+        screen.queryByText("No subtitle flow step has run for this item yet."),
+      ).not.toBeInTheDocument();
+    },
+  );
+
+  it.each(steps)(
+    "details the queued %s step and its group",
+    async (step, label, _color, group) => {
+      render({
+        state: "queued",
+        step,
+        last: last("existing", "no_result"),
+        reasons: ["Why"],
+      });
+
+      await openDetail();
+
+      expect(
+        await screen.findByText(`Step: ${label}, in ${group}`),
+      ).toBeInTheDocument();
+      expect(screen.getByText("Why")).toBeInTheDocument();
+      expect(screen.queryByText(/^Last step:/)).not.toBeInTheDocument();
+    },
+  );
+
+  it.each(steps)(
+    "details the %s step that ran last and its group",
+    async (step, label, _color, group) => {
+      render({ last: last(step, "no_result"), reasons: ["Why"] });
+
+      await openDetail();
+
+      expect(
+        await screen.findByText(`Last step: ${label}, in ${group}`),
+      ).toBeInTheDocument();
+    },
+  );
+
+  it.each([
+    ["backoff", { state: "backoff", nextAttemptAt: "2030-01-01T00:00:00Z" }],
+    ["resolved", { state: "resolved", missing: [] }],
+    ["idle", { state: "idle" }],
+    ["unknown", { state: "paused" as FlowStatus.State }],
+  ] satisfies [string, Partial<FlowStatus.Item>][])(
+    "details the last step in the %s state",
+    async (_, status) => {
+      render({ ...status, last: last("fixes", "completed") });
+
+      await openDetail();
+
+      expect(
+        await screen.findByText("Last step: Fixes, in Process"),
+      ).toBeInTheDocument();
+    },
+  );
+
+  it("details the step told apart by its lane alone", async () => {
+    render({ state: "queued", lane: "whisper" });
+
+    await openDetail();
+
+    expect(
+      await screen.findByText("Step: Generate from audio, in Obtain"),
+    ).toBeInTheDocument();
+  });
+
+  it("names no step or group for one the screen does not know", async () => {
+    render({ state: "running", step: "ocr" as FlowStatus.Step });
+
+    await openDetail();
+
+    expect(
+      await screen.findByText(
+        "No subtitle flow step has run for this item yet.",
+      ),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/^(Last step|Step):/)).not.toBeInTheDocument();
   });
 });

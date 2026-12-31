@@ -555,7 +555,7 @@ type BackendError = {
 declare namespace FlowStatus {
   type State = "resolved" | "running" | "queued" | "backoff" | "idle";
   type Lane = "search" | "translate" | "whisper";
-  type Step = "existing" | "search" | "translate" | "audio";
+  type Step = "existing" | "search" | "audio" | "sync" | "translate" | "fixes";
 
   interface Outcome {
     stage: Step;

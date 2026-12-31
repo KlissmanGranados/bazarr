@@ -336,15 +336,21 @@ describe("SettingsSubtitleFlowView", () => {
       expect(screen.getByRole("button", { name: /^Save/ })).toBeDisabled();
     });
 
-    it("posts the Obtain order along with an Obtain switch, so the group is validated", async () => {
+    it.each([
+      ["existing", "Existing subtitles"],
+      ["search", "Search online"],
+      ["audio", "Generate from audio"],
+    ])("posts and counts one change for the %s switch", async (step, name) => {
       const mutate = vitest.fn();
       renderPage({}, mutate);
 
-      await flip("Use Search online");
+      await flip(`Use ${name}`);
 
+      expect(
+        screen.getByRole("button", { name: /^Save/ }),
+      ).toHaveAccessibleName("Save 1");
       expect(await save(mutate)).toEqual({
-        "settings-flow-search_enabled": false,
-        "settings-flow-obtain_order": ["existing", "search", "audio"],
+        [`settings-flow-${step}_enabled`]: false,
       });
     });
 
@@ -467,7 +473,7 @@ describe("SettingsSubtitleFlowView", () => {
       ]);
     });
 
-    it("post the Obtain order with an Obtain dependency", async () => {
+    it("post only the dependency of an Obtain step", async () => {
       const mutate = vitest.fn();
       renderPage({}, mutate);
 
@@ -478,7 +484,6 @@ describe("SettingsSubtitleFlowView", () => {
 
       expect(await save(mutate)).toEqual({
         "settings-flow-audio_wait_for": ["search"],
-        "settings-flow-obtain_order": ["existing", "search", "audio"],
       });
     });
   });
@@ -1325,17 +1330,67 @@ describe("SettingsSubtitleFlowView", () => {
       });
     });
 
-    it("keeps the automatic sync switch with its own setting key", async () => {
-      const mutate = vitest.fn();
+    it("switches the automatic sync with the step alone", async () => {
       openAt("sync");
-      renderPage({}, mutate);
+      renderPage();
 
       await toggle("Timing sync");
-      await flip("Enable Automatic Subtitles Audio Synchronization");
 
-      expect(await savedSettings(mutate)).toEqual({
-        "settings-subsync-use_subsync": false,
+      expect(
+        editor().queryByRole("checkbox", {
+          name: /Automatic Subtitles Audio Synchronization/,
+        }),
+      ).not.toBeInTheDocument();
+      expect(
+        editor().queryByRole("switch", {
+          name: /Automatic Subtitles Audio Synchronization/,
+        }),
+      ).not.toBeInTheDocument();
+    });
+
+    it.each([true, false])(
+      "shows the thresholds when the step is on, whatever the older setting (on: %s)",
+      async (enabled) => {
+        openAt("sync");
+        renderPage({
+          flow: { sync_enabled: enabled },
+          subsync: { use_subsync: !enabled },
+        });
+
+        await toggle("Timing sync");
+
+        for (const name of [
+          "Series Score Threshold For Audio Sync",
+          "Movies Score Threshold For Audio Sync",
+        ]) {
+          const control = editor().getByRole("switch", {
+            name,
+            hidden: true,
+          });
+          if (enabled) {
+            expect(control).toBeVisible();
+          } else {
+            expect(control).not.toBeVisible();
+          }
+        }
+      },
+    );
+
+    it("shows the thresholds as soon as the step is switched on", async () => {
+      openAt("sync");
+      renderPage({
+        flow: { sync_enabled: false },
+        subsync: { use_subsync: false },
       });
+
+      await toggle("Timing sync");
+      await flip("Use Timing sync");
+
+      expect(
+        editor().getByRole("switch", {
+          name: "Series Score Threshold For Audio Sync",
+        }),
+      ).toBeVisible();
     });
 
     it("leaves only file naming and the command in After saving", () => {

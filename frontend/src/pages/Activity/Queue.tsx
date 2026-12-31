@@ -26,7 +26,13 @@ import { useInstanceName } from "@/apis/hooks/site";
 import { useModals } from "@/modules/modals";
 import {
   effectiveOrder,
+  FlowGroup,
+  flowGroups,
   FlowStep,
+  flowSteps,
+  groupIds,
+  groupNames,
+  groupOf,
   normalizeDependencies,
   normalizeOrder,
   partNames,
@@ -41,23 +47,32 @@ const recentColors: Record<string, string> = {
   completed: "success",
 };
 
-/** The enabled flow steps in the order they run, from the saved settings. */
-const stepsOf = (flow: Settings.Flow): FlowStep[] =>
-  effectiveOrder({
-    order: normalizeOrder(flow.order),
-    enabled: {
-      existing: flow.existing_enabled,
-      search: flow.search_enabled,
-      translate: flow.translate_enabled,
-      audio: flow.audio_enabled,
-    },
-    waitFor: {
-      existing: normalizeDependencies(flow.existing_wait_for),
-      search: normalizeDependencies(flow.search_wait_for),
-      translate: normalizeDependencies(flow.translate_wait_for),
-      audio: normalizeDependencies(flow.audio_wait_for),
-    },
-  });
+/** The enabled steps of each group in the order they run, as saved. */
+const stepsOf = (
+  flow: Settings.Flow,
+): { group: FlowGroup; steps: FlowStep[] }[] => {
+  const enabled = Object.fromEntries(
+    flowSteps.map((step) => [step, flow[`${step}_enabled`]]),
+  );
+  const waitFor = Object.fromEntries(
+    flowSteps.map((step) => [
+      step,
+      normalizeDependencies(
+        flow[`${step}_wait_for`] ?? [],
+        flowGroups[groupOf(step)],
+      ),
+    ]),
+  );
+
+  return groupIds.map((group) => ({
+    group,
+    steps: effectiveOrder({
+      order: normalizeOrder(flow[`${group}_order`] ?? [], flowGroups[group]),
+      enabled,
+      waitFor,
+    }),
+  }));
+};
 
 const RunningJob: FunctionComponent<{
   job: System.Jobs;
@@ -153,7 +168,9 @@ const WaitingJob: FunctionComponent<{
 const Lane: FunctionComponent<{
   name: string;
   jobs: System.Jobs[];
-}> = ({ name, jobs }) => {
+  /** Heading level: a lane inside a group sits one below the group. */
+  order?: 3 | 4;
+}> = ({ name, jobs, order = 3 }) => {
   const modals = useModals();
   const { mutate: deleteJob } = useDeleteJob();
   const { mutate: actionOnJob } = useJobAction();
@@ -184,7 +201,7 @@ const Lane: FunctionComponent<{
     >
       <Stack gap="sm">
         <Group justify="space-between" gap="xs">
-          <Title order={3} size="h4">
+          <Title order={order} size={order === 3 ? "h4" : "h5"}>
             {name}
           </Title>
           <Text size="xs" c="dimmed">
@@ -273,10 +290,10 @@ const ActivityQueueView: FunctionComponent = () => {
 
   useDocumentTitle(`Queue - ${useInstanceName()}`);
 
-  const steps = settings?.flow ? stepsOf(settings.flow) : [];
+  const groups = settings?.flow ? stepsOf(settings.flow) : [];
   const all = jobs ?? [];
   const inColumn = (step: string | null) =>
-    steps.find((known) => known === step);
+    groups.some(({ steps }) => steps.some((known) => known === step));
 
   return (
     <Stack p="xs" gap="md">
@@ -298,19 +315,34 @@ const ActivityQueueView: FunctionComponent = () => {
         !error && <Loader size="sm" />
       ) : (
         <>
-          <div className={styles.lanes}>
-            {steps.map((step) => (
-              <Lane
-                key={step}
-                name={partNames[step]}
-                jobs={all.filter((job) => job.flow_step === step)}
-              />
+          {groups
+            .filter(({ steps }) => steps.length > 0)
+            .map(({ group, steps }) => (
+              <Stack
+                key={group}
+                component="section"
+                aria-label={groupNames[group]}
+                gap="xs"
+              >
+                <Title order={3} size="h4">
+                  {groupNames[group]}
+                </Title>
+                <div className={styles.lanes}>
+                  {steps.map((step) => (
+                    <Lane
+                      key={step}
+                      order={4}
+                      name={partNames[step]}
+                      jobs={all.filter((job) => job.flow_step === step)}
+                    />
+                  ))}
+                </div>
+              </Stack>
             ))}
-            <Lane
-              name="Other"
-              jobs={all.filter((job) => !inColumn(job.flow_step))}
-            />
-          </div>
+          <Lane
+            name="Other"
+            jobs={all.filter((job) => !inColumn(job.flow_step))}
+          />
           <Recent jobs={all} />
         </>
       )}

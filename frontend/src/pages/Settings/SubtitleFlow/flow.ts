@@ -27,9 +27,6 @@ export const groupOf = (step: FlowStep): FlowGroup =>
     (flowGroups[group] as readonly FlowStep[]).includes(step),
   ) as FlowGroup;
 
-/** The steps of the single list the saved `flow.order` still holds. */
-const listSteps: FlowStep[] = ["existing", "search", "translate", "audio"];
-
 /** Everything listed on the screen: the flow steps plus the fixed parts. */
 export type PartId = "wanted" | FlowStep | "after" | "when";
 
@@ -132,7 +129,7 @@ const isStep = (value: string): value is FlowStep =>
 /** The given steps without duplicates, the missing ones appended. */
 export const normalizeOrder = (
   order: readonly string[],
-  steps: readonly FlowStep[] = listSteps,
+  steps: readonly FlowStep[],
 ): FlowStep[] => {
   const known = Array.from(
     new Set(order.filter(isStep).filter((step) => steps.includes(step))),

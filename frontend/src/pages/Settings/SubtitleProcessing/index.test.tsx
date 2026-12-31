@@ -50,8 +50,8 @@ const baseSettings = {
     use_postprocessing_threshold: true,
     use_postprocessing_threshold_movie: true,
   },
+  flow: { sync_enabled: true },
   subsync: {
-    use_subsync: true,
     use_subsync_threshold: true,
     use_subsync_movie_threshold: true,
     force_audio: "true",
