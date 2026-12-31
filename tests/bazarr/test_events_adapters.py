@@ -141,3 +141,34 @@ def test_apprise_media_variables_come_from_the_database(indexed_subtitles, monke
 
     assert variables["bazarr_series_title"] == "Show"
     assert variables["bazarr_episode_title"] == "Pilot"
+
+
+def test_webhook_literal_percent_in_url_does_not_double_encode_values(requests_mock):
+    requests_mock.post(requests_mock_any())
+
+    ADAPTERS["webhook"].send({"url": "http://hook.local/a?note=100%&dir={{directory}}&kept=%41"}, make_event())
+
+    url = requests_mock.last_request.url
+    assert "dir=%2Fmedia%2FMovies%2FA%20%26%20B%20%282024%29%20%7Btmdb-12345%7D" in url
+    assert parse_qs(urlsplit(url).query) == {"note": ["100%"], "dir": [DIRECTORY], "kept": ["A"]}
+
+
+@pytest.mark.parametrize("kind", ["webhook", "autoscan"])
+def test_redirect_is_a_failure_and_is_not_followed(requests_mock, kind):
+    requests_mock.post(requests_mock_any(), status_code=302, headers={"Location": "http://other.local/"})
+    requests_mock.get("http://other.local/")
+
+    with pytest.raises(requests.HTTPError):
+        ADAPTERS[kind].send({"url": "http://hook.local"}, make_event())
+    assert [request.method for request in requests_mock.request_history] == ["POST"]
+
+
+@pytest.mark.parametrize("username, password", [("josé", "contraseña"), ("user", "пароль")])
+def test_autoscan_sends_non_ascii_credentials_as_utf8(requests_mock, username, password):
+    requests_mock.post(requests_mock_any())
+
+    ADAPTERS["autoscan"].send({"url": "http://autoscan:3030", "username": username, "password": password},
+                              make_event())
+
+    expected = base64.b64encode(f"{username}:{password}".encode("utf-8")).decode()
+    assert requests_mock.last_request.headers["Authorization"] == "Basic " + expected

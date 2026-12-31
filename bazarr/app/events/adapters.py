@@ -56,6 +56,13 @@ def _optional_string(config, key):
         raise ValueError(f'"{key}" must be a string')
 
 
+def _request(method, url, **kwargs):
+    """Send one request. Only a 2xx answer is a delivery: a redirect would turn a POST into a body-less GET."""
+    response = requests.request(method, url, timeout=TIMEOUT, allow_redirects=False, **kwargs)
+    if not 200 <= response.status_code < 300:
+        raise requests.HTTPError(f'HTTP {response.status_code}', response=response)
+
+
 def _media_variables(event: Event) -> dict:
     """The {bazarr_*} placeholder values of Apprise URLs, read from the media records."""
     import app.database as db
@@ -116,16 +123,22 @@ class WebhookAdapter(Adapter):
                           lambda m: encode(variables[m[1]]) if m[1] in variables else m[0], template)
 
         headers = dict(config.get('headers') or {})
+        content_type = next((value for name, value in headers.items() if name.lower() == 'content-type'), None)
         if config.get('body'):
-            body = render(config['body'], str)
+            # in a JSON body the values go inside strings, so quotes and backslashes must be escaped
+            is_json = 'json' in (content_type or '').lower()
+            body = render(config['body'],
+                          (lambda value: json.dumps(value, ensure_ascii=False)[1:-1]) if is_json else str)
         else:
             body = json.dumps(event.payload())
-            if not any(name.lower() == 'content-type' for name in headers):
+            if content_type is None:
                 headers['Content-Type'] = 'application/json'
 
-        requests.request((config.get('method') or 'POST').upper(),
-                         render(config['url'], lambda value: quote(value, safe='')),
-                         headers=headers, data=body.encode('utf-8'), timeout=TIMEOUT).raise_for_status()
+        # a literal % would make requests encode the whole URL again, including the substituted values
+        url = re.sub(r'%(?![0-9A-Fa-f]{2})', '%25', config['url'])
+        _request((config.get('method') or 'POST').upper(),
+                 render(url, lambda value: quote(value, safe='')),
+                 headers=headers, data=body.encode('utf-8'))
 
 
 class AutoscanAdapter(Adapter):
@@ -142,10 +155,10 @@ class AutoscanAdapter(Adapter):
 
     def send(self, config, event):
         username, password = config.get('username') or '', config.get('password') or ''
-        requests.post(f"{config['url'].rstrip('/')}/triggers/manual",
-                      params={'dir': event.directory},
-                      auth=(username, password) if username or password else None,
-                      timeout=TIMEOUT).raise_for_status()
+        # bytes, because requests encodes text credentials as latin-1
+        _request('POST', f"{config['url'].rstrip('/')}/triggers/manual",
+                 params={'dir': event.directory},
+                 auth=(username.encode('utf-8'), password.encode('utf-8')) if username or password else None)
 
 
 register(AppriseAdapter())
