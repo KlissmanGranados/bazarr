@@ -61,6 +61,12 @@ def validate_tags(tags):
 ONE_HUNDRED_YEARS_IN_MINUTES = 52560000
 ONE_HUNDRED_YEARS_IN_HOURS = 876000
 
+# Subtitle flow steps, in their default order, and what each one waits for by default. A translation waits for
+# the timing sync of its source subtitle.
+FLOW_STEPS = ('existing', 'search', 'translate', 'audio')
+FLOW_DEFAULT_WAIT_FOR = MappingProxyType({'existing': (), 'search': (), 'translate': ('sync',), 'audio': ()})
+FLOW_DEFAULT_ENABLED = MappingProxyType({'existing': True, 'search': True, 'translate': True, 'audio': False})
+
 
 class Validator(OriginalValidator):
     # Give the ability to personalize messages sent by the original dynasync Validator class.
@@ -153,8 +159,6 @@ validators = [
     Validator('general.subfolder', must_exist=True, default='current', is_type_of=str),
     Validator('general.subfolder_custom', must_exist=True, default='', is_type_of=str),
     Validator('general.use_whisper_fallback', must_exist=True, default=False, is_type_of=bool),
-    Validator('general.use_whisper_fallback_series', must_exist=True, default=False, is_type_of=bool),
-    Validator('general.use_whisper_fallback_on_import', must_exist=True, default=False, is_type_of=bool),
     Validator('general.upgrade_subs', must_exist=True, default=True, is_type_of=bool),
     Validator('general.upgrade_frequency', must_exist=True, default=12, is_type_of=int,
               is_in=[6, 12, 24, 168, ONE_HUNDRED_YEARS_IN_HOURS]),
@@ -382,6 +386,22 @@ validators = [
     # hdbits section
     Validator('hdbits.username', must_exist=True, default='', is_type_of=str, cast=str),
     Validator('hdbits.passkey', must_exist=True, default='', is_type_of=str, cast=str),
+
+    # subtitle flow section
+    Validator('flow.order', must_exist=True, default=list(FLOW_STEPS), is_type_of=list),
+    Validator('flow.existing_enabled', must_exist=True, default=FLOW_DEFAULT_ENABLED['existing'], is_type_of=bool),
+    Validator('flow.search_enabled', must_exist=True, default=FLOW_DEFAULT_ENABLED['search'], is_type_of=bool),
+    Validator('flow.translate_enabled', must_exist=True, default=FLOW_DEFAULT_ENABLED['translate'], is_type_of=bool),
+    Validator('flow.audio_enabled', must_exist=True, default=FLOW_DEFAULT_ENABLED['audio'], is_type_of=bool),
+    Validator('flow.existing_wait_for', must_exist=True, default=list(FLOW_DEFAULT_WAIT_FOR['existing']),
+              is_type_of=list),
+    Validator('flow.search_wait_for', must_exist=True, default=list(FLOW_DEFAULT_WAIT_FOR['search']),
+              is_type_of=list),
+    Validator('flow.translate_wait_for', must_exist=True, default=list(FLOW_DEFAULT_WAIT_FOR['translate']),
+              is_type_of=list),
+    Validator('flow.audio_wait_for', must_exist=True, default=list(FLOW_DEFAULT_WAIT_FOR['audio']),
+              is_type_of=list),
+    Validator('flow.migrated', must_exist=True, default=False, is_type_of=bool),
 
     # whisperai section
     Validator('whisperai.endpoint', must_exist=True, default='http://127.0.0.1:9000', is_type_of=str),
@@ -700,7 +720,12 @@ array_keys = ['oidc_allowed_subjects',
               'movie_library',
               'series_library',
               'movie_library_ids',
-              'series_library_ids']
+              'series_library_ids',
+              'order',
+              'existing_wait_for',
+              'search_wait_for',
+              'translate_wait_for',
+              'audio_wait_for']
 
 empty_values = ['', 'None', 'null', 'undefined', None, []]
 
@@ -775,6 +800,36 @@ def migrate_whisper_single_switch() -> None:
 # Whisper is configured once: fold the old provider entry and pipeline endpoint into use_whisper_fallback
 migrate_whisper_single_switch()
 
+
+def migrate_flow_config() -> None:
+    """
+    Derive the ``flow`` section from the switches it replaces, once (guarded by ``flow.migrated``).
+
+    A classic-mode install (subtitle pipeline off) only gets the translate step when the translation fallback was
+    on, so it does not start translating everything.
+
+    :return: None
+    """
+    if settings.flow.migrated:
+        return
+
+    settings.flow.order = list(FLOW_STEPS)
+    settings.flow.existing_enabled = True
+    settings.flow.search_enabled = True
+    settings.flow.translate_enabled = bool(settings.translator.use_subtitle_pipeline
+                                           or settings.translator.translate_fallback_enabled)
+    settings.flow.audio_enabled = bool(settings.general.use_whisper_fallback)
+    for step in FLOW_STEPS:
+        setattr(settings.flow, f'{step}_wait_for', list(FLOW_DEFAULT_WAIT_FOR[step]))
+    settings.flow.migrated = True
+
+    write_config()
+    logging.debug('BAZARR migrated the subtitle settings to the flow section')
+
+
+# Runs after the Whisper migration, which decides use_whisper_fallback
+migrate_flow_config()
+
 # backward compatibility: migrate gemini_key to gemini_keys
 if hasattr(settings.translator, 'gemini_key'):
     legacy_key = str(settings.translator.gemini_key).strip()
@@ -839,6 +894,15 @@ def validate_auth():
             raise ValidationError('A password is required when authentication is enabled.')
 
 
+def validate_flow():
+    # Imported here: importing the subtitles package loads the whole subtitle stack
+    from subtitles.tools.flow_config import validation_errors
+
+    errors = validation_errors()
+    if errors:
+        raise ValidationError(' '.join(errors))
+
+
 def convert_whisper_provider_items(settings_items):
     """
     Whisper is not a provider: a posted ``enabled_providers`` list containing ``whisperai`` is saved without it
@@ -878,6 +942,7 @@ def save_settings(settings_items):
     reset_providers = False
     language_equals_changed = False
     revoke_form_sessions = False
+    flow_changed = False
 
     settings_items = convert_whisper_provider_items(settings_items)
 
@@ -926,6 +991,9 @@ def save_settings(settings_items):
         if key in ['settings-general-use_embedded_subs', 'settings-general-ignore_pgs_subs',
                    'settings-general-ignore_vobsub_subs', 'settings-general-ignore_ass_subs']:
             use_embedded_subs_changed = True
+
+        if key.startswith('settings-flow-'):
+            flow_changed = True
 
         if key == 'settings-general-default_und_audio_lang':
             undefined_audio_track_default_changed = True
@@ -1146,6 +1214,9 @@ def save_settings(settings_items):
         settings.validators.validate()
         validate_log_regex()
         validate_auth()
+        # Only when the flow is saved, so a hand-edited cycle does not block every other setting
+        if flow_changed:
+            validate_flow()
         if settings.auth.type == 'oidc':
             from .oidc import read_oidc_client_secret, validate_oidc_configuration
             try:
