@@ -171,6 +171,76 @@ describe("Series page actions", () => {
     click.mockRestore();
   });
 
+  it("has no row Search button when nothing is missing", async () => {
+    await renderPage();
+
+    expect(screen.getAllByRole("button", { name: "Search" })).toHaveLength(1);
+  });
+
+  it("runs the flow for one episode from its row and refreshes the status", async () => {
+    const searched: string[] = [];
+    server.use(
+      http.get("/api/episodes", () =>
+        HttpResponse.json({
+          data: [
+            {
+              sonarrSeriesId: 1,
+              sonarrEpisodeId: 7,
+              season: 1,
+              episode: 1,
+              title: "Pilot",
+              monitored: true,
+              audio_language: [],
+              missing_subtitles: [{ code2: "es", name: "Spanish" }],
+              subtitles: [],
+            },
+          ],
+        }),
+      ),
+      http.patch("/api/episodes", async ({ request }) => {
+        const form = await request.formData();
+        searched.push(`${form.get("action")} ${form.get("episodeid")}`);
+        server.use(
+          http.get("/api/subtitles/flow-status", () =>
+            HttpResponse.json({
+              data: [{ ...flowStatus, state: "queued", step: "search" }],
+            }),
+          ),
+        );
+        return new HttpResponse(null, { status: 204 });
+      }),
+    );
+    await renderPage();
+
+    const row = screen.getByText("Pilot").closest("tr") as HTMLElement;
+    await userEvent.click(within(row).getByRole("button", { name: "Search" }));
+
+    expect(
+      await screen.findByText("Search online: queued"),
+    ).toBeInTheDocument();
+    expect(searched).toEqual(["search-missing 7"]);
+  });
+
+  it("keeps a status popover open when the flow status refreshes", async () => {
+    await renderPage();
+    await userEvent.click(
+      screen.getByRole("button", { name: "Waiting for search" }),
+    );
+    await screen.findByText("Missing: es");
+
+    server.use(
+      http.get("/api/subtitles/flow-status", () =>
+        HttpResponse.json({
+          data: [{ ...flowStatus, state: "running", step: "translate" }],
+        }),
+      ),
+    );
+    await queryClient.invalidateQueries({ queryKey: [QueryKeys.Subtitles] });
+    await screen.findByText("Translate: running");
+
+    expect(screen.getByText("Missing: es")).toBeInTheDocument();
+  });
+
   it("searches an episode by hand from its row Manual menu", async () => {
     await renderPage();
 

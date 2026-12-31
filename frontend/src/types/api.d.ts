@@ -76,9 +76,33 @@ interface RawSubtitle {
   path: string | null | undefined; // TODO: FIX ME!!!!!!
   embedded_track_id: number | null | undefined; // TODO: FIX ME!!!!!!
   id: number;
+  // Only on the subtitles of the episode and movie lists.
+  origin?: Subtitle.RawOrigin | null;
 }
 
 type Subtitle = CamelCaseKeys<RawSubtitle>;
+
+declare namespace Subtitle {
+  type OriginKind =
+    | "downloaded"
+    | "translated"
+    | "generated"
+    | "extracted"
+    | "uploaded"
+    | "embedded"
+    | "unknown";
+
+  interface RawOrigin {
+    kind: OriginKind;
+    provider: string | null;
+    score: number | null;
+    translator: string | null;
+    source_language: string | null;
+    engine: string | null;
+  }
+
+  type Origin = CamelCaseKeys<RawOrigin>;
+}
 
 interface AudioTrack {
   stream: string;
@@ -555,6 +579,19 @@ declare namespace FlowStatus {
   type Item = Omit<RawItem, "next_attempt_at"> & {
     nextAttemptAt: string | null;
   };
+
+  // Missing subtitles of one series counted by state.
+  interface RawSeries {
+    series_id: number;
+    missing: number;
+    running: { step: Step | null; count: number }[];
+    queued: number;
+    backoff: number;
+    no_result: number;
+    idle: number;
+  }
+
+  type Series = CamelCaseKeys<RawSeries>;
 }
 
 declare namespace Destination {

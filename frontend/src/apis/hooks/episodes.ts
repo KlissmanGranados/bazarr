@@ -5,6 +5,7 @@ import {
   useQuery,
   useQueryClient,
 } from "@tanstack/react-query";
+import { refreshFlowStatus } from "@/apis/hooks/subtitles";
 import { usePaginationQuery } from "@/apis/queries/hooks";
 import { QueryKeys } from "@/apis/queries/keys";
 import api from "@/apis/raw";
@@ -56,6 +57,18 @@ export const useEpisodeAudioLanguage = () => {
       void client.invalidateQueries({
         queryKey: [QueryKeys.Series],
       });
+    },
+  });
+};
+
+export const useEpisodeSearch = () => {
+  const client = useQueryClient();
+  return useMutation({
+    mutationKey: [QueryKeys.Series, QueryKeys.Episodes],
+    mutationFn: (episodeId: number) => api.episodes.searchMissing(episodeId),
+
+    onSuccess: () => {
+      void refreshFlowStatus(client);
     },
   });
 };

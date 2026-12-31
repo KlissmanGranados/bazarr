@@ -12,16 +12,19 @@ import {
   faHand,
   faHistory,
   faMusic,
+  faSearch,
   faUser,
 } from "@fortawesome/free-solid-svg-icons";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import {
   useDownloadEpisodeSubtitles,
   useEpisodeAudioLanguage,
+  useEpisodeSearch,
   useEpisodesProvider,
   useFlowStatus,
 } from "@/apis/hooks";
 import { Action, GroupTable } from "@/components";
+import { useOpenedBadge } from "@/components/bazarr/useOpenedBadge";
 import FlowStatusBadge from "@/components/FlowStatusBadge";
 import { AudioLanguageModal } from "@/components/forms/AudioLanguageForm";
 import { EpisodeHistoryModal } from "@/components/modals";
@@ -52,6 +55,9 @@ const Table = forwardRef<TableInstance<Item.Episode> | null, Props>(
 
     const { mutateAsync } = useDownloadEpisodeSubtitles();
     const audioMutation = useEpisodeAudioLanguage();
+    const { mutateAsync: searchEpisode, isPending: isSearching } =
+      useEpisodeSearch();
+    const badgeProps = useOpenedBadge();
     const episodeIds = useMemo(
       () => episodes?.map((episode) => episode.sonarrEpisodeId) ?? [],
       [episodes],
@@ -126,11 +132,7 @@ const Table = forwardRef<TableInstance<Item.Episode> | null, Props>(
           return [...missing, ...subtitles];
         }, [episode, seriesId]);
 
-        return (
-          <Group gap="xs" wrap="nowrap">
-            {elements}
-          </Group>
-        );
+        return <Group gap="xs">{elements}</Group>;
       },
     );
 
@@ -213,6 +215,7 @@ const Table = forwardRef<TableInstance<Item.Episode> | null, Props>(
             <FlowStatusBadge
               status={flowStatusById.get(original.sonarrEpisodeId)}
               now={flowStatusAt || undefined}
+              {...badgeProps(original.sonarrEpisodeId)}
             />
           ),
         },
@@ -221,6 +224,14 @@ const Table = forwardRef<TableInstance<Item.Episode> | null, Props>(
           cell: ({ row }) => {
             return (
               <Group gap="xs" wrap="nowrap">
+                {row.original.missingSubtitles.length > 0 && (
+                  <Action
+                    label="Search"
+                    disabled={disabled || isSearching}
+                    icon={faSearch}
+                    onClick={() => searchEpisode(row.original.sonarrEpisodeId)}
+                  ></Action>
+                )}
                 <Menu
                   withinPortal
                   opened={manualMenuId === row.original.sonarrEpisodeId}
@@ -291,6 +302,9 @@ const Table = forwardRef<TableInstance<Item.Episode> | null, Props>(
       ],
       [
         audioMutation,
+        badgeProps,
+        isSearching,
+        searchEpisode,
         seriesAudioOverride,
         disabled,
         download,

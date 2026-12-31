@@ -7,31 +7,17 @@ import {
   Text,
   UnstyledButton,
 } from "@mantine/core";
+import { useUncontrolled } from "@mantine/hooks";
+import { LANE_STEP, stepOf } from "@/components/bazarr/flowSteps";
 
 interface Props {
   status: FlowStatus.Item | undefined;
   /** Reference time in ms for relative times; defaults to mount time. */
   now?: number;
+  /** Controlled open state of the details, for tables that rebuild cells. */
+  opened?: boolean;
+  onOpenedChange?: (opened: boolean) => void;
 }
-
-const STEPS: Record<FlowStatus.Step, { label: string; color: string }> = {
-  existing: { label: "Existing subtitles", color: "blue" },
-  search: { label: "Search online", color: "blue" },
-  translate: { label: "Translate", color: "green" },
-  audio: { label: "Generate from audio", color: "yellow" },
-};
-
-// Jobs that do not name their step are still told apart by their queue lane.
-const LANE_STEP: Record<FlowStatus.Lane, FlowStatus.Step> = {
-  search: "search",
-  translate: "translate",
-  whisper: "audio",
-};
-
-const UNKNOWN_STEP = { label: "Subtitle flow", color: "gray" };
-
-const stepOf = (step: string | null | undefined) =>
-  STEPS[step as FlowStatus.Step] ?? UNKNOWN_STEP;
 
 const NO_RESULT_STATUSES = new Set([
   "no_result",
@@ -105,7 +91,17 @@ const describe = (status: FlowStatus.Item, now: Date) => {
   }
 };
 
-const FlowStatusBadge: FunctionComponent<Props> = ({ status, now }) => {
+const FlowStatusBadge: FunctionComponent<Props> = ({
+  status,
+  now,
+  opened,
+  onOpenedChange,
+}) => {
+  const [isOpened, setOpened] = useUncontrolled({
+    value: opened,
+    defaultValue: false,
+    onChange: onOpenedChange,
+  });
   // Reference time in ms; callers pass the time the status was fetched.
   const [mounted] = useState(() => Date.now());
   const reference = new Date(now ?? mounted);
@@ -119,10 +115,19 @@ const FlowStatusBadge: FunctionComponent<Props> = ({ status, now }) => {
   const { color, text } = description;
 
   return (
-    <Popover withArrow shadow="md" width={300}>
+    <Popover
+      withArrow
+      shadow="md"
+      width={300}
+      opened={isOpened}
+      onChange={setOpened}
+    >
       <Popover.Target>
         {/* The button is the touch target: 44px tall on phones. */}
-        <UnstyledButton mih={{ base: 44, sm: "auto" }}>
+        <UnstyledButton
+          mih={{ base: 44, sm: "auto" }}
+          onClick={() => setOpened(!isOpened)}
+        >
           <Badge
             variant="light"
             color={color}

@@ -1,15 +1,14 @@
 import { FunctionComponent, useMemo } from "react";
 import { Link } from "react-router";
-import { Anchor, Badge, Group } from "@mantine/core";
-import { faSearch } from "@fortawesome/free-solid-svg-icons";
-import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
+import { Anchor, Group } from "@mantine/core";
 import {
   useFlowStatus,
   useMovieAction,
   useMovieSubtitleModification,
   useMovieWantedPagination,
 } from "@/apis/hooks";
-import Language from "@/components/bazarr/Language";
+import SearchLanguageBadge from "@/components/bazarr/SearchLanguageBadge";
+import { useOpenedBadge } from "@/components/bazarr/useOpenedBadge";
 import FlowStatusBadge from "@/components/FlowStatusBadge";
 import { AppColumnDef as ColumnDef } from "@/components/tables/features";
 import WantedView from "@/pages/views/WantedView";
@@ -29,6 +28,8 @@ const WantedMoviesView: FunctionComponent = () => {
     "movie",
     ids,
   );
+
+  const badgeProps = useOpenedBadge();
 
   const columns = useMemo<ColumnDef<Wanted.Movie>[]>(
     () => [
@@ -59,24 +60,21 @@ const WantedMoviesView: FunctionComponent = () => {
           return (
             <Group gap="sm">
               {missingSubtitles.map((item, idx) => (
-                <Badge
-                  color={download.isPending ? "secondary" : undefined}
-                  leftSection={<FontAwesomeIcon icon={faSearch} />}
+                <SearchLanguageBadge
                   key={BuildKey(idx, item.code2)}
-                  style={{ cursor: "pointer" }}
-                  onClick={async () => {
-                    await download.mutateAsync({
+                  language={item}
+                  pending={download.isPending}
+                  onClick={() =>
+                    download.mutateAsync({
                       radarrId,
                       form: {
                         language: item.code2,
                         hi: item.hi,
                         forced: item.forced,
                       },
-                    });
-                  }}
-                >
-                  <Language.Text value={item}></Language.Text>
-                </Badge>
+                    })
+                  }
+                />
               ))}
             </Group>
           );
@@ -89,11 +87,12 @@ const WantedMoviesView: FunctionComponent = () => {
           <FlowStatusBadge
             status={flowStatusById.get(original.radarrId)}
             now={flowStatusAt || undefined}
+            {...badgeProps(original.radarrId)}
           />
         ),
       },
     ],
-    [download, flowStatusAt, flowStatusById],
+    [badgeProps, download, flowStatusAt, flowStatusById],
   );
 
   const { mutateAsync } = useMovieAction();

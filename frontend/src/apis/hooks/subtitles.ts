@@ -1,7 +1,18 @@
 import { useMemo } from "react";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  QueryClient,
+  useMutation,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query";
 import { QueryKeys } from "@/apis/queries/keys";
 import api from "@/apis/raw";
+
+// A search queues work at once; do not wait for the next poll to show it.
+export const refreshFlowStatus = (client: QueryClient) =>
+  client.invalidateQueries({
+    queryKey: [QueryKeys.Subtitles, QueryKeys.FlowStatus],
+  });
 
 export const useSubtitleAction = () => {
   const client = useQueryClient();
@@ -57,6 +68,7 @@ export const useEpisodeSubtitleModification = () => {
       client.invalidateQueries({
         queryKey: [QueryKeys.Series, param.seriesId],
       });
+      void refreshFlowStatus(client);
     },
   });
 
@@ -107,6 +119,7 @@ export const useMovieSubtitleModification = () => {
       client.invalidateQueries({
         queryKey: [QueryKeys.Movies, param.radarrId],
       });
+      void refreshFlowStatus(client);
     },
   });
 
@@ -205,6 +218,26 @@ export const useFlowStatus = (type: "episode" | "movie", ids: number[]) => {
   const byId = useMemo(() => {
     const map = new Map<number, FlowStatus.Item>();
     query.data?.forEach((item) => map.set(item.id, item));
+    return map;
+  }, [query.data]);
+
+  return { ...query, byId };
+};
+
+export const useSeriesFlowStatus = (ids: number[]) => {
+  const query = useQuery({
+    queryKey: [QueryKeys.Subtitles, QueryKeys.FlowStatus, "series", ids],
+    queryFn: () => api.subtitles.seriesFlowStatus(ids),
+    enabled: ids.length > 0,
+    refetchInterval: (q) =>
+      q.state.data?.some((item) => item.running.length > 0 || item.queued > 0)
+        ? FLOW_STATUS_POLL_MS
+        : false,
+  });
+
+  const byId = useMemo(() => {
+    const map = new Map<number, FlowStatus.Series>();
+    query.data?.forEach((item) => map.set(item.seriesId, item));
     return map;
   }, [query.data]);
 

@@ -92,6 +92,24 @@ describe("Subtitle", () => {
     expect(screen.getByText("en")).toBeInTheDocument();
   });
 
+  it("says in words where the subtitle came from", () => {
+    renderSubtitle({
+      subtitle: {
+        ...externalSubtitle,
+        origin: {
+          kind: "downloaded",
+          provider: "subdl",
+          score: 90,
+          translator: null,
+          sourceLanguage: null,
+          engine: null,
+        },
+      },
+    });
+
+    expect(screen.getByText("Downloaded")).toBeInTheDocument();
+  });
+
   it("renders a missing subtitle", () => {
     renderSubtitle({ missing: true, subtitle: embeddedSubtitle });
     expect(screen.getByText("en")).toBeInTheDocument();

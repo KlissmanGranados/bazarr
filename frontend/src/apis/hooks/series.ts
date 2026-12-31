@@ -5,6 +5,7 @@ import {
   useQuery,
   useQueryClient,
 } from "@tanstack/react-query";
+import { refreshFlowStatus } from "@/apis/hooks/subtitles";
 import { QueryKeys } from "@/apis/queries/keys";
 import api from "@/apis/raw";
 
@@ -111,6 +112,7 @@ export const useSeriesAction = () => {
       client.invalidateQueries({
         queryKey: [QueryKeys.Series],
       });
+      void refreshFlowStatus(client);
     },
   });
 };

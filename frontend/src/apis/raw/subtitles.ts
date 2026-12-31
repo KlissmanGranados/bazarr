@@ -66,6 +66,14 @@ class SubtitlesApi extends BaseApi {
     );
   }
 
+  async seriesFlowStatus(seriesid: number[]) {
+    const response = await this.get<DataWrapper<FlowStatus.RawSeries[]>>(
+      "/flow-status/series",
+      { seriesid },
+    );
+    return response.data.map((item) => camelCaseKeys(item));
+  }
+
   async contents(subtitlePath: string) {
     const response = await this.get<DataWrapper<SubtitleContents.RawLine[]>>(
       "/contents",

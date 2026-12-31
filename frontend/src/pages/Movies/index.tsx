@@ -9,6 +9,7 @@ import { uniqueId } from "lodash";
 import {
   moviesPaginationKey,
   moviesPaginationQuery,
+  useFlowStatus,
   useMovieModification,
   useMovies,
   useMovieTags,
@@ -18,7 +19,9 @@ import { Action } from "@/components";
 import { AudioList } from "@/components/bazarr";
 import Language from "@/components/bazarr/Language";
 import LanguageProfileName from "@/components/bazarr/LanguageProfile";
+import { useOpenedBadge } from "@/components/bazarr/useOpenedBadge";
 import { PosterCardSelection } from "@/components/cards";
+import FlowStatusBadge from "@/components/FlowStatusBadge";
 import { ItemEditModal } from "@/components/forms/ItemEditForm";
 import { AppColumnDef as ColumnDef } from "@/components/tables/features";
 import { useModals } from "@/modules/modals";
@@ -41,6 +44,36 @@ const moviesFilterConfig = {
     audio: true,
     tags: true,
   },
+};
+
+// Adds the flow status of the visible movies, asked in one request.
+const useMovieFlowColumns = (
+  movies: Item.Movie[],
+  columns: ColumnDef<Item.Movie>[],
+) => {
+  const ids = useMemo(() => movies.map((movie) => movie.radarrId), [movies]);
+  const { byId, dataUpdatedAt } = useFlowStatus("movie", ids);
+  const badgeProps = useOpenedBadge();
+
+  return useMemo<ColumnDef<Item.Movie>[]>(
+    () => [
+      // Before the row actions, which stay last.
+      ...columns.slice(0, -1),
+      {
+        header: "Flow status",
+        id: "flowStatus",
+        cell: ({ row: { original } }) => (
+          <FlowStatusBadge
+            status={byId.get(original.radarrId)}
+            now={dataUpdatedAt || undefined}
+            {...badgeProps(original.radarrId)}
+          />
+        ),
+      },
+      ...columns.slice(-1),
+    ],
+    [columns, byId, dataUpdatedAt, badgeProps],
+  );
 };
 
 const MovieView: FunctionComponent = () => {
@@ -200,6 +233,7 @@ const MovieView: FunctionComponent = () => {
         queryKey={moviesPaginationKey}
         queryFn={moviesPaginationQuery}
         columns={columns}
+        usePageColumns={useMovieFlowColumns}
         viewModeKey={moviesViewModeKey}
         renderPoster={renderPoster}
         filterConfig={moviesFilterConfig}

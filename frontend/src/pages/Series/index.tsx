@@ -14,6 +14,7 @@ import {
   seriesPaginationKey,
   seriesPaginationQuery,
   useSeries,
+  useSeriesFlowStatus,
   useSeriesModification,
   useSeriesTags,
 } from "@/apis/hooks";
@@ -21,6 +22,7 @@ import { useInstanceName } from "@/apis/hooks/site";
 import { Action } from "@/components";
 import { AudioList } from "@/components/bazarr";
 import LanguageProfileName from "@/components/bazarr/LanguageProfile";
+import SeriesFlowSummary from "@/components/bazarr/SeriesFlowSummary";
 import { PosterCardSelection } from "@/components/cards";
 import { ItemEditModal } from "@/components/forms/ItemEditForm";
 import { AppColumnDef as ColumnDef } from "@/components/tables/features";
@@ -45,6 +47,34 @@ const seriesFilterConfig = {
     tags: true,
     ended: true,
   },
+};
+
+// Adds the flow counts of the visible series, asked in one request.
+const useSeriesFlowColumns = (
+  series: Item.Series[],
+  columns: ColumnDef<Item.Series>[],
+) => {
+  const ids = useMemo(
+    () => series.map((item) => item.sonarrSeriesId),
+    [series],
+  );
+  const { byId } = useSeriesFlowStatus(ids);
+
+  return useMemo<ColumnDef<Item.Series>[]>(
+    () => [
+      // Before the row actions, which stay last.
+      ...columns.slice(0, -1),
+      {
+        header: "Flow status",
+        id: "flowStatus",
+        cell: ({ row: { original } }) => (
+          <SeriesFlowSummary status={byId.get(original.sonarrSeriesId)} />
+        ),
+      },
+      ...columns.slice(-1),
+    ],
+    [columns, byId],
+  );
 };
 
 const SeriesView: FunctionComponent = () => {
@@ -215,6 +245,7 @@ const SeriesView: FunctionComponent = () => {
         queryKey={seriesPaginationKey}
         queryFn={seriesPaginationQuery}
         columns={columns}
+        usePageColumns={useSeriesFlowColumns}
         viewModeKey={seriesViewModeKey}
         renderPoster={renderPoster}
         filterConfig={seriesFilterConfig}

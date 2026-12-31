@@ -3,6 +3,7 @@ import { Badge, Group, MantineColor, Tooltip } from "@mantine/core";
 import { useEpisodeSubtitleModification, useLanguages } from "@/apis/hooks";
 import { AudioList } from "@/components/bazarr";
 import Language from "@/components/bazarr/Language";
+import SubtitleOrigin from "@/components/bazarr/SubtitleOrigin";
 import SubtitleToolsMenu from "@/components/SubtitleToolsMenu";
 import { toPython } from "@/utilities";
 
@@ -99,7 +100,8 @@ export const Subtitle: FunctionComponent<Props> = ({
       }}
     >
       <Badge variant={variant}>
-        <Language.Text value={subtitle} long={false}></Language.Text>
+        <Language.Text span value={subtitle} long={false}></Language.Text>{" "}
+        {!missing && <SubtitleOrigin origin={subtitle.origin}></SubtitleOrigin>}
       </Badge>
     </SubtitleToolsMenu>
   );

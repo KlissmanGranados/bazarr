@@ -13,10 +13,11 @@ from app.event_handler import event_stream
 from subtitles.wanted import wanted_search_missing_subtitles_movies
 from subtitles.wanted_state import get_missing_languages_map
 from subtitles.mass_download import movies_download_subtitles
-from api.swaggerui import subtitles_model, subtitles_language_model, audio_language_model
+from api.swaggerui import subtitles_language_model, audio_language_model
 
 from api.utils import authenticate, None_Keys, postprocess, add_list_query_args, profile_filter_clause, \
-    monitored_filter_clause, tags_filter_clause, audio_language_filter_clause, apply_sort
+    monitored_filter_clause, tags_filter_clause, audio_language_filter_clause, apply_sort, add_subtitle_origins, \
+    subtitles_with_origin_model
 
 api_ns_movies = Namespace('Movies', description='List movies metadata, update movie languages profile or run actions '
                                                 'for specific movies.')
@@ -31,7 +32,7 @@ class Movies(Resource):
                                      help='Movies IDs to get metadata for')
     add_list_query_args(get_request_parser)
 
-    get_subtitles_model = api_ns_movies.model('subtitles_model', subtitles_model)
+    get_subtitles_model = subtitles_with_origin_model(api_ns_movies)
     get_subtitles_language_model = api_ns_movies.model('subtitles_language_model', subtitles_language_model)
     get_audio_language_model = api_ns_movies.model('audio_language_model', audio_language_model)
 
@@ -132,6 +133,7 @@ class Movies(Resource):
         movies = database.execute(stmt).all()
         missing_languages = get_missing_languages_map('movie', [x.radarrId for x in movies])
         subtitles_map = get_subtitles_map('movie', [x.radarrId for x in movies])
+        add_subtitle_origins('movie', subtitles_map)
 
         results = [postprocess({
             'alternativeTitles': x.alternativeTitles,

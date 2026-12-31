@@ -82,6 +82,30 @@ const renderTable = (props?: Partial<React.ComponentProps<typeof Table>>) => {
 };
 
 describe("MovieDetailsTable", () => {
+  it("shows where each subtitle came from", () => {
+    const origin = (kind: Subtitle.OriginKind): Subtitle.Origin => ({
+      kind,
+      provider: null,
+      score: null,
+      translator: null,
+      sourceLanguage: null,
+      engine: null,
+    });
+    renderTable({
+      movie: {
+        ...movie,
+        subtitles: [
+          { ...externalSubtitle, origin: origin("translated") },
+          { ...embeddedSubtitle, origin: origin("embedded") },
+        ],
+      },
+    });
+
+    expect(screen.getByText("Origin")).toBeInTheDocument();
+    expect(screen.getByText("Translated")).toBeInTheDocument();
+    expect(screen.getByText("In the video file")).toBeInTheDocument();
+  });
+
   it("renders external and embedded subtitles", () => {
     renderTable();
     expect(screen.getByText("Video File Subtitle Track")).toBeInTheDocument();

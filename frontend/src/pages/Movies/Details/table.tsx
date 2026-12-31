@@ -5,6 +5,7 @@ import { isString } from "lodash";
 import { useMovieSubtitleModification } from "@/apis/hooks";
 import { Action } from "@/components";
 import Language from "@/components/bazarr/Language";
+import SubtitleOrigin from "@/components/bazarr/SubtitleOrigin";
 import SubtitleToolsMenu from "@/components/SubtitleToolsMenu";
 import { AppColumnDef as ColumnDef } from "@/components/tables/features";
 import SimpleTable from "@/components/tables/SimpleTable";
@@ -146,6 +147,13 @@ const Table: FunctionComponent<Props> = ({ movie, disabled }) => {
             );
           }
         },
+      },
+      {
+        header: "Origin",
+        id: "origin",
+        cell: ({ row: { original } }) => (
+          <SubtitleOrigin origin={original.origin}></SubtitleOrigin>
+        ),
       },
       {
         id: "code2",

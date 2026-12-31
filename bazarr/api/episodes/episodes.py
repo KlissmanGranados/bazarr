@@ -3,10 +3,10 @@
 from flask_restx import Resource, Namespace, reqparse, fields, marshal
 
 from app.database import TableEpisodes, TableShows, database, select, get_subtitles_map
-from api.swaggerui import subtitles_model, subtitles_language_model, audio_language_model
+from api.swaggerui import subtitles_language_model, audio_language_model
 from subtitles.wanted_state import get_missing_languages_map
 
-from ..utils import authenticate, postprocess
+from ..utils import authenticate, postprocess, add_subtitle_origins, subtitles_with_origin_model
 
 api_ns_episodes = Namespace('Episodes', description='List episodes metadata for specific series or episodes.')
 
@@ -19,7 +19,7 @@ class Episodes(Resource):
     get_request_parser.add_argument('episodeid[]', type=int, action='append', required=False, default=[],
                                     help='Episodes ID to list')
 
-    get_subtitles_model = api_ns_episodes.model('subtitles_model', subtitles_model)
+    get_subtitles_model = subtitles_with_origin_model(api_ns_episodes)
     get_subtitles_language_model = api_ns_episodes.model('subtitles_language_model', subtitles_language_model)
     get_audio_language_model = api_ns_episodes.model('audio_language_model', audio_language_model)
 
@@ -79,6 +79,7 @@ class Episodes(Resource):
 
         missing_languages = get_missing_languages_map('series', [x.sonarrEpisodeId for x in stmt_query])
         subtitles_map = get_subtitles_map('series', [x.sonarrEpisodeId for x in stmt_query])
+        add_subtitle_origins('series', subtitles_map)
 
         return marshal([postprocess({
                 'audio_language': x.audio_language,
@@ -94,3 +95,22 @@ class Episodes(Resource):
                 'sceneName': x.sceneName,
                 'profileId': x.profileId,  # required to filter desired subtitles when settings.general.embedded_subs_show_desired
                 }, subtitles=subtitles_map.get(x.sonarrEpisodeId, [])) for x in stmt_query], self.get_response_model, envelope='data')
+
+    patch_request_parser = reqparse.RequestParser()
+    patch_request_parser.add_argument('episodeid', type=int, required=True, help='Episode ID')
+    patch_request_parser.add_argument('action', type=str, required=True, choices=['search-missing'],
+                                      help='Action to perform from ["search-missing"]')
+
+    @authenticate
+    @api_ns_episodes.expect(patch_request_parser)
+    @api_ns_episodes.response(204, 'Success')
+    @api_ns_episodes.response(400, 'Unknown action')
+    @api_ns_episodes.response(401, 'Not Authenticated')
+    def patch(self):
+        """Run actions on specific episodes"""
+        from subtitles.tools.pipeline import enqueue_pipeline_for_missing
+
+        args = self.patch_request_parser.parse_args()
+        enqueue_pipeline_for_missing('episode', [args.get('episodeid')], trigger='search')
+
+        return '', 204

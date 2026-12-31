@@ -1,15 +1,14 @@
 import { FunctionComponent, useMemo } from "react";
 import { Link } from "react-router";
-import { Anchor, Badge, Group } from "@mantine/core";
-import { faSearch } from "@fortawesome/free-solid-svg-icons";
-import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
+import { Anchor, Group } from "@mantine/core";
 import {
   useEpisodeSubtitleModification,
   useEpisodeWantedPagination,
   useFlowStatus,
   useSeriesAction,
 } from "@/apis/hooks";
-import Language from "@/components/bazarr/Language";
+import SearchLanguageBadge from "@/components/bazarr/SearchLanguageBadge";
+import { useOpenedBadge } from "@/components/bazarr/useOpenedBadge";
 import FlowStatusBadge from "@/components/FlowStatusBadge";
 import { AppColumnDef as ColumnDef } from "@/components/tables/features";
 import WantedView from "@/pages/views/WantedView";
@@ -29,6 +28,8 @@ const WantedSeriesView: FunctionComponent = () => {
     "episode",
     ids,
   );
+
+  const badgeProps = useOpenedBadge();
 
   const columns = useMemo<ColumnDef<Wanted.Episode>[]>(
     () => [
@@ -70,13 +71,12 @@ const WantedSeriesView: FunctionComponent = () => {
           return (
             <Group gap="sm">
               {missingSubtitles.map((item, idx) => (
-                <Badge
-                  color={download.isPending ? "secondary" : undefined}
-                  leftSection={<FontAwesomeIcon icon={faSearch} />}
+                <SearchLanguageBadge
                   key={BuildKey(idx, item.code2)}
-                  style={{ cursor: "pointer" }}
-                  onClick={async () => {
-                    await download.mutateAsync({
+                  language={item}
+                  pending={download.isPending}
+                  onClick={() =>
+                    download.mutateAsync({
                       seriesId,
                       episodeId,
                       form: {
@@ -84,11 +84,9 @@ const WantedSeriesView: FunctionComponent = () => {
                         hi: item.hi,
                         forced: item.forced,
                       },
-                    });
-                  }}
-                >
-                  <Language.Text value={item}></Language.Text>
-                </Badge>
+                    })
+                  }
+                />
               ))}
             </Group>
           );
@@ -101,11 +99,12 @@ const WantedSeriesView: FunctionComponent = () => {
           <FlowStatusBadge
             status={flowStatusById.get(original.sonarrEpisodeId)}
             now={flowStatusAt || undefined}
+            {...badgeProps(original.sonarrEpisodeId)}
           />
         ),
       },
     ],
-    [download, flowStatusAt, flowStatusById],
+    [badgeProps, download, flowStatusAt, flowStatusById],
   );
 
   const { mutateAsync } = useSeriesAction();

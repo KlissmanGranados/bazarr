@@ -129,6 +129,36 @@ describe("Movie page actions", () => {
     await waitFor(() => expect(actions).toEqual(["search-missing"]));
   });
 
+  it("refreshes the flow status right after Search", async () => {
+    await renderPage();
+    await screen.findByText("Search online: found");
+    server.use(
+      http.get("/api/subtitles/flow-status", () =>
+        HttpResponse.json({
+          data: [
+            {
+              id: 3,
+              state: "queued",
+              lane: "search",
+              step: "search",
+              position: null,
+              next_attempt_at: null,
+              missing: ["es"],
+              last: null,
+              reasons: [],
+            },
+          ],
+        }),
+      ),
+    );
+
+    await userEvent.click(screen.getByRole("button", { name: "Search" }));
+
+    expect(
+      await screen.findByText("Search online: queued"),
+    ).toBeInTheDocument();
+  });
+
   it("offers manual search in the Manual menu", async () => {
     await renderPage();
 

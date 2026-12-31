@@ -5,6 +5,7 @@ import {
   useQuery,
   useQueryClient,
 } from "@tanstack/react-query";
+import { refreshFlowStatus } from "@/apis/hooks/subtitles";
 import { usePaginationQuery } from "@/apis/queries/hooks";
 import { QueryKeys } from "@/apis/queries/keys";
 import api from "@/apis/raw";
@@ -97,6 +98,7 @@ export const useMovieAction = () => {
       void client.invalidateQueries({
         queryKey: [QueryKeys.Movies],
       });
+      void refreshFlowStatus(client);
     },
   });
 };

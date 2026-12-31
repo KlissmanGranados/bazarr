@@ -5,16 +5,20 @@ import ast
 from functools import wraps
 from typing import TypeAlias
 from flask import request, abort
+from flask_restx import fields
 
 from languages.custom_lang import CustomLanguage
 from sqlalchemy import or_, and_
 
 from subliminal_patch import core
 
+from api.swaggerui import subtitles_model
+
 from app.config import settings, base_url
 from languages.get_languages import language_from_alpha2, alpha3_from_alpha2
 from app.database import (get_audio_profile_languages, get_desired_languages, get_subtitles, database, TableEpisodes,
                           TableShows, select)
+from subtitles.origin import get_subtitle_origins
 from subtitles.pool import get_language_equals
 from utilities.helper import bool_map, is_valid_apikey
 from subtitles.serialization import parse_missing_subtitles
@@ -143,6 +147,31 @@ def get_series_audio_languages(series_ids: list[int]) -> dict[int, list[str | No
                 parsed_values[value] = parse_text_list_or_default(value)
             languages[series_id].update(parsed_values[value])
     return {series_id: list(names) for series_id, names in languages.items()}
+
+
+def add_subtitle_origins(media_type: str, subtitles_map: dict[int, list[dict]]) -> None:
+    """Tell where each subtitle of a get_subtitles_map result came from, for a whole page at once."""
+    origins = get_subtitle_origins(media_type, list(subtitles_map))
+    for subtitles in subtitles_map.values():
+        for subtitle in subtitles:
+            subtitle['origin'] = origins.get(subtitle['id'])
+
+
+def subtitles_with_origin_model(namespace):
+    """The subtitles model of the episode and movie lists: the shared one plus the origin."""
+    origin_model = namespace.model('subtitle_origin_model', {
+        'kind': fields.String(enum=['downloaded', 'translated', 'generated', 'extracted', 'uploaded', 'embedded',
+                                    'unknown']),
+        'provider': fields.String(allow_null=True),
+        'score': fields.Integer(allow_null=True, default=None),
+        'translator': fields.String(allow_null=True),
+        'source_language': fields.String(allow_null=True),
+        'engine': fields.String(allow_null=True),
+    })
+    return namespace.model('subtitles_with_origin_model', {
+        **subtitles_model,
+        'origin': fields.Nested(origin_model, allow_null=True),
+    })
 
 
 def postprocess(item, subtitles=None):

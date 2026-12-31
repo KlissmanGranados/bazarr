@@ -1,5 +1,6 @@
+import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw/http";
-import { customRender, screen } from "@/tests";
+import { customRender, screen, waitFor } from "@/tests";
 import server from "@/tests/mocks/node";
 import WantedSeriesView from ".";
 
@@ -105,5 +106,51 @@ describe("Wanted Series", () => {
     expect(screen.getByText("Translate: queued #2")).toBeInTheDocument();
     expect(screen.getByText("Flow status")).toBeInTheDocument();
     expect(requests).toEqual([["episode", "101", "102"]]);
+  });
+
+  it("searches from a 44px language button and refreshes the status", async () => {
+    const requests: number[] = [];
+
+    server.use(
+      http.get("/api/episodes/wanted", () =>
+        HttpResponse.json({
+          data: [
+            {
+              sonarrSeriesId: 1,
+              sonarrEpisodeId: 101,
+              seriesTitle: "Show",
+              episode_number: "1x01",
+              episodeTitle: "Pilot",
+              missing_subtitles: [{ code2: "es", name: "Spanish" }],
+            },
+          ],
+          total: 1,
+        }),
+      ),
+      http.get("/api/subtitles/flow-status", () => {
+        requests.push(1);
+        return HttpResponse.json({ data: [] });
+      }),
+      http.patch("/api/episodes/subtitles", () => {
+        return new HttpResponse(null, { status: 204 });
+      }),
+    );
+
+    customRender(<WantedSeriesView />);
+
+    const button = await screen.findByRole("button", { name: /es/ });
+    const style = [...document.querySelectorAll("style")]
+      .map((node) => node.textContent)
+      .join("");
+    const inline = [...button.classList].find((name) =>
+      name.startsWith("__m__"),
+    );
+    expect(style).toContain(`.${inline}{min-height:calc(2.75rem`);
+    await waitFor(() => expect(requests).toHaveLength(1));
+
+    // The cells are rebuilt when the status arrives, so ask for the button again.
+    await userEvent.click(screen.getByRole("button", { name: /es/ }));
+
+    await waitFor(() => expect(requests).toHaveLength(2));
   });
 });

@@ -24,6 +24,10 @@ class EpisodeApi extends BaseApi {
     await this.post("/audio-language", { episodeid, language });
   }
 
+  async searchMissing(episodeid: number) {
+    await this.patch("", { action: "search-missing", episodeid });
+  }
+
   async wanted(params: Parameter.Range) {
     const response = await this.get<DataWrapperWithTotal<Wanted.RawEpisode>>(
       "/wanted",

@@ -71,6 +71,7 @@ import {
 } from "./BulkActionBar";
 
 const EMPTY_TAGS: string[] = [];
+const EMPTY_ITEMS: never[] = [];
 const MAX_VISIBLE_TAGS = 2;
 
 const ToolboxIconButton = ({
@@ -143,7 +144,17 @@ interface Props<T extends Item.Base = Item.Base> {
     "data" | "isSuccess" | "isFetching" | "isError"
   >;
   modifyMutation: UseMutationResult<void, unknown, FormType.ModifyItem>;
+  // Lets a page add table columns that need data for the visible items.
+  usePageColumns?: UsePageColumns<T>;
 }
+
+type UsePageColumns<T extends Item.Base> = (
+  items: T[],
+  columns: ColumnDef<T>[],
+) => ColumnDef<T>[];
+
+const useSameColumns = <T extends Item.Base>(_: T[], columns: ColumnDef<T>[]) =>
+  columns;
 
 interface FilterControlsProps {
   query: Parameter.ListState;
@@ -691,8 +702,16 @@ const ItemTableView = <T extends Item.Base>({
   onSelectAllMatching,
   isSelectingAllMatching,
   modifyMutation,
-}: ViewProps<T> & { columns: ColumnDef<T>[] }) => {
+  usePageColumns = useSameColumns,
+}: ViewProps<T> & {
+  columns: ColumnDef<T>[];
+  usePageColumns?: UsePageColumns<T>;
+}) => {
   const tableQuery = usePaginationQuery(queryKey, queryFn, true, query);
+  const pageColumns = usePageColumns(
+    tableQuery.data?.data ?? EMPTY_ITEMS,
+    columns,
+  );
   const { filterConfig, setSort, bulkSelection } = toolbox;
 
   const loadedIds = useMemo(
@@ -756,8 +775,9 @@ const ItemTableView = <T extends Item.Base>({
   );
 
   const tableColumns = useMemo(
-    () => (bulkSelection.active ? [selectionColumn, ...columns] : columns),
-    [bulkSelection.active, selectionColumn, columns],
+    () =>
+      bulkSelection.active ? [selectionColumn, ...pageColumns] : pageColumns,
+    [bulkSelection.active, selectionColumn, pageColumns],
   );
 
   const sortableIds = useMemo(
@@ -904,6 +924,7 @@ const ItemView = <T extends Item.Base>({
   statePrefix,
   useAllItems,
   modifyMutation,
+  usePageColumns,
 }: Props<T>) => {
   const [viewMode, setViewMode] = useViewMode(viewModeKey ?? "item-view-mode");
   const { query, setSort, setFilter } = useListQueryState(statePrefix);
@@ -980,6 +1001,7 @@ const ItemView = <T extends Item.Base>({
       queryFn={queryFn}
       query={query}
       columns={columns}
+      usePageColumns={usePageColumns}
       toolbox={toolbox}
       onSelectAllMatching={onSelectAllMatching}
       isSelectingAllMatching={isSelectingAllMatching}
