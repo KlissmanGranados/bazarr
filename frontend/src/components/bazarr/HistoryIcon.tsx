@@ -8,6 +8,7 @@ import {
   faDownload,
   faFileExport,
   faLanguage,
+  faMicrophone,
   faRecycle,
   faTrash,
   faUser,
@@ -23,6 +24,7 @@ enum HistoryAction {
   Sync,
   Translated,
   Extracted,
+  Generated,
 }
 
 const HistoryIcon: FunctionComponent<{
@@ -38,6 +40,10 @@ const HistoryIcon: FunctionComponent<{
     [HistoryAction.Upload]: { icon: faCloudUploadAlt, label: "Upload" },
     [HistoryAction.Translated]: { icon: faLanguage, label: "Translated" },
     [HistoryAction.Extracted]: { icon: faFileExport, label: "Extracted" },
+    [HistoryAction.Generated]: {
+      icon: faMicrophone,
+      label: "Generated from audio",
+    },
   };
   const { icon = faClosedCaptioning, label = "Unknown" } =
     actionMap[action] ?? {};

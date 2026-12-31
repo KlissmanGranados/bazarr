@@ -266,7 +266,7 @@ const SettingsJellyfinContent: FunctionComponent = () => {
 const SettingsJellyfinView: FunctionComponent = () => {
   return (
     <Layout name="Jellyfin">
-      <BackLink />
+      <BackLink kind="jellyfin" />
       <SettingsJellyfinContent />
     </Layout>
   );

@@ -94,6 +94,7 @@ export const samplePayload = (event: string) => {
     subtitle_path: hasSubtitle ? subtitle : null,
     service,
     score,
+    manual: false,
     extra: {},
   };
 };

@@ -23,6 +23,7 @@ import {
 } from "@/apis/hooks/destinations";
 import { useModals, withModal } from "@/modules/modals";
 import { authorizationOf, DestinationValues, kinds } from "./kinds";
+import { useAddServer } from "./useAddServer";
 import styles from "./Notifications.module.scss";
 
 const variables = [
@@ -247,9 +248,8 @@ const DestinationForm: FunctionComponent<Props> = ({
 }) => {
   const [kind, setKind] = useState(destination?.kind);
   const modals = useModals();
-  const { data: catalog } = useDestinationEvents();
   const { data: destinations } = useDestinations();
-  const create = useCreateDestination();
+  const server = useAddServer();
 
   if (kind) {
     return (
@@ -262,22 +262,11 @@ const DestinationForm: FunctionComponent<Props> = ({
   }
 
   // A media server has nothing to fill in here, so choosing it adds it.
-  const addServer = (server: Destination.Kind, path: string) =>
-    create.mutate(
-      {
-        kind: server,
-        name: kinds[server].label,
-        config: {},
-        events:
-          catalog?.kinds.find((entry) => entry.kind === server)?.events ?? [],
-      },
-      {
-        onSuccess: () => {
-          modals.closeSelf();
-          onServerAdded?.(path);
-        },
-      },
-    );
+  const addServer = (kindOfServer: Destination.Kind, path: string) =>
+    server.add(kindOfServer, () => {
+      modals.closeSelf();
+      onServerAdded?.(path);
+    });
 
   const offered = (Object.keys(kinds) as Destination.Kind[]).filter(
     (key) =>
@@ -288,14 +277,14 @@ const DestinationForm: FunctionComponent<Props> = ({
     <Stack>
       <Text fw={600}>1. Choose the kind</Text>
       {offered.map((key) => {
-        const { label, description, server } = kinds[key];
+        const { label, description, server: screen } = kinds[key];
         return (
           <UnstyledButton
             key={key}
             className={styles.choice}
-            disabled={server && (!catalog || create.isPending)}
+            disabled={screen && !server.ready}
             onClick={() =>
-              server ? addServer(key, server.path) : setKind(key)
+              screen ? addServer(key, screen.path) : setKind(key)
             }
           >
             <Text fw={600}>{label}</Text>
@@ -305,9 +294,9 @@ const DestinationForm: FunctionComponent<Props> = ({
           </UnstyledButton>
         );
       })}
-      {create.error && (
+      {server.error && (
         <Alert color="red" title="Not added">
-          {create.error.message}
+          {server.error.message}
         </Alert>
       )}
     </Stack>

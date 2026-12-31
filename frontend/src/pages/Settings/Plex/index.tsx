@@ -33,7 +33,7 @@ const SettingsPlexView = () => {
 
   return (
     <Layout name="Plex">
-      <BackLink />
+      <BackLink kind="plex" />
       <Section header="Use Plex Media Server">
         <Check label="Enabled" settingKey={plexEnabledKey} />
       </Section>
