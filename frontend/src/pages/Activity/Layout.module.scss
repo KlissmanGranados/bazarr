@@ -1,0 +1,5 @@
+.tab {
+  @include mantine.phone {
+    min-height: mantine.rem(44);
+  }
+}

@@ -4,6 +4,11 @@ import { vi } from "vitest";
 import { useBadges } from "@/apis/hooks";
 import { useEnabledStatus } from "@/apis/hooks/site";
 import { buildNavActions } from "@/components/buildNavActions";
+import ActivityQueueView from "@/pages/Activity/Queue";
+import BlacklistMoviesView from "@/pages/Blacklist/Movies";
+import BlacklistSeriesView from "@/pages/Blacklist/Series";
+import MoviesHistoryView from "@/pages/History/Movies";
+import SeriesHistoryView from "@/pages/History/Series";
 import { onboardingSteps } from "@/pages/Onboarding/steps";
 import { rawRender } from "@/tests";
 import { Router } from "./index";
@@ -172,5 +177,106 @@ describe("Settings routes", () => {
       expect(match?.path, id).not.toBe("*");
       expect(match && getRedirectTarget(match), id).toBeUndefined();
     });
+  });
+});
+
+const getRoutes = (sonarr = true, radarr = true): CustomRouteObject[] => {
+  mockedUseBadges.mockReturnValue({ data: undefined } as ReturnType<
+    typeof useBadges
+  >);
+  mockedUseEnabledStatus.mockReturnValue({ sonarr, radarr });
+
+  rawRender(<Router />);
+
+  return mockedCreateBrowserRouter.mock.calls.at(
+    -1,
+  )?.[0] as CustomRouteObject[];
+};
+
+const matchedRoute = (routes: CustomRouteObject[], address: string) =>
+  matchRoutes(routes, address)?.at(-1)?.route as CustomRouteObject | undefined;
+
+const elementType = (route: CustomRouteObject | undefined) =>
+  (route?.element as ReactElement | undefined)?.type;
+
+describe("Activity routes", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  const menu = (routes: CustomRouteObject[]) =>
+    routes[0].children as CustomRouteObject[];
+
+  it("lists Activity in the menu instead of History and Blacklist", () => {
+    const names = menu(getRoutes())
+      .filter((route) => route.hidden !== true)
+      .map((route) => route.name);
+
+    expect(names).toContain("Activity");
+    expect(names).not.toContain("History");
+    expect(names).not.toContain("Blacklist");
+
+    const activity = menu(getRoutes()).find((r) => r.name === "Activity");
+    expect(
+      ((activity?.children ?? []) as CustomRouteObject[])
+        .filter((route) => route.name && route.hidden !== true)
+        .map((route) => route.name),
+    ).toEqual(["Queue", "History", "Blacklist"]);
+  });
+
+  it("keeps the queue without Sonarr and Radarr, but not History or Blacklist", () => {
+    const activity = menu(getRoutes(false, false)).find(
+      (route) => route.name === "Activity",
+    );
+
+    expect(activity?.hidden).not.toBe(true);
+    expect(
+      ((activity?.children ?? []) as CustomRouteObject[])
+        .filter((route) => route.name && route.hidden !== true)
+        .map((route) => route.name),
+    ).toEqual(["Queue"]);
+  });
+
+  it.each([
+    ["/history", "/activity/history"],
+    ["/history/series", "/activity/history/series"],
+    ["/history/movies", "/activity/history/movies"],
+    ["/history/stats", "/activity/history/stats"],
+    ["/blacklist", "/activity/blacklist"],
+    ["/blacklist/series", "/activity/blacklist/series"],
+    ["/blacklist/movies", "/activity/blacklist/movies"],
+  ])("redirects the old %s address", (path, target) => {
+    const route = matchedRoute(getRoutes(), path);
+
+    expect(route && getRedirectTarget(route)).toBe(target);
+  });
+
+  it.each([
+    ["/activity/history/series", SeriesHistoryView],
+    ["/activity/history/movies", MoviesHistoryView],
+    ["/activity/blacklist/series", BlacklistSeriesView],
+    ["/activity/blacklist/movies", BlacklistMoviesView],
+    ["/activity/queue", ActivityQueueView],
+  ])("renders the page at %s", (path, view) => {
+    expect(elementType(matchedRoute(getRoutes(), path))).toBe(view);
+  });
+
+  it("has a page behind the statistics address", () => {
+    const route = matchedRoute(getRoutes(), "/activity/history/stats");
+
+    expect(route?.path).toBe("stats");
+    expect(route && getRedirectTarget(route)).toBeUndefined();
+  });
+
+  it.each([
+    [true, true, "/activity", "queue"],
+    [true, true, "/activity/history", "series"],
+    [false, true, "/activity/history", "movies"],
+    [true, true, "/activity/blacklist", "series"],
+    [false, true, "/activity/blacklist", "movies"],
+  ])("opens a first tab (sonarr %s, radarr %s) at %s", (s, r, path, target) => {
+    const route = matchedRoute(getRoutes(s, r), path);
+
+    expect(route && getRedirectTarget(route)).toBe(target);
   });
 });

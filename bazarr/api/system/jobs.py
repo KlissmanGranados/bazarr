@@ -23,6 +23,8 @@ class SystemJobs(Resource):
         'progress_max': fields.Integer(),
         'progress_message': fields.String(),
         'duration': fields.Integer(),
+        'queue_lane': fields.String(),
+        'flow_step': fields.String(),
     })
 
     get_request_parser = reqparse.RequestParser()

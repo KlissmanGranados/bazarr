@@ -1,8 +1,10 @@
 import { FunctionComponent, useMemo, useState } from "react";
+import { Link } from "react-router";
 import TimeAgo from "react-timeago";
 import {
   ActionIcon,
   Badge,
+  Button,
   Card,
   Collapse,
   Drawer,
@@ -30,7 +32,7 @@ import {
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { debounce, startCase } from "lodash";
-import { useSystemJobs } from "@/apis/hooks";
+import { useDeleteJob, useJobAction, useSystemJobs } from "@/apis/hooks";
 import { QueryKeys } from "@/apis/queries/keys";
 import api from "@/apis/raw";
 import { useModals } from "@/modules/modals";
@@ -91,26 +93,7 @@ const JobsManager: FunctionComponent<JobsManagerProps> = ({
     error: jobsError,
   } = useSystemJobs();
   const client = useQueryClient();
-  const { mutate: deleteJob, isPending: isCancelling } = useMutation({
-    mutationKey: [QueryKeys.System, QueryKeys.Jobs, "delete"],
-    mutationFn: (id: number) => api.system.deleteJobs(id),
-    onSuccess: () => {
-      void client.invalidateQueries({
-        queryKey: [QueryKeys.System, QueryKeys.Jobs],
-      });
-      showNotification(
-        notification.success(
-          "Job Canceled",
-          "The job has been removed from the queue",
-        ),
-      );
-    },
-    onError: () => {
-      showNotification(
-        notification.error("Cancel Failed", "Unable to cancel the job"),
-      );
-    },
-  });
+  const { mutate: deleteJob, isPending: isCancelling } = useDeleteJob();
 
   const { mutate: clearQueue } = useMutation({
     mutationKey: [QueryKeys.System, QueryKeys.Jobs, "clear"],
@@ -136,32 +119,7 @@ const JobsManager: FunctionComponent<JobsManagerProps> = ({
     },
   });
 
-  const { mutate: actionOnJobs } = useMutation({
-    mutationKey: [QueryKeys.System, QueryKeys.Jobs, "action"],
-    mutationFn: (param: { id: number; action: string }) =>
-      api.system.actionOnJobs(param.id, param.action),
-    onSuccess: (_, variables) => {
-      void client.invalidateQueries({
-        queryKey: [QueryKeys.System, QueryKeys.Jobs],
-      });
-      const actionLabels: Record<string, string> = {
-        move_top: "Moved to top",
-        move_bottom: "Moved to bottom",
-        force_start: "Force started",
-        cancel: "Cancellation requested",
-      };
-      const label = actionLabels[variables.action] || "Action completed";
-      showNotification(notification.success("Job Updated", label));
-    },
-    onError: () => {
-      showNotification(
-        notification.error(
-          "Action Failed",
-          "Unable to perform the requested action",
-        ),
-      );
-    },
-  });
+  const { mutate: actionOnJobs } = useJobAction();
 
   const debouncedActionOnJobs = useMemo(
     () => debounce(actionOnJobs, 300),
@@ -208,6 +166,16 @@ const JobsManager: FunctionComponent<JobsManagerProps> = ({
       size="lg"
       overlayProps={{ opacity: 0.35, blur: 2 }}
     >
+      <Button
+        component={Link}
+        to="/activity/queue"
+        variant="default"
+        fullWidth
+        mih={44}
+        onClick={onClose}
+      >
+        Open the queue
+      </Button>
       {jobsLoading && (
         <Group justify="center" p="md">
           <Loader size="sm" />

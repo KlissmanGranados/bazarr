@@ -4,7 +4,6 @@ import {
   faClock,
   faCogs,
   faExclamationTriangle,
-  faFileExcel,
   faFilm,
   faLaptop,
   faPlay,
@@ -13,11 +12,15 @@ import { useBadges } from "@/apis/hooks";
 import { useEnabledStatus } from "@/apis/hooks/site";
 import App from "@/App";
 import { Lazy } from "@/components/async";
+import ActivityLayout from "@/pages/Activity/Layout";
+import ActivityQueueView from "@/pages/Activity/Queue";
 import Authentication from "@/pages/Authentication";
+import BlacklistLayout from "@/pages/Blacklist/Layout";
 import BlacklistMoviesView from "@/pages/Blacklist/Movies";
 import BlacklistSeriesView from "@/pages/Blacklist/Series";
 import Episodes from "@/pages/Episodes";
 import NotFound from "@/pages/errors/NotFound";
+import HistoryLayout from "@/pages/History/Layout";
 import MoviesHistoryView from "@/pages/History/Movies";
 import SeriesHistoryView from "@/pages/History/Series";
 import MovieView from "@/pages/Movies";
@@ -79,6 +82,23 @@ const flowRedirects = (
   ],
 });
 
+// Old addresses of the pages that live under Activity now.
+const movedToActivity = (path: string, pages: string[]): CustomRouteObject => ({
+  path,
+  hidden: true,
+  children: [
+    {
+      index: true,
+      element: <Navigate to={`/activity/${path}`} replace></Navigate>,
+    },
+    ...pages.map((page) => ({
+      path: page,
+      hidden: true,
+      element: <Navigate to={`/activity/${path}/${page}`} replace></Navigate>,
+    })),
+  ],
+});
+
 const useRoutes = (): CustomRouteObject[] => {
   const { data } = useBadges();
   const { sonarr, radarr } = useEnabledStatus();
@@ -129,33 +149,90 @@ const useRoutes = (): CustomRouteObject[] => {
           },
           {
             icon: faClock,
-            name: "History",
-            path: "history",
-            hidden: !sonarr && !radarr,
+            name: "Activity",
+            path: "activity",
+            element: <ActivityLayout></ActivityLayout>,
             children: [
               {
-                path: "series",
-                name: "Episodes",
-                hidden: !sonarr,
-                element: <SeriesHistoryView></SeriesHistoryView>,
+                index: true,
+                element: <Navigate to="queue" replace></Navigate>,
               },
               {
-                path: "movies",
-                name: "Movies",
-                hidden: !radarr,
-                element: <MoviesHistoryView></MoviesHistoryView>,
+                path: "queue",
+                name: "Queue",
+                element: <ActivityQueueView></ActivityQueueView>,
               },
               {
-                path: "stats",
-                name: "Statistics",
-                element: (
-                  <Lazy>
-                    <HistoryStats></HistoryStats>
-                  </Lazy>
-                ),
+                path: "history",
+                name: "History",
+                hidden: !sonarr && !radarr,
+                element: <HistoryLayout></HistoryLayout>,
+                children: [
+                  {
+                    index: true,
+                    element: (
+                      <Navigate
+                        to={sonarr ? "series" : "movies"}
+                        replace
+                      ></Navigate>
+                    ),
+                  },
+                  {
+                    path: "series",
+                    name: "Episodes",
+                    hidden: true,
+                    element: <SeriesHistoryView></SeriesHistoryView>,
+                  },
+                  {
+                    path: "movies",
+                    name: "Movies",
+                    hidden: true,
+                    element: <MoviesHistoryView></MoviesHistoryView>,
+                  },
+                  {
+                    path: "stats",
+                    name: "Statistics",
+                    hidden: true,
+                    element: (
+                      <Lazy>
+                        <HistoryStats></HistoryStats>
+                      </Lazy>
+                    ),
+                  },
+                ],
+              },
+              {
+                path: "blacklist",
+                name: "Blacklist",
+                hidden: !sonarr && !radarr,
+                element: <BlacklistLayout></BlacklistLayout>,
+                children: [
+                  {
+                    index: true,
+                    element: (
+                      <Navigate
+                        to={sonarr ? "series" : "movies"}
+                        replace
+                      ></Navigate>
+                    ),
+                  },
+                  {
+                    path: "series",
+                    name: "Episodes",
+                    hidden: true,
+                    element: <BlacklistSeriesView></BlacklistSeriesView>,
+                  },
+                  {
+                    path: "movies",
+                    name: "Movies",
+                    hidden: true,
+                    element: <BlacklistMoviesView></BlacklistMoviesView>,
+                  },
+                ],
               },
             ],
           },
+          movedToActivity("history", ["series", "movies", "stats"]),
           {
             icon: faExclamationTriangle,
             name: "Wanted",
@@ -178,26 +255,7 @@ const useRoutes = (): CustomRouteObject[] => {
               },
             ],
           },
-          {
-            icon: faFileExcel,
-            name: "Blacklist",
-            path: "blacklist",
-            hidden: !sonarr && !radarr,
-            children: [
-              {
-                path: "series",
-                name: "Episodes",
-                hidden: !sonarr,
-                element: <BlacklistSeriesView></BlacklistSeriesView>,
-              },
-              {
-                path: "movies",
-                name: "Movies",
-                hidden: !radarr,
-                element: <BlacklistMoviesView></BlacklistMoviesView>,
-              },
-            ],
-          },
+          movedToActivity("blacklist", ["series", "movies"]),
           {
             icon: faCogs,
             name: "Settings",

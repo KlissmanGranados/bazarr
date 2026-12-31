@@ -114,6 +114,12 @@ class Job:
         """
         return self.job_id == other.job_id
 
+    def event_payload(self, **fields) -> dict:
+        """
+        Payload of a "jobs" socket event: the job id, its queue lane and subtitle flow step, plus the given fields.
+        """
+        return {"job_id": self.job_id, "queue_lane": self.queue_lane, "flow_step": self.flow_step, **fields}
+
     @property
     def is_sync(self) -> bool:
         """
@@ -230,26 +236,25 @@ class JobsQueue:
             with self._job_id_lock:
                 new_job_id = self.current_job_id = self.current_job_id + 1
 
-            self.jobs_pending_queue.append(
-                Job(job_id=new_job_id,
-                    job_name=job_name,
-                    module=module,
-                    func=func,
-                    args=args,
-                    kwargs=kwargs,
-                    is_progress=is_progress,
-                    is_signalr=is_signalr,
-                    progress_max=progress_max,
-                    is_cancellable=is_cancellable,
-                    queue_lane=queue_lane,
-                    media_key=media_key,
-                    flow_step=flow_step,
-                    wait_for_sync=wait_for_sync)
-            )
+            new_job = Job(job_id=new_job_id,
+                          job_name=job_name,
+                          module=module,
+                          func=func,
+                          args=args,
+                          kwargs=kwargs,
+                          is_progress=is_progress,
+                          is_signalr=is_signalr,
+                          progress_max=progress_max,
+                          is_cancellable=is_cancellable,
+                          queue_lane=queue_lane,
+                          media_key=media_key,
+                          flow_step=flow_step,
+                          wait_for_sync=wait_for_sync)
+            self.jobs_pending_queue.append(new_job)
 
         logging.debug(f"Task {job_name} ({new_job_id}) added to queue")
-        event_stream(type='jobs', action='update', payload={"job_id": new_job_id, "progress_value": None,
-                                                            "status": "pending"})
+        event_stream(type='jobs', action='update',
+                     payload=new_job.event_payload(progress_value=None, status="pending"))
         return new_job_id
 
     def _has_active_media_key(self, media_key, exclude_running_job_id: int = None) -> bool:
@@ -323,7 +328,7 @@ class JobsQueue:
         for job in queues:
             if job.job_id == job_id:
                 job.job_name = new_job_name
-                event_stream(type='jobs', action='update', payload={"job_id": job.job_id})
+                event_stream(type='jobs', action='update', payload=job.event_payload())
                 return True
         return False
 
@@ -389,7 +394,7 @@ class JobsQueue:
         :return: Dictionary containing the payload for the event stream.
         :rtype: dict
         """
-        payload = {"job_id": job.job_id, "status": job.status}
+        payload = job.event_payload(status=job.status)
         progress_max_updated = False
 
         if progress_value:
@@ -425,7 +430,7 @@ class JobsQueue:
         for job in list(self.jobs_running_queue):
             if job.job_id == job_id:
                 job.is_progress = is_progress
-                event_stream(type='jobs', action='update', payload={"job_id": job.job_id})
+                event_stream(type='jobs', action='update', payload=job.event_payload())
                 return True
         return False
 
@@ -556,7 +561,7 @@ class JobsQueue:
                         return False
                     logging.debug(f"Task {job.job_name} ({job.job_id}) moved to {move_destination} of the pending "
                                   f"queue")
-                    event_stream(type='jobs', action='update', payload={"job_id": job.job_id})
+                    event_stream(type='jobs', action='update', payload=job.event_payload())
                     return True
         return False
 
@@ -823,7 +828,7 @@ class JobsQueue:
                     self.jobs_running_queue.append(job)
 
             # sending event to update the status of progress jobs
-            payload = {"job_id": job.job_id, "status": job.status}
+            payload = job.event_payload(status=job.status)
             if job.is_progress:
                 payload["progress_value"] = None
                 payload["progress_max"] = job.progress_max
@@ -867,11 +872,10 @@ class JobsQueue:
             try:
                 # Send a complete event payload with status and progress_value
                 # progress_value being None forces frontend to fetch a full job payload
-                payload = {
-                    "job_id": job.job_id,
-                    "status": job.status,  # 'completed', 'canceled' or 'failed'
-                    "progress_value": None  # Trigger frontend API call to update the whole job payload
-                }
+                payload = job.event_payload(
+                    status=job.status,  # 'completed', 'canceled' or 'failed'
+                    progress_value=None,  # Trigger frontend API call to update the whole job payload
+                )
                 event_stream(type='jobs', action='update', payload=payload)
             except Exception as e:
                 logging.exception(f"Exception raised while sending event: {e}")

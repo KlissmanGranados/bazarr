@@ -1,0 +1,41 @@
+.lanes {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: var(--mantine-spacing-md);
+
+  @include mantine.larger-than(mantine.$mantine-breakpoint-sm) {
+    flex-flow: row wrap;
+    align-items: flex-start;
+  }
+}
+
+.lane {
+  min-width: 0;
+
+  @include mantine.larger-than(mantine.$mantine-breakpoint-sm) {
+    flex: 1 1 16rem;
+  }
+}
+
+.name {
+  overflow-wrap: anywhere;
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--mantine-spacing-xs);
+
+  @include mantine.phone {
+    flex-direction: column;
+  }
+}
+
+.action {
+  @include mantine.phone {
+    width: 100%;
+    height: auto;
+    min-height: mantine.rem(44);
+  }
+}

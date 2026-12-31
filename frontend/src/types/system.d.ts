@@ -28,6 +28,10 @@ declare namespace System {
     progress_max: number;
     progress_message: string;
     duration: number;
+    /** Queue lane of the job, null when it has none. */
+    queue_lane: string | null;
+    /** Subtitle flow step the job is working on, null outside the flow. */
+    flow_step: string | null;
   }
 
   interface Status {

@@ -59,6 +59,61 @@ export const useSystemJobs = () =>
     },
   });
 
+const jobsKey = [QueryKeys.System, QueryKeys.Jobs];
+
+/** Removes a job that is waiting in the queue. */
+export const useDeleteJob = () => {
+  const client = useQueryClient();
+  return useMutation({
+    mutationKey: [...jobsKey, "delete"],
+    mutationFn: (id: number) => api.system.deleteJobs(id),
+    onSuccess: () => {
+      void client.invalidateQueries({ queryKey: jobsKey });
+      showNotification(
+        notification.success(
+          "Job Canceled",
+          "The job has been removed from the queue",
+        ),
+      );
+    },
+    onError: () => {
+      showNotification(
+        notification.error("Cancel Failed", "Unable to cancel the job"),
+      );
+    },
+  });
+};
+
+const jobActionLabels: Record<string, string> = {
+  move_top: "Moved to top",
+  move_bottom: "Moved to bottom",
+  force_start: "Force started",
+  cancel: "Cancellation requested",
+};
+
+/** Moves, force starts or cancels a job. */
+export const useJobAction = () => {
+  const client = useQueryClient();
+  return useMutation({
+    mutationKey: [...jobsKey, "action"],
+    mutationFn: (param: { id: number; action: string }) =>
+      api.system.actionOnJobs(param.id, param.action),
+    onSuccess: (_, variables) => {
+      void client.invalidateQueries({ queryKey: jobsKey });
+      const label = jobActionLabels[variables.action] || "Action completed";
+      showNotification(notification.success("Job Updated", label));
+    },
+    onError: () => {
+      showNotification(
+        notification.error(
+          "Action Failed",
+          "Unable to perform the requested action",
+        ),
+      );
+    },
+  });
+};
+
 export const useSettingsMutation = (options?: { silent?: boolean }) => {
   const client = useQueryClient();
   const silent = options?.silent ?? false;
