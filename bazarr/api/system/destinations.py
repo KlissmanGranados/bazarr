@@ -82,7 +82,7 @@ class DestinationTest(Resource):
             repository.validate_destination(body.get('kind'), body.get('config'), [event_id])
         except ValueError as error:
             return {'message': str(error)}, 400
-        failure = send_test(body['kind'], body['config'], event_id)
+        failure = ADAPTERS[body['kind']].unavailable() or send_test(body['kind'], body['config'], event_id)
         if failure:
             return {'message': failure}, 502
         return '', 204

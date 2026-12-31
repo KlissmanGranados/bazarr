@@ -84,7 +84,8 @@ def server(tmp_path, monkeypatch, memory_session):
         auth = kwargs.get("auth")
         header = kwargs["headers"].get("Authorization")
         if auth:
-            header = "Basic " + base64.b64encode(":".join(auth).encode("latin-1")).decode()
+            pair = b":".join(part if isinstance(part, bytes) else part.encode("latin-1") for part in auth)
+            header = "Basic " + base64.b64encode(pair).decode()
         calls.append(("webhook", f"{parts.scheme}://{parts.netloc}{parts.path}",
                       tuple(sorted((k, v[0]) for k, v in parse_qs(parts.query, keep_blank_values=True).items())),
                       header, kwargs["headers"]["User-Agent"]))
@@ -696,4 +697,4 @@ def test_testing_jellyfin_without_a_saved_connection_says_so(server, monkeypatch
     response = send_test(api_client, api_key, "jellyfin")
 
     assert response.status_code == 502
-    assert "not configured" in response.get_json()["message"]
+    assert response.get_json() == {"message": "Jellyfin is not configured"}

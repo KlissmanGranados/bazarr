@@ -33,6 +33,10 @@ class Adapter:
     media_server = False  # media-server and scan kinds only receive subtitle file events
     single = False  # at most one destination of this kind
 
+    def unavailable(self) -> str | None:
+        """Why a test cannot even be tried, or None when it can."""
+        return None
+
     def applies(self, event_id: str) -> bool:
         return not self.media_server or EVENTS[event_id].media_server
 
@@ -203,7 +207,8 @@ def _send_media_query(config: dict, event: Event) -> None:
     from utilities.autopulse_webhook import _make_webhook_request
 
     headers = {'User-Agent': os.environ.get('SZ_USER_AGENT', 'Bazarr'), **(config.get('headers') or {})}
-    response = _make_webhook_request(f"{config['url']}?{urlencode(_media_query_parameters(event))}", None, headers)
+    response = _make_webhook_request(f"{config['url']}?{urlencode(_media_query_parameters(event))}",
+                                     _basic_credentials(headers), headers)
     if not 200 <= response.status_code < 300:
         raise requests.HTTPError(f'HTTP {response.status_code}', response=response)
 
@@ -216,6 +221,18 @@ def basic_authorization(username: str, password: str) -> str:
     except UnicodeEncodeError:
         encoded = credentials.encode('utf-8')
     return f'Basic {base64.b64encode(encoded).decode()}'
+
+
+def _basic_credentials(headers: dict) -> tuple[bytes, bytes] | None:
+    """The username and password of a Basic header. Passed to requests, they win over those written in the URL."""
+    scheme, _, encoded = headers.get('Authorization', '').partition(' ')
+    if scheme != 'Basic':
+        return None
+    try:
+        username, separator, password = base64.b64decode(encoded, validate=True).partition(b':')
+    except ValueError:
+        return None
+    return (username, password) if separator else None
 
 
 def _media_record(event: Event):
@@ -252,6 +269,9 @@ class MediaServerAdapter(Adapter):
 
 class PlexAdapter(MediaServerAdapter):
     kind = 'plex'
+
+    def unavailable(self):
+        return None if settings.general.use_plex else 'Plex is not connected'
 
     def send(self, config, event):
         if not settings.general.use_plex:
@@ -292,6 +312,11 @@ class PlexAdapter(MediaServerAdapter):
 class JellyfinAdapter(MediaServerAdapter):
     kind = 'jellyfin'
 
+    def unavailable(self):
+        if not settings.general.use_jellyfin:
+            return 'Jellyfin is not connected'
+        return None if settings.jellyfin.url and settings.jellyfin.apikey else 'Jellyfin is not configured'
+
     def send(self, config, event):
         if not settings.general.use_jellyfin:
             return
@@ -312,8 +337,6 @@ class JellyfinAdapter(MediaServerAdapter):
     def test(self, config, event):
         from jellyfin.operations import jellyfin_server_info
 
-        if not (settings.jellyfin.url and settings.jellyfin.apikey):
-            raise DeliveryError('Jellyfin is not configured')
         jellyfin_server_info()
 
     def endpoint(self, config):

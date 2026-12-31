@@ -56,7 +56,8 @@ def delete_subtitles(media_type, language, forced, hi, media_path, subtitles_pat
                                     reversed_subtitles_path=prr(subtitles_path),
                                     hearing_impaired=None)
 
-    event_fields = {'video_path': pr(media_path), 'subtitle_path': pr(subtitles_path), 'message': result.message,
+    # callers pass the local video path already, and mapping it again would repeat the local folder
+    event_fields = {'video_path': media_path, 'subtitle_path': pr(subtitles_path), 'message': result.message,
                     'language': language_log.split(':')[0], 'hi': language_log.endswith(':hi'),
                     'forced': language_log.endswith(':forced')}
 
