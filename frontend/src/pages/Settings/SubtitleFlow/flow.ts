@@ -364,15 +364,38 @@ const backupText = (names: string[]) => {
 
 /** What the Generate from audio step does, in one line. */
 export const audioIntro = (config: FlowConfig) => {
-  const [name, ...backups] = config.audioEngines.map((engine) =>
-    t(audioEngineNames[engine] ?? engine),
-  );
+  const [name, ...backups] = config.audioEngines
+    .filter((engine) => !missingAudioSettings(config, engine))
+    .map((engine) => t(audioEngineNames[engine] ?? engine));
+  if (name === undefined) {
+    return t(
+      "No audio engine is ready. Generating from audio will be skipped.",
+    );
+  }
   return (
     t(
       "When the steps before it find no subtitle, {{name}} writes down what is said in the video.",
       { name },
     ) + backupText(backups)
   );
+};
+
+/** Where the flow looks for a subtitle to translate from. */
+export const sourcePlaces = (config: FlowConfig, source: string) => {
+  const { existing, search } = config.enabled;
+  if (source === ANY_LANGUAGE) {
+    return existing
+      ? t("Only if you already have it: on disk or inside the video")
+      : t("Not used: Existing subtitles is off");
+  }
+  if (existing) {
+    return search
+      ? t("Looked for on disk, inside the video and online")
+      : t("Looked for on disk and inside the video. Search online is off.");
+  }
+  return search
+    ? t("Looked for online. Existing subtitles is off.")
+    : t("Not used: Existing subtitles and Search online are off");
 };
 
 /** What the Translate step does, in one line. */

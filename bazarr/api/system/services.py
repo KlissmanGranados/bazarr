@@ -37,6 +37,7 @@ class SystemServices(Resource):
     def get(self):
         """List the services the subtitle flow depends on and whether they can be used"""
         # Imported here: importing the subtitles package loads the whole subtitle stack
+        from subtitles.tools import antigravity_cli
         from subtitles.tools.translate.core.translator_utils import format_provider_display_name
         from subtitles.tools.translate.main import resolve_translator_chain
 
@@ -54,5 +55,11 @@ class SystemServices(Resource):
 
         if settings.flow.audio_enabled:
             rows.extend(_row('audio', *AUDIO_ENGINES[engine], states) for engine in settings.whisperai.engines)
+
+        # Without its command, Antigravity is skipped before any failure can be recorded
+        if not antigravity_cli.find_binary():
+            for row in rows:
+                if row['name'] == 'antigravity' and row['status'] == 'ok':
+                    row.update(status='unavailable', reason='The agy command is not installed')
 
         return {'data': rows}

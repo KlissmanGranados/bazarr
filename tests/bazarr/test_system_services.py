@@ -22,6 +22,7 @@ def state(monkeypatch):
     monkeypatch.setattr(settings.flow, "audio_enabled", False)
     monkeypatch.setattr(settings.translator, "translator_type", "libretranslate")
     monkeypatch.setattr(settings.whisperai, "engines", ["local"])
+    monkeypatch.setattr("subtitles.tools.antigravity_cli.find_binary", lambda: "/usr/local/bin/agy")
 
 
 @pytest.fixture
@@ -117,6 +118,16 @@ def test_backup_services_are_listed_in_the_order_they_are_tried(call, monkeypatc
 
     assert [(service["name"], service["status"]) for service in rows(call)] == [
         ("libretranslate", "ok"), ("gemini", "ok"), ("groq", "ok"), ("whisperai", "unavailable")]
+
+
+def test_antigravity_without_its_command_is_unavailable(call, monkeypatch):
+    monkeypatch.setattr("subtitles.tools.antigravity_cli.find_binary", lambda: None)
+    monkeypatch.setattr(settings.flow, "audio_enabled", True)
+    monkeypatch.setattr(settings.whisperai, "engines", ["antigravity", "local"])
+
+    assert rows(call) == [
+        row("audio", "antigravity", "Antigravity", "unavailable", "The agy command is not installed"),
+        row("audio", "whisperai", "Local Whisper")]
 
 
 def test_step_off_hides_an_unavailable_service(call):

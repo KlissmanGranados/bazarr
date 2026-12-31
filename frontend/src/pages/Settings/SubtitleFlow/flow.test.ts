@@ -7,6 +7,7 @@ import {
   flowGroups,
   normalizeOrder,
   shapeOf,
+  sourcePlaces,
   translateIntro,
   validateFlow,
 } from "./flow";
@@ -317,12 +318,44 @@ describe("file name examples", () => {
 });
 
 describe("the line that explains a step", () => {
+  it("leaves out the audio engines that cannot run", () => {
+    expect(audioIntro({ ...base, audioEngines: ["groq", "local"] })).toBe(
+      "When the steps before it find no subtitle, Local Whisper writes down what is said in the video.",
+    );
+    expect(audioIntro({ ...base, whisperEndpoint: "" })).toBe(
+      "No audio engine is ready. Generating from audio will be skipped.",
+    );
+  });
+
+  it.each([
+    [true, true, "Looked for on disk, inside the video and online"],
+    [
+      true,
+      false,
+      "Looked for on disk and inside the video. Search online is off.",
+    ],
+    [false, true, "Looked for online. Existing subtitles is off."],
+    [false, false, "Not used: Existing subtitles and Search online are off"],
+  ])("says where a source is looked for (%s, %s)", (existing, search, text) => {
+    const enabled = { ...base.enabled, existing, search };
+    expect(sourcePlaces({ ...base, enabled }, "en")).toBe(text);
+    expect(sourcePlaces({ ...base, enabled }, "auto")).toBe(
+      existing
+        ? "Only if you already have it: on disk or inside the video"
+        : "Not used: Existing subtitles is off",
+    );
+  });
+
   it("names the first service, its backups and the languages", () => {
     expect(translateIntro(base)).toBe(
       "If Spanish is missing, it starts from a subtitle in English. Gemini translates it. If it fails, Google Translate takes over.",
     );
     expect(
-      audioIntro({ ...base, audioEngines: ["antigravity", "local", "groq"] }),
+      audioIntro({
+        ...base,
+        audioEngines: ["antigravity", "local", "groq"],
+        groqApiKey: "k",
+      }),
     ).toBe(
       "When the steps before it find no subtitle, Antigravity writes down what is said in the video. If it fails, these take over in order: Local Whisper and Groq.",
     );

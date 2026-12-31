@@ -13,7 +13,13 @@ import {
 import { faArrowUp, faPlus, faTrash } from "@fortawesome/free-solid-svg-icons";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import { useLanguages } from "@/apis/hooks";
-import { ANY_LANGUAGE, moveItem, pairSources, splitPair } from "./flow";
+import {
+  ANY_LANGUAGE,
+  moveItem,
+  pairSources,
+  sourcePlaces,
+  splitPair,
+} from "./flow";
 import { useFlowConfig } from "./useFlowConfig";
 import { useStaged } from "./useFlowSettings";
 import styles from "./SubtitleFlow.module.scss";
@@ -40,6 +46,7 @@ const Goal: FunctionComponent<GoalProps> = ({
   onChange,
 }) => {
   const { t } = useTranslation();
+  const config = useFlowConfig();
   const languages = useLanguageOptions();
   const [candidate, setCandidate] = useState<string | null>(null);
   const options = [
@@ -74,11 +81,7 @@ const Goal: FunctionComponent<GoalProps> = ({
               <Stack gap={0}>
                 <Text size="sm">{labelOf(source)}</Text>
                 <Text size="sm" c="dimmed">
-                  {source === ANY_LANGUAGE
-                    ? t(
-                        "Only if you already have it: on disk or inside the video",
-                      )
-                    : t("Looked for on disk, inside the video and online")}
+                  {sourcePlaces(config, source)}
                 </Text>
               </Stack>
             </Group>
