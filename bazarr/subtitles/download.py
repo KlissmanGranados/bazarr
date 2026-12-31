@@ -210,13 +210,18 @@ def generate_subtitles(path, languages, audio_language, sceneName, title, media_
 
 
 def _mark_working_providers(pool, providers, language=None) -> None:
-    """End the outage of the providers that just answered a search without being discarded for an error."""
+    """End the outage of the providers that just answered a search without being discarded for an error.
+
+    A provider the pool skipped (wrong kind of video, nothing left to search) was not asked: the pool creates a
+    provider only when it queries it, and drops it while it is throttled.
+    """
     discarded = getattr(pool, 'discarded_providers', None) or set()
+    asked = getattr(pool, 'initialized_providers', None) or {}
     for name in services.in_outage('provider'):
         # A provider that does not support the language was not asked
         supported = name in provider_registry.names() and provider_registry[name].languages
-        if name in providers and name not in discarded and (not supported or language is None
-                                                            or language in supported):
+        if name in providers and name in asked and name not in discarded and (
+                not supported or language is None or language in supported):
             services.mark_available('provider', name)
 
 

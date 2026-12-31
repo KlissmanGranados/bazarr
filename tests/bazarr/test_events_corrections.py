@@ -53,10 +53,35 @@ def test_a_provider_outage_ends_when_it_answers_without_an_error(provider, emitt
     provider.expire()
     assert services.unavailable() == []  # an expired wait neither announces nor ends the outage
     if answered:
-        download._mark_working_providers(SimpleNamespace(discarded_providers=discarded), ["prov"])
+        pool = SimpleNamespace(discarded_providers=discarded, initialized_providers={"prov": object()})
+        download._mark_working_providers(pool, ["prov"])
     provider.outage()
 
     assert [e.name for e in emitted] == ["service.unavailable"] * announced
+
+
+@pytest.mark.parametrize("case", ["episode_only_provider_for_a_movie", "video_already_has_the_language"])
+def test_a_search_that_did_not_ask_the_provider_does_not_end_its_outage(emitted, case):
+    from subliminal.video import Movie
+    from subliminal_patch.core import SZProviderPool
+    from subliminal_patch.core_persistent import download_best_subtitles
+    from subtitles import download
+
+    name, video, language = "tvsubtitles", Movie("/m/Film.2019.mkv", "Film", year=2019), Language("eng")
+    if case == "video_already_has_the_language":
+        name = "opensubtitlescom"
+        video.subtitle_languages = {language}
+    services.mark_unavailable("provider", name, "throttled")
+    services.mark_expired("provider", name)
+    pool = SZProviderPool(providers=[name], provider_configs={})
+
+    download_best_subtitles({video}, {language}, pool)
+    assert not pool.initialized_providers  # the pool creates a provider only when it queries it
+    download._mark_working_providers(pool, [name], language)
+    services.mark_unavailable("provider", name, "throttled")  # still down the next time it is asked
+
+    assert services.in_outage("provider") == [name]
+    assert [event.name for event in emitted] == ["service.unavailable"]
 
 
 def test_a_provider_that_was_not_asked_for_the_language_has_not_answered(provider, emitted, monkeypatch):
@@ -70,7 +95,8 @@ def test_a_provider_that_was_not_asked_for_the_language_has_not_answered(provide
     provider.outage()
     provider.expire()
 
-    download._mark_working_providers(SimpleNamespace(discarded_providers=set()), ["prov"], Language("spa"))
+    pool = SimpleNamespace(discarded_providers=set(), initialized_providers={"prov": object()})
+    download._mark_working_providers(pool, ["prov"], Language("spa"))
     provider.outage()
 
     assert len(emitted) == 1
