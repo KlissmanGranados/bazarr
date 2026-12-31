@@ -72,6 +72,8 @@ const renderPage = (
       minimum_score: 90,
       minimum_score_movie: 70,
       use_whisper_fallback: true,
+      subzero_mods: ["common", "OCR_fixes"],
+      use_postprocessing: false,
       adaptive_searching: true,
       ...overrides.general,
     },
@@ -97,7 +99,12 @@ const renderPage = (
       ...overrides.whisperai,
     },
     flow: {
-      order: ["existing", "search", "translate", "audio"],
+      obtain_order: ["existing", "search", "audio"],
+      process_order: ["sync", "translate", "fixes"],
+      sync_enabled: true,
+      fixes_enabled: true,
+      sync_wait_for: [],
+      fixes_wait_for: [],
       existing_enabled: true,
       search_enabled: true,
       translate_enabled: true,
@@ -173,13 +180,29 @@ const save = async (mutate: Mock) => {
   return mutate.mock.calls[0][0] as Record<string, unknown>;
 };
 
-const sentences = () =>
-  summary()
-    .getAllByRole("listitem")
+const block = (name: "Obtain" | "Process") =>
+  within(summary().getByRole("region", { name: `${name} for Spanish` }));
+
+const lines = (name: "Obtain" | "Process") =>
+  block(name)
+    .queryAllByRole("listitem")
     .map((li) => li.textContent);
 
-const searchSentence =
-  "Search 2 providers (minimum score 90% for episodes, 70% for movies).";
+const group = (name: "Obtain" | "Process") =>
+  within(screen.getByRole("region", { name }));
+
+const sentences = {
+  existing: "Look for Spanish on disk and in embedded subtitles.",
+  search:
+    "Search 2 providers online for Spanish (minimum score 90% for episodes, 70% for movies).",
+  rounds:
+    "Second round, only if the first finds no Spanish: the same again, accepting English to translate from.",
+  audio: "Generate from audio with Whisper at http://asr:9000.",
+  sync: "Sync the timing of the source subtitle, before Translate (downloads below the score threshold, and always subtitles generated from audio).",
+  translate:
+    "Translate into Spanish from English with Google Translate, only if Spanish is still missing. If it fails, the flow of this subtitle ends there.",
+  fixes: "Apply 2 modifications to the translated file.",
+};
 
 describe("SettingsSubtitleFlowView", () => {
   beforeEach(() => {
@@ -187,24 +210,49 @@ describe("SettingsSubtitleFlowView", () => {
   });
 
   describe("step list", () => {
-    it("lists the steps in the stored order between the fixed ones", () => {
-      renderPage({
-        flow: { order: ["search", "existing", "audio", "translate"] },
-      });
+    it("shows Obtain and Process as groups with their steps numbered from 1", () => {
+      renderPage();
 
       expect(stepIds()).toEqual([
         "wanted",
-        "search",
         "existing",
+        "search",
         "audio",
+        "sync",
         "translate",
+        "fixes",
         "after",
         "when",
       ]);
-      expect(card("search").getByText("2")).toBeInTheDocument();
-      expect(
-        card("search").getByText("Search online", { selector: "p" }),
-      ).toBeInTheDocument();
+      for (const [name, ids] of [
+        ["Obtain", ["existing", "search", "audio"]],
+        ["Process", ["sync", "translate", "fixes"]],
+      ] as const) {
+        ids.forEach((id, index) => {
+          expect(
+            group(name).getByTestId(`flow-step-${id}`),
+          ).toBeInTheDocument();
+          expect(card(id).getByText(String(index + 1))).toBeInTheDocument();
+        });
+      }
+    });
+
+    it("lists each group in its stored order", () => {
+      renderPage({
+        flow: {
+          obtain_order: ["audio", "existing", "search"],
+          process_order: ["fixes", "translate", "sync"],
+        },
+      });
+
+      expect(stepIds().slice(1, 7)).toEqual([
+        "audio",
+        "existing",
+        "search",
+        "fixes",
+        "translate",
+        "sync",
+      ]);
     });
 
     it("summarizes what each part has configured", () => {
@@ -214,11 +262,18 @@ describe("SettingsSubtitleFlowView", () => {
       expect(
         card("translate").getByText("From English with Google Translate"),
       ).toBeInTheDocument();
+      expect(
+        card("sync").getByText("Adjusts the source subtitle, before Translate"),
+      ).toBeInTheDocument();
+      expect(card("fixes").getByText("2 modifications")).toBeInTheDocument();
+      expect(
+        card("after").getByText("File names, custom command off"),
+      ).toBeInTheDocument();
       // The summary of the step and the label of its switch.
       expect(card("audio").getAllByText("Off")).toHaveLength(2);
     });
 
-    it("moves a step down and stages the whole order", async () => {
+    it("moves a step inside its group and posts that group's order", async () => {
       const mutate = vitest.fn();
       renderPage({}, mutate);
 
@@ -226,83 +281,84 @@ describe("SettingsSubtitleFlowView", () => {
         screen.getByRole("button", { name: "Move Search online down" }),
       );
 
-      expect(stepIds().slice(1, 5)).toEqual([
-        "existing",
-        "translate",
-        "search",
-        "audio",
-      ]);
-      expect((await save(mutate))["settings-flow-order"]).toEqual([
-        "existing",
-        "translate",
-        "search",
-        "audio",
-      ]);
+      expect(stepIds().slice(1, 4)).toEqual(["existing", "audio", "search"]);
+      const sent = await save(mutate);
+      expect(sent).toEqual({
+        "settings-flow-obtain_order": ["existing", "audio", "search"],
+      });
     });
 
-    it("moves a step up and stages the whole order", async () => {
+    it("moves a Process step and posts only the Process order", async () => {
       const mutate = vitest.fn();
       renderPage({}, mutate);
 
       await userEvent.click(
-        screen.getByRole("button", { name: "Move Translate up" }),
+        screen.getByRole("button", { name: "Move Fixes up" }),
       );
 
-      expect((await save(mutate))["settings-flow-order"]).toEqual([
-        "existing",
-        "translate",
-        "search",
-        "audio",
-      ]);
+      expect(await save(mutate)).toEqual({
+        "settings-flow-process_order": ["sync", "fixes", "translate"],
+      });
     });
 
-    it("cannot move the first step up or the last one down", () => {
+    it.each([
+      "Move Existing subtitles up",
+      "Move Generate from audio down",
+      "Move Timing sync up",
+      "Move Fixes down",
+    ])("cannot take a step across groups with %s", (name) => {
       renderPage();
 
-      expect(
-        screen.getByRole("button", { name: "Move Existing subtitles up" }),
-      ).toBeDisabled();
-      expect(
-        screen.getByRole("button", { name: "Move Generate from audio down" }),
-      ).toBeDisabled();
+      expect(screen.getByRole("button", { name })).toBeDisabled();
     });
 
-    it("stages the enabled flag of a step", async () => {
+    it.each([
+      ["existing", "Existing subtitles"],
+      ["search", "Search online"],
+      ["audio", "Generate from audio"],
+      ["sync", "Timing sync"],
+      ["translate", "Translate"],
+      ["fixes", "Fixes"],
+    ])("switches the %s step off and on", async (step, name) => {
       const mutate = vitest.fn();
       renderPage({}, mutate);
 
-      await userEvent.click(
-        screen.getByRole("switch", { name: "Use Translate" }),
-      );
+      await flip(`Use ${name}`);
+      expect(card(step).getByText("Does not run")).toBeInTheDocument();
       const sent = await save(mutate);
 
-      expect(sent["settings-flow-translate_enabled"]).toBe(false);
+      expect(sent[`settings-flow-${step}_enabled`]).toBe(false);
+      expect(sent).not.toHaveProperty("settings-flow-order");
+      expect(sent).not.toHaveProperty("settings-subsync-use_subsync");
       expect(sent).not.toHaveProperty("settings-general-use_whisper_fallback");
+
+      await flip(`Use ${name}`);
+      expect(screen.getByRole("button", { name: /^Save/ })).toBeDisabled();
     });
 
-    it("stages only the flow key for the audio step", async () => {
+    it("posts the Obtain order along with an Obtain switch, so the group is validated", async () => {
       const mutate = vitest.fn();
       renderPage({}, mutate);
 
-      await userEvent.click(
-        screen.getByRole("switch", { name: "Use Generate from audio" }),
-      );
-      const sent = await save(mutate);
+      await flip("Use Search online");
 
-      expect(sent["settings-flow-audio_enabled"]).toBe(false);
-      expect(sent).not.toHaveProperty("settings-general-use_whisper_fallback");
+      expect(await save(mutate)).toEqual({
+        "settings-flow-search_enabled": false,
+        "settings-flow-obtain_order": ["existing", "search", "audio"],
+      });
     });
 
     it("says what each step waits for", () => {
-      renderPage({ flow: { audio_wait_for: ["search", "sync"] } });
+      renderPage({ flow: { audio_wait_for: ["search"] } });
 
       expect(card("existing").getByText("Runs first")).toBeInTheDocument();
       expect(card("search").getByText("Follows the order")).toBeInTheDocument();
       expect(
-        card("translate").getByText("Waits for Timing sync"),
+        card("audio").getByText("Waits for Search online"),
       ).toBeInTheDocument();
+      expect(card("sync").getByText("Starts after Obtain")).toBeInTheDocument();
       expect(
-        card("audio").getByText("Waits for Search online and Timing sync"),
+        card("translate").getByText("Waits for Timing sync"),
       ).toBeInTheDocument();
     });
 
@@ -313,7 +369,7 @@ describe("SettingsSubtitleFlowView", () => {
         screen.queryByRole("switch", { name: "Use subtitle flow" }),
       ).not.toBeInTheDocument();
       expect(screen.queryByText(/classic/i)).not.toBeInTheDocument();
-      expect(summary().getByText(searchSentence)).toBeInTheDocument();
+      expect(block("Obtain").getByText(sentences.search)).toBeInTheDocument();
     });
   });
 
@@ -322,45 +378,47 @@ describe("SettingsSubtitleFlowView", () => {
       editor().queryByRole("group", {
         name: "Do not start until these have finished",
       });
+    const options = () =>
+      within(waitGroup() as HTMLElement)
+        .getAllByRole("checkbox")
+        .map((box) => box.getAttribute("value"));
 
-    it("are hidden for the first enabled step", async () => {
+    it.each(["Existing subtitles", "Timing sync"])(
+      "are hidden for %s, the first step of its group",
+      async (name) => {
+        renderPage();
+
+        await open(name);
+
+        expect(waitGroup()).not.toBeInTheDocument();
+      },
+    );
+
+    it.each([
+      ["Existing subtitles", "Search online", "search"],
+      ["Timing sync", "Translate", "translate"],
+    ])(
+      "are hidden for whichever step becomes first when %s is off",
+      async (off, next, id) => {
+        renderPage();
+
+        await flip(`Use ${off}`);
+        await open(next);
+
+        expect(waitGroup()).not.toBeInTheDocument();
+        expect(card(id).queryByText(/^Waits for/)).not.toBeInTheDocument();
+      },
+    );
+
+    it.each([
+      ["Search online", ["existing", "audio"]],
+      ["Fixes", ["sync", "translate"]],
+    ])("offer %s only steps of its own group", async (name, ids) => {
       renderPage();
 
-      await open("Existing subtitles");
+      await open(name);
 
-      expect(waitGroup()).not.toBeInTheDocument();
-    });
-
-    it("are hidden for whichever step becomes first", async () => {
-      renderPage();
-
-      await userEvent.click(
-        screen.getByRole("switch", { name: "Use Existing subtitles" }),
-      );
-      await open("Search online");
-
-      expect(waitGroup()).not.toBeInTheDocument();
-      expect(card("search").getByText("Runs first")).toBeInTheDocument();
-    });
-
-    it("come back with the stored value once the step is no longer first", async () => {
-      const mutate = vitest.fn();
-      renderPage(
-        { flow: { order: ["translate", "existing", "search", "audio"] } },
-        mutate,
-      );
-
-      expect(card("translate").getByText("Runs first")).toBeInTheDocument();
-      await userEvent.click(
-        screen.getByRole("button", { name: "Move Translate down" }),
-      );
-
-      expect(
-        card("translate").getByText("Waits for Timing sync"),
-      ).toBeInTheDocument();
-      expect(await save(mutate)).not.toHaveProperty(
-        "settings-flow-translate_wait_for",
-      );
+      expect(options()).toEqual(ids);
     });
 
     it("stage the chosen list", async () => {
@@ -371,13 +429,11 @@ describe("SettingsSubtitleFlowView", () => {
       expect(
         editor().getByRole("checkbox", { name: "Timing sync" }),
       ).toBeChecked();
-      await userEvent.click(
-        editor().getByRole("checkbox", { name: "Search online" }),
-      );
+      await userEvent.click(editor().getByRole("checkbox", { name: "Fixes" }));
 
       expect((await save(mutate))["settings-flow-translate_wait_for"]).toEqual([
-        "search",
         "sync",
+        "fixes",
       ]);
     });
 
@@ -394,21 +450,67 @@ describe("SettingsSubtitleFlowView", () => {
         [],
       );
     });
+
+    it("drop stored steps of the other group", async () => {
+      const mutate = vitest.fn();
+      renderPage({ flow: { translate_wait_for: ["search", "sync"] } }, mutate);
+
+      expect(
+        card("translate").getByText("Waits for Timing sync"),
+      ).toBeInTheDocument();
+      await open("Translate");
+      await userEvent.click(editor().getByRole("checkbox", { name: "Fixes" }));
+
+      expect((await save(mutate))["settings-flow-translate_wait_for"]).toEqual([
+        "sync",
+        "fixes",
+      ]);
+    });
+
+    it("post the Obtain order with an Obtain dependency", async () => {
+      const mutate = vitest.fn();
+      renderPage({}, mutate);
+
+      await open("Generate from audio");
+      await userEvent.click(
+        editor().getByRole("checkbox", { name: "Search online" }),
+      );
+
+      expect(await save(mutate)).toEqual({
+        "settings-flow-audio_wait_for": ["search"],
+        "settings-flow-obtain_order": ["existing", "search", "audio"],
+      });
+    });
   });
 
   describe("overview", () => {
-    it("describes what happens for a missing language", () => {
+    it("describes the default flow as an Obtain and a Process block", () => {
       renderPage();
 
       expect(
         summary().getByText("For a missing Spanish subtitle"),
       ).toBeInTheDocument();
-      expect(sentences()).toEqual([
-        "Look on disk and embedded subtitles.",
-        searchSentence,
-        "Translate from English with Google Translate. Waits for a running or pending Timing sync of that subtitle.",
-        "Generate from audio with Whisper at http://asr:9000.",
+      expect(lines("Obtain")).toEqual([
+        sentences.existing,
+        sentences.search,
+        sentences.rounds,
+        sentences.audio,
       ]);
+      expect(lines("Process")).toEqual([
+        sentences.sync,
+        `${sentences.translate} Waits for Timing sync to finish.`,
+        sentences.fixes,
+      ]);
+      expect(
+        block("Obtain").getByText(
+          "Obtain ends at the first step that gets a subtitle.",
+        ),
+      ).toBeInTheDocument();
+      expect(
+        block("Process").getByText(
+          "Every step that is on runs, in this order.",
+        ),
+      ).toBeInTheDocument();
       expect(summary().getByText(/Save as \.es/)).toBeInTheDocument();
       expect(
         summary().getByText(
@@ -417,28 +519,103 @@ describe("SettingsSubtitleFlowView", () => {
       ).toBeInTheDocument();
     });
 
-    it("follows the effective order, not the configured one", () => {
+    it("says sync adjusts the translated file when it runs after Translate", () => {
       renderPage({
-        flow: { search_wait_for: ["translate"], translate_wait_for: [] },
+        flow: {
+          process_order: ["translate", "sync", "fixes"],
+          translate_wait_for: [],
+        },
       });
 
-      expect(sentences()[1]).toMatch(/^Translate /);
-      expect(sentences()[2]).toBe(
-        `${searchSentence} Waits for Translate to finish.`,
+      expect(lines("Process")[1]).toBe(
+        "Sync the timing of the translated file, after Translate (downloads below the score threshold, and always subtitles generated from audio).",
       );
+      expect(
+        card("sync").getByText("Adjusts the translated file, after Translate"),
+      ).toBeInTheDocument();
+    });
+
+    it("follows the effective order of each group", () => {
+      renderPage({
+        flow: { search_wait_for: ["audio"], translate_wait_for: ["fixes"] },
+      });
+
+      // Audio splits the steps around it, each side with its own rounds.
+      expect(lines("Obtain")).toEqual([
+        sentences.existing,
+        sentences.rounds,
+        sentences.audio,
+        `${sentences.search} Waits for Generate from audio to finish.`,
+        sentences.rounds,
+      ]);
+      expect(lines("Process")[1]).toBe(
+        "Apply 2 modifications to the source subtitle.",
+      );
+    });
+
+    it("has one round and no translation with Translate off", () => {
+      renderPage({ flow: { translate_enabled: false } });
+
+      expect(lines("Obtain")).toEqual([
+        sentences.existing,
+        sentences.search,
+        "Generate from audio with Whisper at http://asr:9000, kept only if the audio is in Spanish.",
+      ]);
+      expect(lines("Process")).toEqual([
+        "Sync the timing of the obtained subtitle (downloads below the score threshold, and always subtitles generated from audio).",
+        "Apply 2 modifications to the obtained subtitle.",
+      ]);
+    });
+
+    it("runs audio before both rounds when it is first", () => {
+      renderPage({ flow: { obtain_order: ["audio", "existing", "search"] } });
+
+      expect(lines("Obtain")).toEqual([
+        sentences.audio,
+        sentences.existing,
+        sentences.search,
+        sentences.rounds,
+      ]);
     });
 
     it("omits disabled steps and updates from staged values", async () => {
       renderPage();
 
+      await flip("Use Generate from audio");
+
+      expect(lines("Obtain")).toHaveLength(3);
+      expect(
+        summary().queryByText(/Generate from audio with/),
+      ).not.toBeInTheDocument();
+    });
+
+    it("counts the staged modifications", async () => {
+      renderPage();
+      await open("Fixes");
+      await toggle("Sub-Zero subtitle content modifications");
+      await flip("Remove Tags");
       await userEvent.click(
-        screen.getByRole("switch", { name: "Use Generate from audio" }),
+        screen.getByRole("button", { name: "Back to flow" }),
       );
 
-      expect(sentences()).toHaveLength(3);
+      expect(lines("Process")[2]).toBe(
+        "Apply 3 modifications to the translated file.",
+      );
+    });
+
+    it("says Process changes nothing when every step is off", () => {
+      renderPage({
+        flow: {
+          sync_enabled: false,
+          translate_enabled: false,
+          fixes_enabled: false,
+        },
+      });
+
+      expect(lines("Process")).toEqual([]);
       expect(
-        summary().queryByText(/Generate from audio/),
-      ).not.toBeInTheDocument();
+        block("Process").getByText("The subtitle is saved as it was obtained."),
+      ).toBeInTheDocument();
     });
 
     it("names Groq and the fallback", () => {
@@ -449,25 +626,6 @@ describe("SettingsSubtitleFlowView", () => {
           "Generate from audio with Groq (whisper-large-v3-turbo), falling back to Whisper at http://asr:9000.",
         ),
       ).toBeInTheDocument();
-    });
-  });
-
-  describe("waiting for sync", () => {
-    const note =
-      "Automatic sync is off: there is only something to wait for when a sync is running.";
-
-    it("notes next to the wait-for control that automatic sync is off", async () => {
-      renderPage({ subsync: { use_subsync: false } });
-      await open("Translate");
-
-      expect(editor().getByText(note)).toBeInTheDocument();
-    });
-
-    it("has no note when automatic sync is on", async () => {
-      renderPage();
-      await open("Translate");
-
-      expect(editor().queryByText(note)).not.toBeInTheDocument();
     });
   });
 
@@ -506,7 +664,7 @@ describe("SettingsSubtitleFlowView", () => {
       });
 
       expect(
-        summary().getByText("Save as .es (downloaded). Timing sync is on."),
+        summary().getByText("Save as .es (downloaded)."),
       ).toBeInTheDocument();
     });
 
@@ -515,12 +673,12 @@ describe("SettingsSubtitleFlowView", () => {
 
       expect(
         summary().getByText(
-          "Save as .es (downloaded), .Translated.es (translated) or .Whisper.<audio language> (generated). Timing sync is on.",
+          "Save as .es (downloaded), .Translated.es (translated) or .Whisper.<audio language> (generated).",
         ),
       ).toBeInTheDocument();
     });
 
-    it("says only the sync state when no step produces a file", () => {
+    it("says so when no step produces a file", () => {
       renderPage({
         flow: {
           search_enabled: false,
@@ -529,7 +687,9 @@ describe("SettingsSubtitleFlowView", () => {
         },
       });
 
-      expect(summary().getByText("Timing sync is on.")).toBeInTheDocument();
+      expect(
+        summary().getByText("No step produces a new file."),
+      ).toBeInTheDocument();
       expect(summary().queryByText(/Save as/)).not.toBeInTheDocument();
     });
   });
@@ -562,22 +722,42 @@ describe("SettingsSubtitleFlowView", () => {
 
     it("warns that saving is refused when two steps wait for each other", () => {
       renderPage({
-        flow: { translate_wait_for: ["audio"], audio_wait_for: ["translate"] },
+        flow: { translate_wait_for: ["fixes"], fixes_wait_for: ["translate"] },
       });
 
       const message =
-        "Translate and Generate from audio wait for each other. Saving will be refused.";
+        "Translate and Fixes wait for each other. Saving will be refused.";
       expectWarning("translate", message);
-      expectWarning("audio", message);
+      expectWarning("fixes", message);
       expect(summary().queryByText(/placed after it/)).not.toBeInTheDocument();
     });
 
-    it("does not warn about waiting for Timing sync when automatic sync is off", () => {
-      renderPage({ subsync: { use_subsync: false } });
+    it("has no dependency or Translate warning on a healthy flow", () => {
+      renderPage();
 
-      expect(
-        screen.queryByText(/waits for Timing sync, but/),
-      ).not.toBeInTheDocument();
+      expect(screen.queryByText(/wait for each other/)).not.toBeInTheDocument();
+      expect(screen.queryByText(/waits for/)).not.toBeInTheDocument();
+      expect(screen.queryByText(/Translate is off/)).not.toBeInTheDocument();
+    });
+
+    it("warns that there is no second round when Translate is off", () => {
+      renderPage({ flow: { translate_enabled: false } });
+
+      const message =
+        "Translate is off: there is no second round, so only a subtitle in the wanted language is used. Generate from audio helps only when the audio is in that language.";
+      expectWarning("translate", message);
+      expectWarning("audio", message);
+    });
+
+    it("leaves audio out of that warning when audio is off", () => {
+      renderPage({
+        flow: { translate_enabled: false, audio_enabled: false },
+      });
+
+      expectWarning(
+        "translate",
+        "Translate is off: there is no second round, so only a subtitle in the wanted language is used.",
+      );
     });
 
     it("warns when Groq is selected without a key", () => {
@@ -656,9 +836,9 @@ describe("SettingsSubtitleFlowView", () => {
       );
     });
 
-    it("walks the editors in list order and ends in the review", async () => {
+    it("walks the editors group by group and ends in the review", async () => {
       renderPage({
-        flow: { order: ["search", "existing", "translate", "audio"] },
+        flow: { obtain_order: ["search", "existing", "audio"] },
       });
       const title = () =>
         editor().getByRole("heading", { level: 3 }).textContent;
@@ -680,8 +860,10 @@ describe("SettingsSubtitleFlowView", () => {
       for (const name of [
         "Search online",
         "Existing subtitles",
-        "Translate",
         "Generate from audio",
+        "Timing sync",
+        "Translate",
+        "Fixes",
         "After saving",
         "When it runs",
       ]) {
@@ -954,7 +1136,7 @@ describe("SettingsSubtitleFlowView", () => {
 
       expect(
         screen.getByText(
-          /searches online, translates and, if enabled, generates from audio/,
+          /it obtains one \(on disk, online or from audio\) and then processes it/,
         ),
       ).toBeInTheDocument();
       expect(screen.getByRole("link", { name: "Scheduler" })).toHaveAttribute(
@@ -969,6 +1151,9 @@ describe("SettingsSubtitleFlowView", () => {
       ["existing", "Existing subtitles"],
       ["search", "Search online"],
       ["translate", "Translate"],
+      ["audio", "Generate from audio"],
+      ["sync", "Timing sync"],
+      ["fixes", "Fixes"],
       ["after", "After saving"],
       ["when", "When it runs"],
     ])("opens the %s step from the address", (step, name) => {
@@ -995,7 +1180,7 @@ describe("SettingsSubtitleFlowView", () => {
       expect(window.location.search).toBe("?step=search");
 
       await userEvent.click(screen.getByRole("button", { name: /^Next:/ }));
-      expect(window.location.search).toBe("?step=translate");
+      expect(window.location.search).toBe("?step=audio");
 
       await userEvent.click(
         screen.getByRole("button", { name: "Back to flow" }),
@@ -1109,9 +1294,9 @@ describe("SettingsSubtitleFlowView", () => {
       });
     });
 
-    it("sets subtitle modifications in After saving", async () => {
+    it("sets subtitle modifications in Fixes", async () => {
       const mutate = vitest.fn();
-      openAt("after");
+      openAt("fixes");
       renderPage({}, mutate);
 
       await toggle("Sub-Zero subtitle content modifications");
@@ -1122,17 +1307,55 @@ describe("SettingsSubtitleFlowView", () => {
       });
     });
 
-    it("sets timing sync in After saving", async () => {
+    it("sets timing sync and its thresholds in Timing sync", async () => {
       const mutate = vitest.fn();
-      openAt("after");
+      openAt("sync");
+      renderPage({}, mutate);
+
+      expect(
+        editor().getByText(/always synced, whatever the threshold/),
+      ).toBeInTheDocument();
+      await toggle("Timing sync");
+      await flip("Series Score Threshold For Audio Sync");
+      await flip("Movies Score Threshold For Audio Sync");
+
+      expect(await savedSettings(mutate)).toEqual({
+        "settings-subsync-use_subsync_threshold": true,
+        "settings-subsync-use_subsync_movie_threshold": true,
+      });
+    });
+
+    it("keeps the automatic sync switch with its own setting key", async () => {
+      const mutate = vitest.fn();
+      openAt("sync");
       renderPage({}, mutate);
 
       await toggle("Timing sync");
       await flip("Enable Automatic Subtitles Audio Synchronization");
 
-      expect(await savedSettings(mutate)).toMatchObject({
+      expect(await savedSettings(mutate)).toEqual({
         "settings-subsync-use_subsync": false,
       });
+    });
+
+    it("leaves only file naming and the command in After saving", () => {
+      openAt("after");
+      renderPage();
+
+      expect(
+        editor().getByRole("combobox", { name: "Subtitle Folder" }),
+      ).toBeInTheDocument();
+      expect(
+        editor().getByTestId("section-toggle-Custom post-processing"),
+      ).toBeInTheDocument();
+      expect(
+        editor().queryByTestId("section-toggle-Timing sync"),
+      ).not.toBeInTheDocument();
+      expect(
+        editor().queryByTestId(
+          "section-toggle-Sub-Zero subtitle content modifications",
+        ),
+      ).not.toBeInTheDocument();
     });
 
     it("keeps the post-processing command and its variables", async () => {
@@ -1189,20 +1412,27 @@ describe("SettingsSubtitleFlowView", () => {
       });
     });
 
-    it.each(["wanted", "existing", "search", "translate", "after", "when"])(
-      "shows no moved notice nor link to a removed page in %s",
-      (step) => {
-        openAt(step);
-        const { container } = renderPage();
+    it.each([
+      "wanted",
+      "existing",
+      "search",
+      "audio",
+      "sync",
+      "translate",
+      "fixes",
+      "after",
+      "when",
+    ])("shows no moved notice nor link to a removed page in %s", (step) => {
+      openAt(step);
+      const { container } = renderPage();
 
-        expect(container).not.toHaveTextContent(/Moved to|Subtitles →/);
-        expect(
-          container.querySelector(
-            'a[href^="/settings/providers"], a[href^="/settings/subtitles"]',
-          ),
-        ).toBeNull();
-      },
-    );
+      expect(container).not.toHaveTextContent(/Moved to|Subtitles →/);
+      expect(
+        container.querySelector(
+          'a[href^="/settings/providers"], a[href^="/settings/subtitles"]',
+        ),
+      ).toBeNull();
+    });
   });
 
   describe("onboarding anchors", () => {

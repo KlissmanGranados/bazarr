@@ -15,7 +15,8 @@ describe("Refused save", () => {
           translator: {},
           whisperai: {},
           flow: {
-            order: ["existing", "search", "translate", "audio"],
+            obtain_order: ["existing", "search", "audio"],
+            process_order: ["sync", "translate", "fixes"],
             existing_enabled: true,
             search_enabled: true,
           },
@@ -27,9 +28,12 @@ describe("Refused save", () => {
       http.post(
         "/api/system/settings",
         () =>
-          new HttpResponse("Subtitle flow: circular dependency", {
-            status: 406,
-          }),
+          new HttpResponse(
+            "Subtitle flow: circular dependency (Search -> Generate from audio -> Search)",
+            {
+              status: 406,
+            },
+          ),
       ),
     );
     notifications.clean();
@@ -41,7 +45,9 @@ describe("Refused save", () => {
     await userEvent.click(screen.getByRole("button", { name: /^Save/ }));
 
     expect(
-      await screen.findByText("Subtitle flow: circular dependency"),
+      await screen.findByText(
+        "Subtitle flow: circular dependency (Search -> Generate from audio -> Search)",
+      ),
     ).toBeInTheDocument();
     expect(screen.getAllByText("Save failed")).toHaveLength(1);
     expect(screen.queryByText(/Error 406/)).not.toBeInTheDocument();

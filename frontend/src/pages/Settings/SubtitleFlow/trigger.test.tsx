@@ -13,7 +13,7 @@ const setup = ({ used, oauth }: { used: boolean; oauth: boolean }) => {
         general: { theme: "auto", enabled_providers: [], use_plex: used },
         translator: {},
         whisperai: {},
-        flow: { order: ["existing", "search", "translate", "audio"] },
+        flow: { obtain_order: ["existing", "search", "audio"] },
         subsync: {},
       }),
     ),

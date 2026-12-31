@@ -95,6 +95,8 @@ describe("flow steps in the search", () => {
     ["audio", "Generate from audio", "audio"],
     ["whisper", "Generate from audio", "audio"],
     ["embedded", "Existing subtitles", "existing"],
+    ["subsync", "Timing sync", "sync"],
+    ["sub-zero", "Fixes", "fixes"],
   ])("offers the step for %s and opens it", async (query, name, step) => {
     const navigate = await renderSearch(query);
 
@@ -107,11 +109,16 @@ describe("flow steps in the search", () => {
     );
   });
 
-  it("still offers the pages it offered before", async () => {
-    await renderSearch("provid");
+  it.each(["provid", "servic", "translator", "audio engine", "health"])(
+    "offers System > Services for %s and opens it",
+    async (query) => {
+      const navigate = await renderSearch(query);
 
-    expect(
-      screen.getByRole("button", { name: /Providers.*System/, hidden: true }),
-    ).toBeInTheDocument();
-  });
+      await userEvent.click(
+        screen.getByRole("button", { name: /Services.*System/, hidden: true }),
+      );
+
+      expect(navigate).toHaveBeenCalledWith("/system/services");
+    },
+  );
 });

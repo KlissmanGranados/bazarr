@@ -60,10 +60,13 @@ import { useSettingValue } from "@/pages/Settings/utilities/hooks";
 import {
   afterText,
   firstStep,
+  flowGroups,
   FlowStep,
+  groupOf,
   normalizeDependencies,
   PartId,
   partNames,
+  shapeOf,
   whenText,
 } from "./flow";
 import PlaybackTrigger from "./PlaybackTrigger";
@@ -323,6 +326,30 @@ const AudioEditor: FunctionComponent = () => (
   </>
 );
 
+const SyncEditor: FunctionComponent = () => (
+  <>
+    <Message>
+      Subtitles downloaded with a score below the threshold are synced, and
+      subtitles generated from audio are always synced, whatever the threshold.
+      Embedded and already existing subtitles are not synced.
+    </Message>
+    <Message>
+      Placed before Translate, it adjusts the source subtitle; placed after it,
+      the translated file.
+    </Message>
+    <TimingSync />
+  </>
+);
+
+const FixesEditor: FunctionComponent = () => (
+  <>
+    <Message>
+      The order of the Process group decides which subtitle is fixed.
+    </Message>
+    <SubtitleModifications />
+  </>
+);
+
 const AfterEditor: FunctionComponent = () => {
   const config = useFlowConfig();
 
@@ -330,8 +357,6 @@ const AfterEditor: FunctionComponent = () => {
     <>
       <MantineText size="sm">{afterText(config)}</MantineText>
       <SubtitleFileOptions />
-      <TimingSync />
-      <SubtitleModifications />
       <CustomPostProcessing />
       <Section header="More settings" collapsible defaultCollapsed>
         <SubtitleFormatOptions />
@@ -352,9 +377,8 @@ const WhenEditor: FunctionComponent = () => {
         ></Check>
         <Message>
           When Bazarr indexes a newly imported episode or movie, it runs the
-          subtitle flow for the missing subtitles: it looks on disk and
-          embedded, searches online, translates and, if enabled, generates from
-          audio.
+          subtitle flow for the missing subtitles: it obtains one (on disk,
+          online or from audio) and then processes it.
         </Message>
       </Stack>
       <MantineText size="sm">{whenText(config)}</MantineText>
@@ -378,33 +402,27 @@ const WhenEditor: FunctionComponent = () => {
 const WaitForOptions: FunctionComponent<{ step: FlowStep }> = ({ step }) => {
   const config = useFlowConfig();
   const { waitFor } = useFlowSettings();
+  const group = groupOf(step);
 
-  if (step === firstStep(config)) {
+  if (step === firstStep(shapeOf(config, group))) {
     return null;
   }
-
-  const options = [
-    ...config.order.filter((id) => id !== step),
-    "sync" as const,
-  ];
 
   return (
     <Checkbox.Group
       label="Do not start until these have finished"
-      description="It only waits when that one is running or about to run for the same subtitle. With none selected, the step follows the order."
+      description="Only steps of the same group can be waited for. It applies to each subtitle: it waits only when that step is running or about to run for it. With none selected, the step follows the order."
       value={config.waitFor[step]}
-      onChange={(values) => waitFor[step].update(normalizeDependencies(values))}
+      onChange={(values) =>
+        waitFor[step].update(normalizeDependencies(values, flowGroups[group]))
+      }
     >
       <Stack gap="xs" mt="xs">
-        {options.map((id) => (
-          <Checkbox key={id} value={id} label={partNames[id]} />
-        ))}
-        {!config.syncEnabled && (
-          <Message>
-            Automatic sync is off: there is only something to wait for when a
-            sync is running.
-          </Message>
-        )}
+        {config.order[group]
+          .filter((id) => id !== step)
+          .map((id) => (
+            <Checkbox key={id} value={id} label={partNames[id]} />
+          ))}
       </Stack>
     </Checkbox.Group>
   );
@@ -445,8 +463,10 @@ export const PartEditor: FunctionComponent<{ part: PartId }> = ({ part }) => {
         <StepEditor step={part}>
           {part === "existing" && <ExistingEditor />}
           {part === "search" && <SearchEditor />}
-          {part === "translate" && <TranslateStep />}
           {part === "audio" && <AudioEditor />}
+          {part === "sync" && <SyncEditor />}
+          {part === "translate" && <TranslateStep />}
+          {part === "fixes" && <FixesEditor />}
         </StepEditor>
       );
   }

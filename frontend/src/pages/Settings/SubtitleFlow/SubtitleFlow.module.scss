@@ -1,3 +1,11 @@
+// A box of its own around each group of steps.
+.group {
+  background: light-dark(
+    var(--mantine-color-gray-0),
+    var(--mantine-color-dark-8)
+  );
+}
+
 .card[data-selected] {
   border-color: var(--mantine-primary-color-filled);
 }

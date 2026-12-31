@@ -2,15 +2,35 @@ import {
   buildLanguageSummary,
   effectiveOrder,
   FlowConfig,
+  flowGroups,
   normalizeOrder,
+  shapeOf,
   validateFlow,
 } from "./flow";
 
 const base: FlowConfig = {
-  order: ["existing", "search", "translate", "audio"],
-  enabled: { existing: true, search: true, translate: true, audio: true },
-  waitFor: { existing: [], search: [], translate: [], audio: [] },
-  syncEnabled: true,
+  order: {
+    obtain: ["existing", "search", "audio"],
+    process: ["sync", "translate", "fixes"],
+  },
+  enabled: {
+    existing: true,
+    search: true,
+    audio: true,
+    sync: true,
+    translate: true,
+    fixes: true,
+  },
+  waitFor: {
+    existing: [],
+    search: [],
+    audio: [],
+    sync: [],
+    translate: [],
+    fixes: [],
+  },
+  fixes: ["common"],
+  commandEnabled: false,
   wantedLanguages: [{ code: "es", name: "Spanish" }],
   embeddedEnabled: true,
   languageEquals: [],
@@ -40,20 +60,32 @@ const messages = (config: FlowConfig) =>
 
 const audioOff = { ...base.enabled, audio: false };
 
-describe("buildLanguageSummary", () => {
-  it("lists one sentence per enabled step", () => {
-    const lines = buildLanguageSummary(base, base.wantedLanguages[0]);
+const spanish = base.wantedLanguages[0];
 
-    expect(lines).toEqual([
-      "Look on disk and embedded subtitles.",
-      "Search 2 providers (minimum score 90% for episodes, 70% for movies).",
-      "Translate from English with Gemini → Google Translate.",
-      "Generate from audio with Whisper at http://asr:9000.",
-    ]);
+const shape = (
+  group: "obtain" | "process",
+  waitFor: Partial<FlowConfig["waitFor"]> = {},
+) => shapeOf({ ...base, waitFor: { ...base.waitFor, ...waitFor } }, group);
+
+describe("buildLanguageSummary", () => {
+  it("lists the two rounds and every Process step", () => {
+    expect(buildLanguageSummary(base, spanish)).toEqual({
+      obtain: [
+        "Look for Spanish on disk and in embedded subtitles.",
+        "Search 2 providers online for Spanish (minimum score 90% for episodes, 70% for movies).",
+        "Second round, only if the first finds no Spanish: the same again, accepting English to translate from.",
+        "Generate from audio with Whisper at http://asr:9000.",
+      ],
+      process: [
+        "Sync the timing of the source subtitle, before Translate (downloads below the score threshold, and always subtitles generated from audio).",
+        "Translate into Spanish from English with Gemini → Google Translate, only if Spanish is still missing. If it fails, the flow of this subtitle ends there.",
+        "Apply 1 modification to the translated file.",
+      ],
+    });
   });
 
   it("mentions equivalences, auto sources and omits disabled steps", () => {
-    const lines = buildLanguageSummary(
+    const { obtain } = buildLanguageSummary(
       {
         ...base,
         embeddedEnabled: false,
@@ -62,27 +94,23 @@ describe("buildLanguageSummary", () => {
         pairs: ["auto:es", "fr:es"],
         enabled: audioOff,
       },
-      base.wantedLanguages[0],
+      spanish,
     );
 
-    expect(lines[0]).toBe(
-      "Look on disk only, counting 1 language equivalence as the same language.",
-    );
-    expect(lines[1]).toBe("Search online: skipped, no provider is enabled.");
-    expect(lines[2]).toBe(
-      "Translate from French, or from any language already on disk, with Gemini → Google Translate.",
-    );
-    expect(lines).toHaveLength(3);
+    expect(obtain).toEqual([
+      "Look for Spanish on disk only, counting 1 language equivalence as the same language.",
+      "Search online: skipped, no provider is enabled.",
+      "Second round, only if the first finds no Spanish: the same again, accepting French or any language already on disk to translate from.",
+    ]);
   });
 
   it("names Groq and the local fallback in the audio line", () => {
     const groq = { ...base, whisperEngine: "groq" as const };
-    const lang = base.wantedLanguages[0];
-    expect(buildLanguageSummary(groq, lang)[3]).toBe(
+    expect(buildLanguageSummary(groq, spanish).obtain[3]).toBe(
       "Generate from audio with Groq (whisper-large-v3-turbo), falling back to Whisper at http://asr:9000.",
     );
     expect(
-      buildLanguageSummary({ ...groq, whisperEndpoint: "" }, lang)[3],
+      buildLanguageSummary({ ...groq, whisperEndpoint: "" }, spanish).obtain[3],
     ).toBe("Generate from audio with Groq (whisper-large-v3-turbo).");
   });
 
@@ -92,61 +120,58 @@ describe("buildLanguageSummary", () => {
       whisperEngine: "antigravity" as const,
       whisperEndpoint: "",
     };
-    expect(buildLanguageSummary(antigravity, base.wantedLanguages[0])[3]).toBe(
+    expect(buildLanguageSummary(antigravity, spanish).obtain[3]).toBe(
       "Generate from audio with Antigravity (gemini-helium-medium).",
     );
     expect(messages(antigravity)).toEqual([]);
   });
 
   it("skips translation when no pair targets the language", () => {
-    const lines = buildLanguageSummary(
+    const summary = buildLanguageSummary(
       { ...base, pairs: ["en:fr"] },
-      base.wantedLanguages[0],
+      spanish,
     );
 
-    expect(lines[2]).toBe("Translate: skipped, no pair targets Spanish.");
+    expect(summary.obtain).toHaveLength(3);
+    expect(summary.process[1]).toBe(
+      "Translate: skipped, no pair targets Spanish.",
+    );
+  });
+
+  it("skips fixes without a modification", () => {
+    expect(
+      buildLanguageSummary({ ...base, fixes: [] }, spanish).process[2],
+    ).toBe("Fixes: skipped, no modification is selected.");
   });
 });
 
 describe("effectiveOrder", () => {
-  it("drops unknown steps and appends the missing ones", () => {
-    expect(normalizeOrder(["audio", "nope", "audio"])).toEqual([
-      "audio",
-      "existing",
-      "search",
-      "translate",
-    ]);
+  it("drops unknown steps and appends the missing ones of a group", () => {
+    expect(
+      normalizeOrder(["audio", "nope", "sync", "audio"], flowGroups.obtain),
+    ).toEqual(["audio", "existing", "search"]);
   });
 
   it("runs a step after the enabled steps it waits for", () => {
-    expect(
-      effectiveOrder({
-        ...base,
-        waitFor: { ...base.waitFor, search: ["translate"] },
-      }),
-    ).toEqual(["existing", "translate", "search", "audio"]);
+    expect(effectiveOrder(shape("obtain", { search: ["audio"] }))).toEqual([
+      "existing",
+      "audio",
+      "search",
+    ]);
   });
 
   it("ignores what the first enabled step waits for", () => {
-    expect(
-      effectiveOrder({
-        ...base,
-        waitFor: { ...base.waitFor, existing: ["audio"] },
-      }),
-    ).toEqual(["existing", "search", "translate", "audio"]);
+    expect(effectiveOrder(shape("process", { sync: ["fixes"] }))).toEqual([
+      "sync",
+      "translate",
+      "fixes",
+    ]);
   });
 
   it("keeps the configured order for steps in a cycle", () => {
     expect(
-      effectiveOrder({
-        ...base,
-        waitFor: {
-          ...base.waitFor,
-          search: ["translate"],
-          translate: ["search"],
-        },
-      }),
-    ).toEqual(["existing", "audio", "search", "translate"]);
+      effectiveOrder(shape("obtain", { search: ["audio"], audio: ["search"] })),
+    ).toEqual(["existing", "search", "audio"]);
   });
 });
 
@@ -221,22 +246,25 @@ describe("validateFlow", () => {
         enabled: { ...base.enabled, translate: false },
         pairs: [],
       }),
-    ).toEqual([]);
+    ).toEqual([
+      "Translate is off: there is no second round, so only a subtitle in the wanted language is used. Generate from audio helps only when the audio is in that language.",
+    ]);
   });
 
   it("names every step of a longer circle", () => {
     expect(
       messages({
         ...base,
+        order: { ...base.order, process: ["sync", "translate", "fixes"] },
+        enabled: { ...base.enabled, existing: true },
         waitFor: {
           ...base.waitFor,
-          search: ["translate"],
-          translate: ["audio"],
+          search: ["audio"],
           audio: ["search"],
         },
       }),
     ).toEqual([
-      "Search online, Translate and Generate from audio wait for each other in a circle. Saving will be refused.",
+      "Search online and Generate from audio wait for each other. Saving will be refused.",
     ]);
   });
 

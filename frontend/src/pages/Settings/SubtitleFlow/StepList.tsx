@@ -7,12 +7,17 @@ import {
   Stack,
   Switch,
   Text,
+  Title,
   UnstyledButton,
 } from "@mantine/core";
 import { Message } from "@/pages/Settings/components";
 import {
+  FlowGroup,
   FlowStep,
   FlowWarning,
+  groupIds,
+  groupNames,
+  groupOf,
   PartId,
   partNames,
   partSummary,
@@ -22,8 +27,12 @@ import { useFlowConfig } from "./useFlowConfig";
 import { useFlowSettings } from "./useFlowSettings";
 import styles from "./SubtitleFlow.module.scss";
 
+const groupNotes: Record<FlowGroup, string> = {
+  obtain: "Ends at the first step that gets a subtitle.",
+  process: "Takes that subtitle and runs every step that is on, in order.",
+};
+
 interface Props {
-  parts: PartId[];
   selected: PartId | null;
   warnings: FlowWarning[];
   onSelect: (part: PartId) => void;
@@ -32,14 +41,16 @@ interface Props {
 const StepControls: FunctionComponent<{ step: FlowStep }> = ({ step }) => {
   const config = useFlowConfig();
   const { order, setEnabled } = useFlowSettings();
-  const index = config.order.indexOf(step);
+  const group = groupOf(step);
+  const steps = config.order[group];
+  const index = steps.indexOf(step);
   const name = partNames[step];
 
   const move = (delta: -1 | 1) => {
-    const next = [...config.order];
+    const next = [...steps];
     next.splice(index, 1);
     next.splice(index + delta, 0, step);
-    order.update(next);
+    order[group].update(next);
   };
 
   return (
@@ -65,7 +76,7 @@ const StepControls: FunctionComponent<{ step: FlowStep }> = ({ step }) => {
           variant="default"
           className={styles.move}
           aria-label={`Move ${name} down`}
-          disabled={index === config.order.length - 1}
+          disabled={index === steps.length - 1}
           onClick={() => move(1)}
         >
           Move down
@@ -82,9 +93,15 @@ const StepControls: FunctionComponent<{ step: FlowStep }> = ({ step }) => {
   );
 };
 
-/** The numbered list of everything the flow is made of. */
-export const StepList: FunctionComponent<Props> = ({
-  parts,
+interface CardProps extends Props {
+  part: PartId;
+  /** Position inside its group; the fixed parts have none. */
+  number?: number;
+}
+
+const StepCard: FunctionComponent<CardProps> = ({
+  part,
+  number,
   selected,
   warnings,
   onSelect,
@@ -92,49 +109,83 @@ export const StepList: FunctionComponent<Props> = ({
   const config = useFlowConfig();
 
   return (
-    <Stack gap="xs">
-      {parts.map((part, index) => (
+    <Card
+      withBorder
+      padding="sm"
+      data-testid={`flow-step-${part}`}
+      data-selected={part === selected || undefined}
+      className={styles.card}
+    >
+      <Stack gap="xs">
+        <UnstyledButton
+          type="button"
+          className={styles.pick}
+          aria-label={`Edit ${partNames[part]}`}
+          aria-current={part === selected ? "step" : undefined}
+          onClick={() => onSelect(part)}
+        >
+          <Group gap="sm" wrap="nowrap">
+            {number !== undefined && (
+              <Badge circle size="lg" variant="light">
+                {number}
+              </Badge>
+            )}
+            <Stack gap={0}>
+              <Text fw={500}>{partNames[part]}</Text>
+              <Text size="sm" c="dimmed">
+                {partSummary(config, part)}
+              </Text>
+            </Stack>
+          </Group>
+        </UnstyledButton>
+        {part !== "wanted" && part !== "after" && part !== "when" && (
+          <StepControls step={part} />
+        )}
+        {warnings
+          .filter((warning) => warning.parts.includes(part))
+          .map((warning) => (
+            <Message key={warning.message} type="warning">
+              {warning.message}
+            </Message>
+          ))}
+      </Stack>
+    </Card>
+  );
+};
+
+/** Everything the flow is made of, its two groups boxed and numbered. */
+export const StepList: FunctionComponent<Props> = (props) => {
+  const config = useFlowConfig();
+
+  return (
+    <Stack gap="md">
+      <StepCard {...props} part="wanted" />
+      {groupIds.map((group) => (
         <Card
-          key={part}
+          key={group}
+          component="section"
+          aria-label={groupNames[group]}
           withBorder
-          padding="sm"
-          data-testid={`flow-step-${part}`}
-          data-selected={part === selected || undefined}
-          className={styles.card}
+          padding="xs"
+          className={styles.group}
         >
           <Stack gap="xs">
-            <UnstyledButton
-              type="button"
-              className={styles.pick}
-              aria-label={`Edit ${partNames[part]}`}
-              aria-current={part === selected ? "step" : undefined}
-              onClick={() => onSelect(part)}
-            >
-              <Group gap="sm" wrap="nowrap">
-                <Badge circle size="lg" variant="light">
-                  {index + 1}
-                </Badge>
-                <Stack gap={0}>
-                  <Text fw={500}>{partNames[part]}</Text>
-                  <Text size="sm" c="dimmed">
-                    {partSummary(config, part)}
-                  </Text>
-                </Stack>
-              </Group>
-            </UnstyledButton>
-            {part !== "wanted" && part !== "after" && part !== "when" && (
-              <StepControls step={part} />
-            )}
-            {warnings
-              .filter((warning) => warning.parts.includes(part))
-              .map((warning) => (
-                <Message key={warning.message} type="warning">
-                  {warning.message}
-                </Message>
-              ))}
+            <Stack gap={0}>
+              <Title order={3} size="h5">
+                {groupNames[group]}
+              </Title>
+              <Text size="xs" c="dimmed">
+                {groupNotes[group]}
+              </Text>
+            </Stack>
+            {config.order[group].map((step, index) => (
+              <StepCard {...props} key={step} part={step} number={index + 1} />
+            ))}
           </Stack>
         </Card>
       ))}
+      <StepCard {...props} part="after" />
+      <StepCard {...props} part="when" />
     </Stack>
   );
 };

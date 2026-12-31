@@ -7,7 +7,16 @@ import {
 } from "@/pages/Settings/Providers/options";
 import { useSettingValue } from "@/pages/Settings/utilities/hooks";
 import {
+  SubzeroColorModification,
+  SubzeroModification,
+} from "@/pages/Settings/utilities/modifications";
+import {
   FlowConfig,
+  FlowGroup,
+  flowGroups,
+  FlowStep,
+  flowSteps,
+  groupOf,
   normalizeDependencies,
   normalizeOrder,
   WantedLanguage,
@@ -18,6 +27,34 @@ const translatorLabels = Object.fromEntries(
   translatorOption.map((option) => [option.value, option.label]),
 );
 
+const modificationIds = [
+  "remove_HI",
+  "remove_tags",
+  "emoji",
+  "OCR_fixes",
+  "common",
+  "fix_uppercase",
+  "reverse_rtl",
+] as const;
+
+// Each modification is staged under its own key by the editor of the Fixes step.
+const modificationOptions = modificationIds.map((id) => ({
+  key: `subzero-${id}`,
+  options: { onLoaded: SubzeroModification(id) },
+}));
+const colorModification = { onLoaded: SubzeroColorModification };
+
+const useModifications = (): string[] => {
+  // A fixed list, so the hooks run in the same order on every render.
+  const selected = modificationOptions.filter(({ key, options }) =>
+    // eslint-disable-next-line react-hooks/rules-of-hooks
+    Boolean(useSettingValue<boolean>(key, options)),
+  );
+  const color = useSettingValue<string>("subzero-color", colorModification);
+  const ids = selected.map(({ key }) => key);
+  return color ? [...ids, color] : ids;
+};
+
 /**
  * Snapshot of the flow-related settings, read from the staged values so the
  * summary and the warnings update before the user saves.
@@ -27,8 +64,9 @@ export const useFlowConfig = (): FlowConfig => {
   const profiles = useLatestProfiles();
 
   const flow = useFlowSettings();
-  const syncEnabled =
-    useSettingValue<boolean>("settings-subsync-use_subsync") ?? false;
+  const fixes = useModifications();
+  const commandEnabled =
+    useSettingValue<boolean>("settings-general-use_postprocessing") ?? false;
   const importEnabled =
     useSettingValue<boolean>("settings-flow-run_on_import") ?? true;
   const embeddedEnabled =
@@ -115,21 +153,25 @@ export const useFlowConfig = (): FlowConfig => {
     ],
   );
 
+  const orderOf = (group: FlowGroup) =>
+    normalizeOrder(flow.order[group].value, flowGroups[group]);
+  const perStep = <T>(value: (step: FlowStep) => T) =>
+    Object.fromEntries(flowSteps.map((step) => [step, value(step)])) as Record<
+      FlowStep,
+      T
+    >;
+
   return {
-    order: normalizeOrder(flow.order.value),
-    enabled: {
-      existing: flow.enabled.existing.value,
-      search: flow.enabled.search.value,
-      translate: flow.enabled.translate.value,
-      audio: flow.enabled.audio.value,
-    },
-    waitFor: {
-      existing: normalizeDependencies(flow.waitFor.existing.value),
-      search: normalizeDependencies(flow.waitFor.search.value),
-      translate: normalizeDependencies(flow.waitFor.translate.value),
-      audio: normalizeDependencies(flow.waitFor.audio.value),
-    },
-    syncEnabled,
+    order: { obtain: orderOf("obtain"), process: orderOf("process") },
+    enabled: perStep((step) => flow.enabled[step].value),
+    waitFor: perStep((step) =>
+      normalizeDependencies(
+        flow.waitFor[step].value,
+        flowGroups[groupOf(step)],
+      ),
+    ),
+    fixes,
+    commandEnabled,
     importEnabled,
     wantedLanguages,
     embeddedEnabled,

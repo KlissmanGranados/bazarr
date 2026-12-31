@@ -2,7 +2,14 @@ import { FunctionComponent, useEffect, useRef } from "react";
 import { Button, Card, Group, Stack, Text, Title } from "@mantine/core";
 import { Message } from "@/pages/Settings/components";
 import { PartEditor } from "./editors";
-import { FlowWarning, PartId, partNames, partQuestions } from "./flow";
+import {
+  FlowWarning,
+  groupNames,
+  groupOf,
+  PartId,
+  partNames,
+  partQuestions,
+} from "./flow";
 import styles from "./SubtitleFlow.module.scss";
 
 interface Props {
@@ -23,6 +30,10 @@ export const EditorPane: FunctionComponent<Props> = ({
   const index = parts.indexOf(selected);
   const previous = parts[index - 1];
   const next = parts[index + 1];
+  const group =
+    selected === "wanted" || selected === "after" || selected === "when"
+      ? ""
+      : ` (${groupNames[groupOf(selected)]})`;
 
   // Brings the new editor into view, which matters when it replaces the list.
   useEffect(() => {
@@ -36,6 +47,7 @@ export const EditorPane: FunctionComponent<Props> = ({
           <Stack gap={4}>
             <Text size="xs" c="dimmed">
               Step {index + 1} of {parts.length}: {partNames[selected]}
+              {group}
             </Text>
             <Title
               order={3}

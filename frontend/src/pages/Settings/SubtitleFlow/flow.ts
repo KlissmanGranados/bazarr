@@ -4,23 +4,45 @@
  * staged settings so they can be tested without React.
  */
 
-export const flowSteps = ["existing", "search", "translate", "audio"] as const;
+export const flowGroups = {
+  obtain: ["existing", "search", "audio"],
+  process: ["sync", "translate", "fixes"],
+} as const;
 
-export type FlowStep = (typeof flowSteps)[number];
-/** A step, or the timing sync of the subtitle the step would consume. */
-export type Dependency = FlowStep | "sync";
+export type FlowGroup = keyof typeof flowGroups;
+export type FlowStep = (typeof flowGroups)[FlowGroup][number];
+
+export const groupIds: FlowGroup[] = ["obtain", "process"];
+export const groupNames: Record<FlowGroup, string> = {
+  obtain: "Obtain",
+  process: "Process",
+};
+
+export const flowSteps: FlowStep[] = groupIds.flatMap((group): FlowStep[] => [
+  ...flowGroups[group],
+]);
+
+export const groupOf = (step: FlowStep): FlowGroup =>
+  groupIds.find((group) =>
+    (flowGroups[group] as readonly FlowStep[]).includes(step),
+  ) as FlowGroup;
+
+/** The steps of the single list the saved `flow.order` still holds. */
+const listSteps: FlowStep[] = ["existing", "search", "translate", "audio"];
+
 /** Everything listed on the screen: the flow steps plus the fixed parts. */
 export type PartId = "wanted" | FlowStep | "after" | "when";
 
-export const partNames: Record<PartId | "sync", string> = {
+export const partNames: Record<PartId, string> = {
   wanted: "Wanted languages",
   existing: "Existing subtitles",
   search: "Search online",
-  translate: "Translate",
   audio: "Generate from audio",
+  sync: "Timing sync",
+  translate: "Translate",
+  fixes: "Fixes",
   after: "After saving",
   when: "When it runs",
-  sync: "Timing sync",
 };
 
 /** The question each part's editor answers. */
@@ -28,9 +50,11 @@ export const partQuestions: Record<PartId, string> = {
   wanted: "Which subtitles do you want?",
   existing: "Do the subtitles you already have count?",
   search: "Where to search, and how close must a match be?",
+  audio: "When nothing else works, should it be generated from audio?",
+  sync: "Should the timing be adjusted to the audio?",
   translate:
     "If your language is not available, what can it be translated from?",
-  audio: "When nothing else works, should it be generated from audio?",
+  fixes: "What should be fixed in the subtitle?",
   after: "What happens to a subtitle once it is saved?",
   when: "When should the flow run?",
 };
@@ -42,12 +66,14 @@ export interface WantedLanguage {
 }
 
 export interface FlowConfig {
-  /** Configured order, already normalized. */
-  order: FlowStep[];
+  /** Configured order of each group, already normalized. */
+  order: Record<FlowGroup, FlowStep[]>;
   enabled: Record<FlowStep, boolean>;
-  /** Stored dependencies, including those of the first step. */
-  waitFor: Record<FlowStep, Dependency[]>;
-  syncEnabled: boolean;
+  /** Stored dependencies, including those of the first step of a group. */
+  waitFor: Record<FlowStep, FlowStep[]>;
+  /** Selected subtitle modifications. */
+  fixes: string[];
+  commandEnabled: boolean;
   importEnabled: boolean;
   wantedLanguages: WantedLanguage[];
   embeddedEnabled: boolean;
@@ -70,8 +96,27 @@ export interface FlowConfig {
   groqModel: string;
 }
 
-/** What decides the order in which the steps run. */
-export type FlowShape = Pick<FlowConfig, "order" | "enabled" | "waitFor">;
+/** What decides the order in which the steps of one list run. */
+export interface FlowShape {
+  order: FlowStep[];
+  enabled: Partial<Record<FlowStep, boolean>>;
+  waitFor: Partial<Record<FlowStep, FlowStep[]>>;
+}
+
+export const shapeOf = (config: FlowConfig, group: FlowGroup): FlowShape => ({
+  order: config.order[group],
+  enabled: config.enabled,
+  waitFor: config.waitFor,
+});
+
+/** Every part in the order the screen and the guided setup walk them. */
+export const partsOf = (config: FlowConfig): PartId[] => [
+  "wanted",
+  ...config.order.obtain,
+  ...config.order.process,
+  "after",
+  "when",
+];
 
 export interface FlowWarning {
   /** Parts of the list the warning is about. */
@@ -82,19 +127,24 @@ export interface FlowWarning {
 const AUTO = "auto";
 
 const isStep = (value: string): value is FlowStep =>
-  (flowSteps as readonly string[]).includes(value);
+  (flowSteps as string[]).includes(value);
 
-/** Known steps without duplicates, the missing ones appended. */
-export const normalizeOrder = (order: readonly string[]): FlowStep[] => {
-  const known = Array.from(new Set(order.filter(isStep)));
-  return [...known, ...flowSteps.filter((step) => !known.includes(step))];
+/** The given steps without duplicates, the missing ones appended. */
+export const normalizeOrder = (
+  order: readonly string[],
+  steps: readonly FlowStep[] = listSteps,
+): FlowStep[] => {
+  const known = Array.from(
+    new Set(order.filter(isStep).filter((step) => steps.includes(step))),
+  );
+  return [...known, ...steps.filter((step) => !known.includes(step))];
 };
 
-/** Keeps only known dependencies, in one canonical order. */
+/** Keeps only the allowed dependencies, in one canonical order. */
 export const normalizeDependencies = (
   values: readonly string[],
-): Dependency[] =>
-  [...flowSteps, "sync" as const].filter((id) => values.includes(id));
+  steps: readonly FlowStep[] = flowSteps,
+): FlowStep[] => steps.filter((id) => values.includes(id));
 
 export const firstStep = (config: FlowShape): FlowStep | undefined =>
   config.order.find((step) => config.enabled[step]);
@@ -103,15 +153,15 @@ export const firstStep = (config: FlowShape): FlowStep | undefined =>
 export const dependenciesOf = (
   config: FlowShape,
   step: FlowStep,
-): Dependency[] =>
+): FlowStep[] =>
   step === firstStep(config)
     ? []
-    : config.waitFor[step].filter((id) => id !== step);
+    : (config.waitFor[step] ?? []).filter(
+        (id) => id !== step && config.order.includes(id),
+      );
 
 const enabledDependencies = (config: FlowShape, step: FlowStep): FlowStep[] =>
-  dependenciesOf(config, step).filter(
-    (id): id is FlowStep => id !== "sync" && config.enabled[id],
-  );
+  dependenciesOf(config, step).filter((id) => config.enabled[id]);
 
 /** Same ordering rule as the backend: `subtitles/tools/flow_config.py`. */
 const sortSteps = (config: FlowShape) => {
@@ -144,7 +194,7 @@ export const effectiveOrder = (config: FlowShape): FlowStep[] => {
 };
 
 /** Steps that wait for each other in a circle, in the configured order. */
-const circleOf = (config: FlowConfig): FlowStep[] => {
+const circleOf = (config: FlowShape): FlowStep[] => {
   const { blocked } = sortSteps(config);
   if (blocked.length === 0) {
     return [];
@@ -215,7 +265,7 @@ const audioEngine = (config: FlowConfig) => {
     : null;
 };
 
-const audioSentence = (config: FlowConfig) => {
+const audioSentence = (config: FlowConfig, language?: WantedLanguage) => {
   const engine = audioEngine(config);
   if (engine === null) {
     return "Generate from audio: skipped, Whisper has no endpoint.";
@@ -225,10 +275,31 @@ const audioSentence = (config: FlowConfig) => {
     config.whisperEngine !== "local" && endpoint
       ? `, falling back to Whisper at ${endpoint}`
       : "";
-  return `Generate from audio with ${engine}${fallback}.`;
+  const only = language
+    ? `, kept only if the audio is in ${language.name}`
+    : "";
+  return `Generate from audio with ${engine}${fallback}${only}.`;
 };
 
-const stepSentence = (
+/** Sources a second round accepts: none when Translate cannot run. */
+const sourcesFor = (config: FlowConfig, language: WantedLanguage) =>
+  config.enabled.translate
+    ? pairsTargeting(config, language.code).map(([source]) => source)
+    : [];
+
+const acceptedText = (config: FlowConfig, sources: string[]) => {
+  const names = sources
+    .filter((source) => source !== AUTO)
+    .map((source) => languageName(config, source))
+    .join(", ");
+  if (!sources.includes(AUTO)) {
+    return names;
+  }
+  const any = "any language already on disk";
+  return names ? `${names} or ${any}` : any;
+};
+
+const obtainSentence = (
   config: FlowConfig,
   language: WantedLanguage,
   step: FlowStep,
@@ -236,58 +307,115 @@ const stepSentence = (
   if (step === "existing") {
     const equals = config.languageEquals.length;
     const where = config.embeddedEnabled
-      ? "disk and embedded subtitles"
-      : "disk only";
+      ? "on disk and in embedded subtitles"
+      : "on disk only";
     const same =
       equals > 0
         ? `, counting ${plural(equals, "language equivalence")} as the same language`
         : "";
-    return `Look on ${where}${same}.`;
+    return `Look for ${language.name} ${where}${same}.`;
   }
 
   if (step === "search") {
     return config.providers.length > 0
-      ? `Search ${plural(config.providers.length, "provider")} (minimum score ${config.minScore}% for episodes, ${config.minScoreMovie}% for movies).`
+      ? `Search ${plural(config.providers.length, "provider")} online for ${language.name} (minimum score ${config.minScore}% for episodes, ${config.minScoreMovie}% for movies).`
       : "Search online: skipped, no provider is enabled.";
   }
 
-  if (step === "translate") {
-    const sources = pairsTargeting(config, language.code).map(
-      ([source]) => source,
-    );
-    return sources.length === 0
-      ? `Translate: skipped, no pair targets ${language.name}.`
-      : `Translate ${sourcesText(config, sources)} with ${chainText(config)}.`;
+  const canTranslate = sourcesFor(config, language).length > 0;
+  return audioSentence(config, canTranslate ? undefined : language);
+};
+
+/** Whether a step of Process acts before, after or without a translation. */
+const stageOf = (
+  config: FlowConfig,
+  step: FlowStep,
+  translating: boolean,
+): "before" | "after" | "alone" => {
+  const order = effectiveOrder(shapeOf(config, "process"));
+  if (!translating) {
+    return "alone";
+  }
+  return order.indexOf(step) > order.indexOf("translate") ? "after" : "before";
+};
+
+const processSentence = (
+  config: FlowConfig,
+  language: WantedLanguage,
+  step: FlowStep,
+) => {
+  const sources = sourcesFor(config, language);
+  const stage = stageOf(config, step, sources.length > 0);
+
+  if (step === "sync") {
+    const what = {
+      before: "the source subtitle, before Translate",
+      after: "the translated file, after Translate",
+      alone: "the obtained subtitle",
+    }[stage];
+    return `Sync the timing of ${what} (downloads below the score threshold, and always subtitles generated from audio).`;
   }
 
-  return audioSentence(config);
+  if (step === "translate") {
+    return sources.length === 0
+      ? `Translate: skipped, no pair targets ${language.name}.`
+      : `Translate into ${language.name} ${sourcesText(config, sources)} with ${chainText(config)}, only if ${language.name} is still missing. If it fails, the flow of this subtitle ends there.`;
+  }
+
+  if (config.fixes.length === 0) {
+    return "Fixes: skipped, no modification is selected.";
+  }
+  const target = {
+    before: "source",
+    after: "translated file",
+    alone: "obtained",
+  }[stage];
+  const subject = stage === "after" ? target : `${target} subtitle`;
+  return `Apply ${plural(config.fixes.length, "modification")} to the ${subject}.`;
 };
 
 const dependencySentence = (config: FlowConfig, step: FlowStep) =>
-  dependenciesOf(config, step)
-    .filter((id) => id === "sync" || config.enabled[id])
-    .map((id) =>
-      id === "sync"
-        ? " Waits for a running or pending Timing sync of that subtitle."
-        : ` Waits for ${partNames[id]} to finish.`,
-    )
+  enabledDependencies(shapeOf(config, groupOf(step)), step)
+    .map((id) => ` Waits for ${partNames[id]} to finish.`)
     .join("");
 
-/** What Bazarr does, step by step, for one missing language. */
+/** What Bazarr does in each group, step by step, for one missing language. */
 export const buildLanguageSummary = (
   config: FlowConfig,
   language: WantedLanguage,
-): string[] =>
-  effectiveOrder(config).map(
-    (step) =>
-      `${stepSentence(config, language, step)}${dependencySentence(config, step)}`,
-  );
+): Record<FlowGroup, string[]> => {
+  const running = (group: FlowGroup) =>
+    effectiveOrder(shapeOf(config, group)).filter(
+      (step) => config.enabled[step],
+    );
+  const sources = sourcesFor(config, language);
+
+  const steps = running("obtain");
+  const obtain = steps.flatMap((step, index) => {
+    const line = `${obtainSentence(config, language, step)}${dependencySentence(config, step)}`;
+    // Existing and search run twice: for the language, then for a source.
+    const next = steps[index + 1];
+    const endsRound =
+      step !== "audio" && (next === undefined || next === "audio");
+    return endsRound && sources.length > 0
+      ? [
+          line,
+          `Second round, only if the first finds no ${language.name}: the same again, accepting ${acceptedText(config, sources)} to translate from.`,
+        ]
+      : [line];
+  });
+
+  return {
+    obtain,
+    process: running("process").map(
+      (step) =>
+        `${processSentence(config, language, step)}${dependencySentence(config, step)}`,
+    ),
+  };
+};
 
 export const afterText = (config: FlowConfig, language?: WantedLanguage) => {
   const code = language?.code ?? "<language>";
-  const sync = config.syncEnabled
-    ? "Timing sync is on."
-    : "Timing sync is off.";
   const names = [
     config.enabled.search && `.${code} (downloaded)`,
     config.enabled.translate && `.Translated.${code} (translated)`,
@@ -295,14 +423,14 @@ export const afterText = (config: FlowConfig, language?: WantedLanguage) => {
   ].filter((name): name is string => Boolean(name));
 
   if (names.length === 0) {
-    return sync;
+    return "No step produces a new file.";
   }
 
   const last = names[names.length - 1];
   const list =
     names.length > 1 ? `${names.slice(0, -1).join(", ")} or ${last}` : last;
 
-  return `Save as ${list}. ${sync}`;
+  return `Save as ${list}.`;
 };
 
 export const whenText = (config: FlowConfig) =>
@@ -315,10 +443,12 @@ export const waitsText = (config: FlowConfig, step: FlowStep) => {
   if (!config.enabled[step]) {
     return "Does not run";
   }
-  if (step === firstStep(config)) {
-    return "Runs first";
+  const group = groupOf(step);
+  const shape = shapeOf(config, group);
+  if (step === firstStep(shape)) {
+    return group === "obtain" ? "Runs first" : "Starts after Obtain";
   }
-  const names = dependenciesOf(config, step).map((id) => partNames[id]);
+  const names = dependenciesOf(shape, step).map((id) => partNames[id]);
   return names.length > 0
     ? `Waits for ${listText(names)}`
     : "Follows the order";
@@ -337,6 +467,17 @@ const translateSummary = (config: FlowConfig) => {
   }
   const text = sourcesText(config, sources).replace(/,$/, "");
   return `${text.charAt(0).toUpperCase()}${text.slice(1)} with ${chainText(config)}`;
+};
+
+const syncSummary = (config: FlowConfig) => {
+  const translating = config.wantedLanguages.some(
+    (language) => sourcesFor(config, language).length > 0,
+  );
+  return {
+    before: "Adjusts the source subtitle, before Translate",
+    after: "Adjusts the translated file, after Translate",
+    alone: "Adjusts the obtained subtitle",
+  }[stageOf(config, "sync", translating)];
 };
 
 /** One line saying what is configured for a part of the list. */
@@ -359,12 +500,18 @@ export const partSummary = (config: FlowConfig, part: PartId): string => {
       return config.providers.length > 0
         ? `${plural(config.providers.length, "provider")}, minimum score ${config.minScore}% episodes, ${config.minScoreMovie}% movies`
         : "No provider enabled";
-    case "translate":
-      return translateSummary(config);
     case "audio":
       return audioEngine(config) ?? "No endpoint";
+    case "sync":
+      return syncSummary(config);
+    case "translate":
+      return translateSummary(config);
+    case "fixes":
+      return config.fixes.length > 0
+        ? plural(config.fixes.length, "modification")
+        : "No modification selected";
     case "after":
-      return config.syncEnabled ? "Timing sync on" : "Timing sync off";
+      return `File names, custom command ${config.commandEnabled ? "on" : "off"}`;
     case "when":
       return config.importEnabled
         ? "On import, on schedule and on demand"
@@ -391,7 +538,7 @@ const translatorRequirements: Record<
   libretranslate: [{ keys: ["libretranslate_url"], label: "a URL" }],
 };
 
-const dependencyWarnings = (config: FlowConfig): FlowWarning[] => {
+const dependencyWarnings = (config: FlowShape): FlowWarning[] => {
   const circle = circleOf(config);
   const warnings: FlowWarning[] = [];
 
@@ -412,11 +559,6 @@ const dependencyWarnings = (config: FlowConfig): FlowWarning[] => {
         const add = (message: string) =>
           warnings.push({ parts: [step], message });
 
-        // A wait for sync only applies while a sync runs: nothing to warn about.
-        if (id === "sync") {
-          return;
-        }
-
         if (!config.enabled[id]) {
           add(`${name} waits for ${partNames[id]}, which is turned off.`);
         } else if (
@@ -433,9 +575,25 @@ const dependencyWarnings = (config: FlowConfig): FlowWarning[] => {
   return warnings;
 };
 
+const translateOffWarning = (config: FlowConfig): FlowWarning => {
+  const base =
+    "Translate is off: there is no second round, so only a subtitle in the wanted language is used.";
+  return config.enabled.audio
+    ? {
+        parts: ["translate", "audio"],
+        message: `${base} Generate from audio helps only when the audio is in that language.`,
+      }
+    : { parts: ["translate"], message: base };
+};
+
 /** Warnings to show before saving. */
 export const validateFlow = (config: FlowConfig): FlowWarning[] => {
-  const warnings = dependencyWarnings(config);
+  const warnings = groupIds.flatMap((group) =>
+    dependencyWarnings(shapeOf(config, group)),
+  );
+  if (!config.enabled.translate) {
+    warnings.push(translateOffWarning(config));
+  }
   const warn = (part: PartId, message: string) =>
     warnings.push({ parts: [part], message });
 

@@ -3,17 +3,19 @@ import { useSearchParams } from "react-router";
 import { Button, Grid, Group, Text } from "@mantine/core";
 import { Layout } from "@/pages/Settings/components";
 import { EditorPane } from "./EditorPane";
-import { PartId, validateFlow } from "./flow";
+import { PartId, partsOf, validateFlow } from "./flow";
 import { StepList } from "./StepList";
 import Summary from "./Summary";
 import { useFlowConfig } from "./useFlowConfig";
+import { useObtainOrderWithChanges } from "./useFlowSettings";
 import styles from "./SubtitleFlow.module.scss";
 
 const FlowScreen: FunctionComponent = () => {
   const [searchParams, setSearchParams] = useSearchParams();
   const config = useFlowConfig();
+  useObtainOrderWithChanges();
   const warnings = validateFlow(config);
-  const parts: PartId[] = ["wanted", ...config.order, "after", "when"];
+  const parts = partsOf(config);
   // The open step lives in the address, so it can be linked to.
   const step = searchParams.get("step");
   const selected = parts.find((part) => part === step) ?? null;
@@ -25,8 +27,8 @@ const FlowScreen: FunctionComponent = () => {
       {/* The top margin keeps the content clear of the Save/Discard bar. */}
       <Group justify="space-between" mt="md">
         <Text size="sm" c="dimmed" maw="70ch">
-          How a missing subtitle is obtained, step by step. Choose a step to
-          change it, move it to change the order, or use the guided setup.
+          How a missing subtitle is obtained and then processed. Choose a step
+          to change it, move it within its group, or use the guided setup.
         </Text>
         <Button
           type="button"
@@ -44,7 +46,6 @@ const FlowScreen: FunctionComponent = () => {
           data-testid="flow-list"
         >
           <StepList
-            parts={parts}
             selected={selected}
             warnings={warnings}
             onSelect={setSelected}

@@ -311,8 +311,8 @@ export const onboardingSteps: TourStep[] = [
           Existing subtitles step.
         </Text>
         <Text size="sm" mt="xs" c="dimmed">
-          Enable automatic subtitle synchronization under Timing sync, below, so
-          out-of-sync subtitles get corrected.
+          Turn on Timing sync in the Process group, so out-of-sync subtitles get
+          corrected.
         </Text>
       </>
     ),

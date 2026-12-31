@@ -13,8 +13,15 @@ import { CustomRouteObject } from "@/Router/type";
 const STEP_KEYWORDS: Record<FlowStep, string[]> = {
   existing: ["embedded"],
   search: ["providers"],
-  translate: ["translation", "translator"],
   audio: ["audio", "whisper"],
+  sync: ["subsync", "synchronization"],
+  translate: ["translation", "translator"],
+  fixes: ["modifications", "sub-zero"],
+};
+
+// Words people look a page up by that its name does not say.
+const PAGE_KEYWORDS: Record<string, string[]> = {
+  "/system/services": ["providers", "translator", "audio engine", "health"],
 };
 
 export const buildNavActions = (
@@ -62,6 +69,7 @@ export const buildNavActions = (
           // "Episodes" alone does not say which list it opens.
           label: isActivityPage ? `${parentName}: ${route.name}` : route.name,
           description: parentName,
+          keywords: PAGE_KEYWORDS[fullPath],
           leftSection: icon ? <FontAwesomeIcon icon={icon} /> : undefined,
           onClick: () => navigate(fullPath),
         });
