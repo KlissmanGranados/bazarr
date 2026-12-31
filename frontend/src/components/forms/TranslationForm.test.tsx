@@ -50,6 +50,7 @@ const renderForm = (
   geminiModel?: string,
   fallbackTranslators?: string[],
   openaiModel?: string,
+  antigravityModel?: string,
 ) => {
   mockUseSystemSettings.mockReturnValue({
     data: {
@@ -59,6 +60,7 @@ const renderForm = (
         gemini_model: geminiModel,
         fallback_translators: fallbackTranslators,
         openai_model: openaiModel,
+        antigravity_model: antigravityModel,
       },
     },
   } as unknown as ReturnType<typeof useSystemSettings>);
@@ -108,6 +110,32 @@ describe("TranslationForm", () => {
     renderForm("lingarr");
 
     expect(screen.getByText(/Lingarr/)).toBeInTheDocument();
+  });
+
+  it("names Antigravity as primary and inside the fallback order", () => {
+    renderForm("antigravity", undefined, [], undefined, "model-x");
+
+    expect(
+      screen.getByText(/Antigravity \(model-x\) will be used\./),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByText(/Google Translate will be used/),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByText(/Enabled languages not listed here are unsupported/),
+    ).not.toBeInTheDocument();
+
+    renderForm(
+      "google_translate",
+      undefined,
+      ["antigravity"],
+      undefined,
+      "model-x",
+    );
+
+    expect(
+      screen.getByText(/Fallback order: Antigravity \(model-x\)/),
+    ).toBeInTheDocument();
   });
 
   it("renders configured fallback order and lifts Google-only language restriction when a fallback is set", () => {

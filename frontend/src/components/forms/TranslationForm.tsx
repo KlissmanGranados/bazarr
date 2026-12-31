@@ -145,8 +145,11 @@ const formatProviderLabel = (
   provider: string,
   geminiModel?: string,
   openaiModel?: string,
+  antigravityModel?: string,
 ): string => {
   switch (provider) {
+    case "antigravity":
+      return `Antigravity${antigravityModel ? ` (${antigravityModel})` : ""}`;
     case "gemini":
       return `Gemini${geminiModel ? ` (${geminiModel})` : ""}`;
     case "lingarr":
@@ -220,6 +223,14 @@ const TranslationForm: FunctionComponent<Props> = ({
     };
 
     switch (translatorType) {
+      case "antigravity": {
+        const antigravityModel = settings?.data?.translator?.antigravity_model;
+        return {
+          ...defaultConfig,
+          service: "Antigravity",
+          model: antigravityModel ? ` (${antigravityModel})` : "",
+        };
+      }
       case "gemini":
         return {
           ...defaultConfig,
@@ -307,6 +318,7 @@ const TranslationForm: FunctionComponent<Props> = ({
                     provider,
                     settings?.data?.translator?.gemini_model,
                     settings?.data?.translator?.openai_model,
+                    settings?.data?.translator?.antigravity_model,
                   ),
                 )
                 .join(" -> ")}
