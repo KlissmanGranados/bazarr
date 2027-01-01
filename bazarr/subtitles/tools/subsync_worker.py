@@ -6,9 +6,11 @@ the main process GIL and starve the web server.
 
 Protocol:
   stdin:  one JSON object {"args": [...ffsubsync cli args...], "log_level": int}
-          To only read the reference of a video, it also has "reference": {"output": path of the .npy to write,
-          "choose": bool, "preferred_audio": "a:N"|null}. The result is then {"source": str,
-          "complete": bool}; an incomplete one comes from a read that failed half way and must not be kept
+          To only read the references of a video, it also has "reference": {"folder": where to write them,
+          "stream": the track asked for or null, "stored": [tracks that are not needed again],
+          "preferred_audio": "a:N"|null}. The result is then {"tracks": [{"stream": "s:0", "source": str, "file": name
+          of its .npy in the folder, "complete": bool}], "chosen": the best track for the dialogue, null when some
+          were not read}; an incomplete track comes from a read that failed half way and must not be kept
   stdout: JSON lines {"type": "progress", "processed": float, "total": float|None}
                      {"type": "result", "result": {...}}
                      {"type": "error", "message": str}
@@ -26,7 +28,7 @@ import subprocess
 import sys
 import traceback
 
-from contextlib import contextmanager
+from threading import Thread
 
 _bazarr_dir = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 sys.path.insert(0, os.path.join(_bazarr_dir, '..', 'custom_libs'))
@@ -116,51 +118,159 @@ def _title(stream):
     return stream.get('tags', {}).get('title') or ''
 
 
-def _embedded_speech(video, streams, ffmpeg_path, folder):
-    """Return ([(speech, stream)], complete) of these subtitles tracks, all of them taken in a single read of the video.
+def _name(stream):
+    return f"{stream['codec_type'][0]}:{stream['position']}"
 
-    Tracks that could not be read to the end are left out.
+
+def _make_detector(args):
+    from ffsubsync import speech_transformers
+    from ffsubsync.constants import SAMPLE_RATE
+
+    make = (speech_transformers._make_auditok_detector if 'auditok' in args.vad
+            else speech_transformers._make_webrtcvad_detector)
+    return make(SAMPLE_RATE, args.frame_rate, args.non_speech_label)
+
+
+def _detect_speech(pipe, args, on_progress, speech):
+    """Add to the list ``speech`` when somebody speaks in the audio that comes from the pipe."""
+    import numpy as np
+
+    bytes_per_second = 2 * args.frame_rate
+    read = 0
+    try:
+        detect = _make_detector(args)
+        while chunk := pipe.read(100 * bytes_per_second):
+            speech.append(detect(np.frombuffer(chunk, np.uint8)))
+            read += len(chunk)
+            if on_progress:
+                on_progress(read / bytes_per_second)
+    except Exception:
+        logging.getLogger(__name__).exception('could not detect speech in an audio track')
+        speech[:] = [np.zeros(0)]  # not read to the end, so it is tried again the next time
+        while pipe.read(1 << 20):  # ffmpeg would wait forever for somebody to read, and the other tracks with it
+            pass
+    finally:
+        pipe.close()
+
+
+def _run_ffmpeg(args, streams, folder, duration):
+    """Read the video once, for all these tracks.
+
+    Return ({index: path of the subtitles or speech of the audio}, exit code is right, whether the read was cut short,
+    which another time may not happen).
     """
-    from ffsubsync.ffmpeg_utils import ffmpeg_bin_path, subprocess_args
+    from ffsubsync.ffmpeg_utils import ffmpeg_bin_path
+
+    command = [ffmpeg_bin_path('ffmpeg', False, ffmpeg_resources_path=args.ffmpeg_path), '-loglevel', 'error',
+               '-nostdin', '-y', '-i', args.reference]
+    found, pipes, inherited = {}, {}, []
+    for stream in streams:
+        command += ['-map', f"0:{stream['index']}"]
+        if stream['codec_type'] == 'subtitle':
+            found[stream['index']] = os.path.join(folder, f"{stream['index']}.srt")
+            command += ['-f', 'srt', found[stream['index']]]
+            continue
+        found[stream['index']] = []
+        target = 1
+        if pipes:
+            pipes[stream['index']], target = os.pipe()
+            inherited.append(target)
+        else:
+            pipes[stream['index']] = None  # the standard output
+        # the same audio ffsubsync analyzes
+        command += ['-f', 's16le', '-ac', '1', '-acodec', 'pcm_s16le', '-af', 'aresample=async=1',
+                    '-ar', str(args.frame_rate), f'pipe:{target}']
+
+    def on_progress(seconds):
+        _emit({'type': 'progress', 'processed': min(seconds, duration), 'total': duration})
+
+    with open(os.path.join(folder, 'ffmpeg.log'), 'w+b') as log:  # nobody reads a pipe, it would fill up
+        process = subprocess.Popen(command, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=log,
+                                   **({'pass_fds': inherited} if inherited else {}))
+        for target in inherited:
+            os.close(target)
+        threads = [Thread(target=_detect_speech, args=(
+            process.stdout if source is None else os.fdopen(source, 'rb'), args,
+            on_progress if source is None and duration else None, found[index])) for index, source in pipes.items()]
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join()
+        process.wait()
+        log.seek(0)
+        unread = bool(_READ_ERROR.search(log.read()))
+    return found, process.returncode == 0, unread or process.returncode < 0
+
+
+def _can_be_read(args, stream):
+    """Whether ffmpeg can start with this track alone; it takes a moment, whatever the size of the video."""
+    from ffsubsync.ffmpeg_utils import ffmpeg_bin_path
+
+    output = 'srt' if stream['codec_type'] == 'subtitle' else 's16le'
+    return subprocess.run([ffmpeg_bin_path('ffmpeg', False, ffmpeg_resources_path=args.ffmpeg_path), '-loglevel',
+                           'fatal', '-nostdin', '-t', '1', '-i', args.reference, '-map', f"0:{stream['index']}", '-f',
+                           output, '-'], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                          stderr=subprocess.DEVNULL).returncode == 0
+
+
+def _subtitles_speech(path):
     from ffsubsync.speech_transformers import make_subtitle_speech_pipeline
 
-    ffmpeg = ffmpeg_bin_path('ffmpeg', False, ffmpeg_resources_path=ffmpeg_path)
-    found = []
-    paths = {stream['index']: os.path.join(folder, f"{stream['index']}.srt") for stream in streams}
+    if not os.path.isfile(path) or not os.path.getsize(path):
+        return None
+    try:
+        return make_subtitle_speech_pipeline().fit(path).transform(path)
+    except Exception as e:
+        logging.getLogger(__name__).info('embedded subtitles %s not usable: %s', os.path.basename(path), e)
+        return None
 
-    def extract(chosen):
-        outputs = [arg for stream in chosen
-                   for arg in ('-map', f"0:{stream['index']}", '-f', 'srt', '-y', paths[stream['index']])]
-        process = subprocess.run([ffmpeg, '-loglevel', 'error', '-nostdin', '-i', video, *outputs],
-                                 **subprocess_args(include_stdout=True))
-        unread = bool(_READ_ERROR.search(process.stderr))
-        return process.returncode == 0 and not unread, unread
 
-    extracted, unread = extract(streams)
-    good = streams if extracted else []
-    if not extracted and not unread and len(streams) > 1:
+def _length(stream, duration):
+    """Seconds this track lasts: a single track, often subtitles, can make the video look longer than the others."""
+    length = stream.get('duration') or stream.get('tags', {}).get('DURATION') or ''
+    try:
+        seconds = 0
+        for part in length.split(':'):
+            seconds = seconds * 60 + float(part)
+    except ValueError:
+        return duration
+    return min(seconds, duration) if seconds and duration else seconds or duration
+
+
+def _read_tracks(args, streams, folder, duration):
+    """Return ({index: (speech, complete)}, whether one of the tracks spoiled the others).
+
+    The tracks that say nothing usable are left out.
+    """
+    import numpy as np
+
+    found, succeeded, cut = _run_ffmpeg(args, streams, folder, duration)
+    if not succeeded and not cut and len(streams) > 1:
         # one bad track makes the others fail too
-        for stream in streams:
-            extracted, failed = extract([stream])
-            unread = unread or failed
-            if extracted:
-                good.append(stream)
-    for stream in good:
-        path = paths[stream['index']]
-        if not os.path.isfile(path) or not os.path.getsize(path):
-            continue
-        try:
-            pipe = make_subtitle_speech_pipeline().fit(path)
-            found.append((pipe.transform(path), stream))
-        except Exception as e:
-            logging.getLogger(__name__).info('embedded subtitles %s not usable: %s', stream['index'], e)
-    return found, bool(good) and not unread
+        good = [stream for stream in streams if _can_be_read(args, stream)]
+        if good and len(good) < len(streams):
+            streams = good
+            found, succeeded, cut = _run_ffmpeg(args, streams, folder, duration)
+    speeches, whole = {}, []
+    for stream in (s for s in streams if s['codec_type'] == 'audio' and found[s['index']]):
+        speech = np.concatenate(found[stream['index']])
+        whole.append(len(speech) / 100 >= _length(stream, duration) * _MIN_AUDIO)
+        speeches[stream['index']] = speech, succeeded and not cut and whole[-1]
+    for stream in (s for s in streams if s['codec_type'] == 'subtitle'):
+        speech = _subtitles_speech(found[stream['index']])
+        if speech is not None:
+            # nothing in subtitles says where they should end, but all the audio ending early does
+            speeches[stream['index']] = speech, succeeded and not cut and (any(whole) or not whole)
+    return speeches, not succeeded and not cut and len(streams) > 1
+
+
+def _is_commentary(stream):
+    return bool(stream.get('disposition', {}).get('comment') or _COMMENTARY.search(_title(stream)))
 
 
 def _choose_audio(streams, preferred_audio=None):
     """Return the audio track in the original language, else the default one, else the first; never a commentary."""
-    audio = [s for s in streams if s.get('codec_type') == 'audio'
-             and not s.get('disposition', {}).get('comment') and not _COMMENTARY.search(_title(s))]
+    audio = [s for s in streams if s.get('codec_type') == 'audio' and not _is_commentary(s)]
     return next((s for s in audio if f"a:{s['position']}" == preferred_audio), None) \
         or next((s for s in audio if s.get('disposition', {}).get('default')), audio[0] if audio else None)
 
@@ -171,6 +281,13 @@ def _is_text(stream):
     return stream.get('codec_type') == 'subtitle' and stream.get('codec_name') not in _BITMAP_SUBTITLE_CODECS
 
 
+def _is_dialogue(stream):
+    """Whether these are subtitles of everything that is said, as far as the video tells."""
+    disposition = stream.get('disposition', {})
+    return _is_text(stream) and not disposition.get('forced') and not disposition.get('comment') \
+        and not _PARTIAL_SUBTITLES.search(_title(stream))
+
+
 def choose_reference(data, read_subtitles, read_audio, preferred_audio=None):
     """Return (speech, stream) of the track that follows the dialogue best.
 
@@ -178,9 +295,7 @@ def choose_reference(data, read_subtitles, read_audio, preferred_audio=None):
     the video, the audio.
     """
     streams = data.get('streams', [])
-    subtitles = [s for s in streams if _is_text(s)
-                 and not s.get('disposition', {}).get('forced') and not s.get('disposition', {}).get('comment')
-                 and not _PARTIAL_SUBTITLES.search(_title(s))]
+    subtitles = [s for s in streams if _is_dialogue(s)]
     audio = _choose_audio(streams, preferred_audio)
 
     spoken = read_subtitles(subtitles) if subtitles else []
@@ -194,81 +309,70 @@ def choose_reference(data, read_subtitles, read_audio, preferred_audio=None):
     return read_audio(audio), audio
 
 
-@contextmanager
-def _watched_ffmpeg(folder):
-    """Yield a function that says if every ffmpeg started inside read the video to the end.
-
-    ffsubsync ignores how the one that reads the audio ends, and asks it to be silent about read errors.
-    """
-    processes, popen = [], subprocess.Popen
-    with open(os.path.join(folder, 'ffmpeg.log'), 'w+b') as log:  # nobody reads a pipe, it would fill up
-
-        class Watched(popen):
-            def __init__(self, command, *args, **kwargs):
-                if 'fatal' in command:
-                    command = ['error' if arg == 'fatal' else arg for arg in command]
-                    kwargs['stderr'] = log
-                super().__init__(command, *args, **kwargs)
-                processes.append(self)
-
-        def read_everything():
-            log.seek(0)
-            return not any(process.returncode for process in processes) and not _READ_ERROR.search(log.read())
-
-        subprocess.Popen = Watched
-        try:
-            yield read_everything
-        finally:
-            subprocess.Popen = popen
-
-
-def _read_reference(args, options):
-    """Write to options['output'] when somebody speaks in the video args.reference."""
+def _read_references(args, options):
+    """Write to the folder when somebody speaks in the video args.reference, according to each of its tracks."""
     import numpy as np
-    from ffsubsync.ffsubsync import make_reference_pipe
 
     data = _probe(args.reference, args.ffmpeg_path)
+    folder, wanted = options['folder'], options['stream']  # Bazarr removes it, also when this process is killed
+    duration = float(data.get('format', {}).get('duration') or 0)
     streams = data.get('streams', [])
-    folder = os.path.dirname(options['output'])  # Bazarr removes it, also when this process is killed
-    complete = True
+    usable = [s for s in streams if s.get('codec_type') == 'audio' or _is_text(s)]
+    asked = next((s for s in usable if _name(s) == wanted), None)
+    # like ffsubsync: without the track asked for, the audio
+    instead = _choose_audio(streams) if wanted and (asked is None or asked['codec_type'] == 'subtitle') else None
+    if wanted and not asked and not instead:
+        raise ValueError(f'the video has no usable track {wanted} and no audio to use instead')
 
-    def read_audio(stream):
-        nonlocal complete
-        args.reference_stream = stream if isinstance(stream, str) else f"a:{stream['position']}"
-        pipe = make_reference_pipe(args, progress_handler=_on_progress)
-        duration = float(data.get('format', {}).get('duration') or 0)
-        with _watched_ffmpeg(folder) as read_everything:
-            speech = pipe.fit(args.reference).transform(args.reference)
-            if not read_everything() or len(speech) / 100 < duration * _MIN_AUDIO:
-                complete = False
-        return speech
+    needed = [s for s in (asked, instead) if s]
+    best_audio = _choose_audio(streams, options.get('preferred_audio'))
+    first_audio = next((s for s in needed if s['codec_type'] == 'audio'), best_audio)
+    tracks = [s for s in usable if s in needed or (
+        _name(s) not in options['stored'] and not (s['codec_type'] == 'audio' and _is_commentary(s))
+        # only the standard output can be given to a process there, so a single audio per read
+        and (os.name != 'nt' or s['codec_type'] == 'subtitle' or s is first_audio))]
+    speeches, spoiled = _read_tracks(args, tracks, folder, duration) if tracks else ({}, False)
 
-    def read_subtitles(chosen):
-        nonlocal complete
-        found, whole = _embedded_speech(args.reference, chosen, args.ffmpeg_path, folder)
-        complete = complete and whole
-        return found
+    if spoiled:
+        # what may be needed gets a read of its own, and what fails alone too is not an option
+        candidates = [s for s in tracks if s in needed or (
+            not options['stored'] and (s is best_audio or _is_dialogue(s)))]
+        for stream in candidates:
+            speeches.update(_read_tracks(args, [stream], folder, duration)[0])
+        if any(speeches[s['index']][1] for s in candidates if s['index'] in speeches):
+            for stream in tracks:
+                if stream['index'] in speeches and not speeches[stream['index']][1]:
+                    del speeches[stream['index']]
 
-    wanted = args.reference_stream
-    if options.get('choose'):
-        speech, stream = choose_reference(data, read_subtitles, read_audio, options.get('preferred_audio'))
-    else:
-        kind = {'a': 'audio', 's': 'subtitle'}[wanted[0]]
-        stream = next((s for s in streams if s.get('codec_type') == kind and s['position'] == int(wanted[2:])), None)
-        if kind == 'audio':
-            speech = read_audio(wanted)
-        else:
-            found = read_subtitles([stream]) if stream and _is_text(stream) else []
-            if found:
-                speech = found[0][0]
-            else:
-                # like ffsubsync: without that track, the audio
-                stream = _choose_audio(streams)
-                if stream is None:
-                    raise ValueError(f'the video has no usable track {wanted} and no audio to use instead')
-                speech = read_audio(stream)
-    np.save(options['output'], speech)
-    return {'source': _describe(stream) if stream else wanted, 'complete': complete}
+    chosen = None
+    if not options['stored']:
+        read = [s for s in streams if s.get('index') in speeches]
+        try:
+            _, chosen = choose_reference(
+                {**data, 'streams': read},
+                lambda subtitles: [(speeches[s['index']][0], s) for s in subtitles],
+                lambda audio: speeches[audio['index']][0], options.get('preferred_audio'))
+        except ValueError:
+            if not wanted:
+                raise
+    used = chosen if not wanted else asked if asked and asked['index'] in speeches else instead
+    if used is None or used['index'] not in speeches or not len(speeches[used['index']][0]):
+        raise ValueError(f'nothing could be read from the track {wanted} of the video')
+
+    result = []
+    for stream in tracks:
+        if stream['index'] in speeches:
+            speech, complete = speeches[stream['index']]
+            file = f"{stream['index']}.npy"
+            np.save(os.path.join(folder, file), speech)
+            result.append({'stream': _name(stream), 'source': _describe(stream), 'file': file, 'complete': complete})
+    if wanted and used is not asked:
+        # the next time this track is asked for, its replacement is stored under its name
+        found = next(track for track in result if track['stream'] == _name(used))
+        result = [track for track in result if track['stream'] != wanted] + [{**found, 'stream': wanted}]
+    if chosen and chosen['codec_type'] == 'audio' and best_audio not in tracks:
+        chosen = None  # a better one is still to be read
+    return {'tracks': result, 'chosen': _name(chosen) if chosen else None}
 
 
 def main():
@@ -304,7 +408,7 @@ def main():
 
         args = make_parser().parse_args(args=payload['args'])
         if payload.get('reference'):
-            _emit({'type': 'result', 'result': _read_reference(args, payload['reference'])})
+            _emit({'type': 'result', 'result': _read_references(args, payload['reference'])})
             return 0
         rejections = _collect_rejections(engine)
         result = run(args, progress_handler=_on_progress)

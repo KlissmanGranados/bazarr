@@ -233,7 +233,8 @@ class TableSyncReferences(Base):
     id = mapped_column(Integer, primary_key=True)
     sonarrEpisodeId = mapped_column(Integer, ForeignKey('table_episodes.sonarrEpisodeId', ondelete='CASCADE'))
     radarrId = mapped_column(Integer, ForeignKey('table_movies.radarrId', ondelete='CASCADE'))
-    stream = mapped_column(Text, nullable=False)  # what was asked for: auto, a:0, s:1...
+    stream = mapped_column(Text, nullable=False)  # a:0, s:1...
+    chosen = mapped_column(Boolean, nullable=False, default=False)  # the one to use when no track is asked for
     source = mapped_column(Text, nullable=False)  # the track it was taken from, for people
     file_size = mapped_column(BigInteger, nullable=False)
     file_mtime = mapped_column(BigInteger, nullable=False)

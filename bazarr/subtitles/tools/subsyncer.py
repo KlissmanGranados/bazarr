@@ -22,7 +22,7 @@ from app.config import settings
 from app.database import TableMovies, TableShows, database, select
 from app.get_args import args
 from app.jobs_queue import jobs_queue, JobCanceled
-from subtitles.tools.sync_reference import VideoReference, get_speech
+from subtitles.tools.sync_reference import Track, VideoReference, get_speech
 
 WORKER_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'subsync_worker.py')
 
@@ -207,15 +207,15 @@ class SubSyncer:
     def _run_with_stored_reference(self, video_reference, unparsed_args, stream, newer_than, **media_ids):
         """Run ffsubsync against when somebody speaks in the video, reading the video only if that is not stored."""
         with tempfile.TemporaryDirectory(prefix='bazarr_sync_', ignore_cleanup_errors=True) as folder:
-            def read_video():
-                output = os.path.join(folder, 'video.npy')
-                options = {'output': output, 'choose': stream is None}
-                if stream is None:
-                    options['preferred_audio'] = self._audio_stream_for_original_language(**media_ids)
+            def read_video(stored):
                 result = self._run_in_subprocess(
-                    [video_reference.video_path, '--ffmpegpath', self.ffmpeg_path, '--vad', self.vad,
-                     *(['--reference-stream', stream] if stream else [])], reference=options)
-                return np.load(output), result['source'], result['complete']
+                    [video_reference.video_path, '--ffmpegpath', self.ffmpeg_path, '--vad', self.vad],
+                    reference={'folder': folder, 'stream': stream, 'stored': stored,
+                               # only matters to choose, which was already done when something is stored
+                               'preferred_audio': None if stored
+                               else self._audio_stream_for_original_language(**media_ids)})
+                return {track['stream']: Track(np.load(os.path.join(folder, track['file'])), track['source'],
+                                               track['complete']) for track in result['tracks']}, result['chosen']
 
             job = jobs_queue.get_job(self.job_id)
             speech = get_speech(video_reference, read_video, cancel_event=job.cancel_event if job else None,
