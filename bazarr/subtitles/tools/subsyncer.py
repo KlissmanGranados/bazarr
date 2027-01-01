@@ -5,8 +5,11 @@ import logging
 import os
 import subprocess
 import sys
+import tempfile
 
 from threading import Event, Thread
+
+import numpy as np
 
 from utilities.binaries import get_binary
 from radarr.history import history_log_movie
@@ -19,6 +22,7 @@ from app.config import settings
 from app.database import TableMovies, TableShows, database, select
 from app.get_args import args
 from app.jobs_queue import jobs_queue, JobCanceled
+from subtitles.tools.sync_reference import VideoReference, get_speech
 
 WORKER_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'subsync_worker.py')
 
@@ -133,7 +137,7 @@ class SubSyncer:
                 process.kill()
                 return
 
-    def _run_in_subprocess(self, unparsed_args):
+    def _run_in_subprocess(self, unparsed_args, reference=None):
         """Run ffsubsync in a separate process (see subsync_worker.py) so it doesn't hold this process GIL and
         starve the web server. Returns the ffsubsync result dict. Raises JobCanceled if the job is canceled, which kills
         the worker process."""
@@ -165,6 +169,7 @@ class SubSyncer:
             try:
                 process.stdin.write(json.dumps({
                     'args': unparsed_args,
+                    'reference': reference,
                     'log_level': logging.getLogger('ffsubsync.ffsubsync').getEffectiveLevel(),
                 }))
                 process.stdin.close()
@@ -199,10 +204,32 @@ class SubSyncer:
             raise RuntimeError(f'ffsubsync worker exited with code {returncode} without returning a result')
         return result
 
+    def _run_with_stored_reference(self, video_reference, unparsed_args, stream, newer_than, **media_ids):
+        """Run ffsubsync against when somebody speaks in the video, reading the video only if that is not stored."""
+        with tempfile.TemporaryDirectory(prefix='bazarr_sync_', ignore_cleanup_errors=True) as folder:
+            def read_video():
+                output = os.path.join(folder, 'video.npy')
+                options = {'output': output, 'choose': stream is None}
+                if stream is None:
+                    options['preferred_audio'] = self._audio_stream_for_original_language(**media_ids)
+                result = self._run_in_subprocess(
+                    [video_reference.video_path, '--ffmpegpath', self.ffmpeg_path, '--vad', self.vad,
+                     *(['--reference-stream', stream] if stream else [])], reference=options)
+                return np.load(output), result['source'], result['complete']
+
+            job = jobs_queue.get_job(self.job_id)
+            speech = get_speech(video_reference, read_video, cancel_event=job.cancel_event if job else None,
+                                newer_than=newer_than)
+            path = os.path.join(folder, 'reference.npy')
+            np.save(path, speech)
+            # the first argument is the video; how to detect speech in it does not apply anymore
+            vad = unparsed_args.index('--vad')
+            return self._run_in_subprocess([path, *unparsed_args[1:vad], *unparsed_args[vad + 2:]])
+
     def sync(self, video_path, srt_path, srt_lang, hi, forced,
              max_offset_seconds, no_fix_framerate, gss, reference=None, sonarr_series_id=None, sonarr_episode_id=None,
              radarr_id=None, job_id=None, force_sync=False, quality_min_score=None, quality_max_offset_seconds=None,
-             quality_max_framerate_deviation=None):
+             quality_max_framerate_deviation=None, reference_newer_than=None):
         self.reference = video_path
         self.srtin = srt_path
         self.sync_result = None
@@ -261,10 +288,11 @@ class SubSyncer:
                          f"use_original_language={settings.subsync.use_original_language} "
                          f"auto_use_original_language={settings.subsync.auto_use_original_language} "
                          f"force_sync={force_sync}")
+            # the track of the video to use, None to choose the best one
+            reference_stream = None
             if reference and isinstance(reference, str) and reference[:2] in ['a:', 's:'] and reference[2:].isdigit():
                 # audio or subtitles track id provided
-                unparsed_args.append('--reference-stream')
-                unparsed_args.append(reference)
+                reference_stream = reference
             elif settings.subsync.force_audio and not force_sync:
                 # auto-sync with force_audio: use a:0, optionally overridden by original-language match
                 stream_spec = 'a:0'
@@ -277,8 +305,7 @@ class SubSyncer:
                     if matched:
                         stream_spec = matched
                 logging.debug(f"BAZARR subsync: using --reference-stream {stream_spec}")
-                unparsed_args.append('--reference-stream')
-                unparsed_args.append(stream_spec)
+                reference_stream = stream_spec
             elif settings.subsync.use_original_language or settings.subsync.auto_use_original_language:
                 # original-language preference active. Applies to both manual and
                 # automatic sync; does NOT change Bazarr's existing force_audio
@@ -290,8 +317,7 @@ class SubSyncer:
                 )
                 if matched:
                     logging.debug(f"BAZARR subsync: using --reference-stream {matched}")
-                    unparsed_args.append('--reference-stream')
-                    unparsed_args.append(matched)
+                    reference_stream = matched
                 else:
                     logging.debug("BAZARR subsync: no original-language match; using ffsubsync default reference")
 
@@ -304,7 +330,20 @@ class SubSyncer:
                 os.remove(self.srtout)
                 logging.debug('BAZARR deleted the previous subtitles synchronization attempt file.')
 
-            self.sync_result = self._run_in_subprocess(unparsed_args)
+            video_reference = None
+            # the test case of a debug run needs the video itself
+            if self.reference == video_path and not settings.subsync.debug and os.path.isfile(video_path) \
+                    and (sonarr_episode_id or radarr_id):
+                video_reference = VideoReference(video_path, reference_stream, sonarr_episode_id, radarr_id)
+
+            if video_reference:
+                self.sync_result = self._run_with_stored_reference(
+                    video_reference, unparsed_args, reference_stream, reference_newer_than,
+                    sonarr_series_id=sonarr_series_id, sonarr_episode_id=sonarr_episode_id, radarr_id=radarr_id)
+            else:
+                if reference_stream:
+                    unparsed_args.extend(['--reference-stream', reference_stream])
+                self.sync_result = self._run_in_subprocess(unparsed_args)
 
             result = self.sync_result
         except JobCanceled:

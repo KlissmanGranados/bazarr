@@ -225,6 +225,29 @@ class TableRejectedSyncs(Base):
     __table_args__ = {'sqlite_autoincrement': True}
 
 
+class TableSyncReferences(Base):
+    """When somebody speaks in the video of an episode or movie, see subtitles/tools/sync_reference.py."""
+    __tablename__ = 'table_sync_references'
+
+    id = mapped_column(Integer, primary_key=True)
+    sonarrEpisodeId = mapped_column(Integer, ForeignKey('table_episodes.sonarrEpisodeId', ondelete='CASCADE'))
+    radarrId = mapped_column(Integer, ForeignKey('table_movies.radarrId', ondelete='CASCADE'))
+    stream = mapped_column(Text, nullable=False)  # what was asked for: auto, a:0, s:1...
+    source = mapped_column(Text, nullable=False)  # the track it was taken from, for people
+    file_size = mapped_column(BigInteger, nullable=False)
+    file_mtime = mapped_column(BigInteger, nullable=False)
+    file_id = mapped_column(Integer)  # of Sonarr or Radarr
+    speech = mapped_column(LargeBinary, nullable=False)
+    sample_rate = mapped_column(Integer, nullable=False)
+    version = mapped_column(Integer, nullable=False)
+    created_at = mapped_column(DateTime, nullable=False, default=datetime.now)
+
+    __table_args__ = (
+        UniqueConstraint('sonarrEpisodeId', 'stream', name='uc_sync_reference_episode'),
+        UniqueConstraint('radarrId', 'stream', name='uc_sync_reference_movie'),
+    )
+
+
 class TableEpisodesSubtitles(Base):
     __tablename__ = 'table_episodes_subtitles'
 

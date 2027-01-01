@@ -29,7 +29,8 @@ def sync_subtitles(video_path,
                    quality_max_framerate_deviation=None,
                    manual=False,
                    announce_modified=True,
-                   on_failure=None):
+                   on_failure=None,
+                   reference_newer_than=None):
     if not settings.flow.sync_enabled and not force_sync:
         logging.debug('BAZARR automatic syncing is disabled in settings. Skipping sync routine.')
         _run_callback(callback, srt_path)
@@ -50,7 +51,8 @@ def sync_subtitles(video_path,
                                reference=reference, force_sync=force_sync, quality_min_score=quality_min_score,
                                quality_max_offset_seconds=quality_max_offset_seconds,
                                quality_max_framerate_deviation=quality_max_framerate_deviation,
-                               announce_modified=announce_modified, on_failure=on_failure)
+                               announce_modified=announce_modified, on_failure=on_failure,
+                               reference_newer_than=reference_newer_than)
     finally:
         # always run the callback (ex: post-processing and notifications) once the sync job is done, even if the sync
         # was skipped, failed or canceled, so it isn't lost now that sync runs in its own job
@@ -69,7 +71,7 @@ def _run_callback(callback, srt_path):
 def _sync_subtitles(video_path, srt_path, srt_lang, forced, hi, percent_score, sonarr_series_id, sonarr_episode_id,
                     radarr_id, job_id, max_offset_seconds, gss, no_fix_framerate, reference, force_sync,
                     quality_min_score, quality_max_offset_seconds, quality_max_framerate_deviation, manual=False,
-                    announce_modified=True, on_failure=None):
+                    announce_modified=True, on_failure=None, reference_newer_than=None):
     if forced:
         logging.debug('BAZARR cannot sync forced subtitles. Skipping sync routine.')
     else:
@@ -108,6 +110,7 @@ def _sync_subtitles(video_path, srt_path, srt_lang, forced, hi, percent_score, s
                 'quality_min_score': quality_min_score,
                 'quality_max_offset_seconds': quality_max_offset_seconds,
                 'quality_max_framerate_deviation': quality_max_framerate_deviation,
+                'reference_newer_than': reference_newer_than,
             }
             try:
                 subsync.sync(**sync_kwargs)

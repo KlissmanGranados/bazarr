@@ -132,6 +132,7 @@ interface FormValues {
   qualityMinScore?: string;
   qualityMaxOffsetSeconds?: string;
   qualityMaxFramerateDev?: string;
+  readVideoAgain: boolean;
 }
 
 const SyncSubtitleForm: FunctionComponent<Props> = ({
@@ -168,6 +169,7 @@ const SyncSubtitleForm: FunctionComponent<Props> = ({
     initialValues: {
       noFixFramerate: false,
       gss: false,
+      readVideoAgain: false,
       hi: fromPython(subtitle.hi),
       forced: fromPython(subtitle.forced),
     },
@@ -188,6 +190,7 @@ const SyncSubtitleForm: FunctionComponent<Props> = ({
                 qualityMinScore: parameters.qualityMinScore,
                 qualityMaxOffsetSeconds: parameters.qualityMaxOffsetSeconds,
                 qualityMaxFramerateDev: parameters.qualityMaxFramerateDev,
+                readVideoAgain: toPython(parameters.readVideoAgain),
               };
               return mutateAsync({ action: "sync", form });
             }),
@@ -259,6 +262,13 @@ const SyncSubtitleForm: FunctionComponent<Props> = ({
                 ></Selector>
               </>
             )}
+            <Checkbox
+              label={t("Read the video again")}
+              description={t(
+                "Bazarr remembers when somebody speaks in each video, so it reads it only once. Use this if the result looks wrong; it can take several minutes.",
+              )}
+              {...form.getInputProps("readVideoAgain")}
+            ></Checkbox>
             <Divider></Divider>
             <Text size="sm" fw={500}>
               {t("Quality Checks")}

@@ -100,6 +100,26 @@ describe("SyncSubtitleForm", () => {
     expect(closeSelf).toHaveBeenCalledTimes(1);
   });
 
+  it.each([
+    { again: false, sent: "False" },
+    { again: true, sent: "True" },
+  ])("sends whether to read the video again: $again", async (test) => {
+    const mutateAsync = vitest.fn().mockResolvedValue(undefined);
+    mockUseSubtitleAction.mockReturnValue({
+      mutateAsync,
+      isPending: false,
+    } as unknown as ReturnType<typeof useSubtitleAction>);
+    renderForm();
+
+    if (test.again) {
+      await userEvent.click(screen.getByLabelText("Read the video again"));
+    }
+    await userEvent.click(screen.getByRole("button", { name: "Sync" }));
+
+    await waitFor(() => expect(mutateAsync).toHaveBeenCalled());
+    expect(mutateAsync.mock.calls[0][0].form.readVideoAgain).toBe(test.sent);
+  });
+
   it("hides the ffsubsync options when LAPSE is the engine", () => {
     mockUseSubtitleAction.mockReturnValue({
       mutateAsync: vitest.fn(),
@@ -113,6 +133,7 @@ describe("SyncSubtitleForm", () => {
     expect(screen.getByText("Reference")).toBeInTheDocument();
     expect(screen.queryByText("Max Offset Seconds")).not.toBeInTheDocument();
     expect(screen.queryByText("Quality Checks")).not.toBeInTheDocument();
+    expect(screen.queryByText("Read the video again")).not.toBeInTheDocument();
   });
 
   it("lists a reference file once when the server sends it twice", async () => {

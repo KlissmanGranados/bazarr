@@ -3,6 +3,7 @@
 import os
 import re
 import sys
+import time
 import logging
 
 from flask_restx import Resource, Namespace, reqparse, fields, marshal
@@ -109,6 +110,9 @@ class Subtitles(Resource):
                                       help='Maximum offset in seconds for quality checks')
     patch_request_parser.add_argument('quality_max_framerate_deviation', type=str, required=False,
                                       help='Maximum framerate deviation (0.0-1.0)')
+    patch_request_parser.add_argument('read_video_again', type=str, required=False,
+                                      help='Read the video again instead of using what is stored about when somebody '
+                                           'speaks in it, from ["True", "False"]')
     patch_request_parser.add_argument('subtitles_id', type=int, required=False,
                                       help='Subtitles database ID (required for the "extract" action)')
 
@@ -211,7 +215,9 @@ class Subtitles(Resource):
                                sonarr_episode_id=id if media_type == "episode" else None,
                                radarr_id=id if media_type == "movie" else None,
                                force_sync=True,
-                               callback=postprocess_callback
+                               callback=postprocess_callback,
+                               # several subtitles of a video asked for together still read it only once
+                               reference_newer_than=time.time() if args.get('read_video_again') == 'True' else None,
                                )
             except OSError:
                 return 'Unable to edit subtitles file. Check logs.', 409

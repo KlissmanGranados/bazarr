@@ -57,6 +57,8 @@ declare namespace FormType {
     qualityMinScore?: string;
     qualityMaxOffsetSeconds?: string;
     qualityMaxFramerateDev?: string;
+    /** Sync: do not use what is stored about when somebody speaks. */
+    readVideoAgain?: PythonBoolean;
   }
 
   interface DownloadSeries {
