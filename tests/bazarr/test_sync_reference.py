@@ -324,7 +324,7 @@ STOPS_EARLY = '"$real" -t 60 "$@"'
 
 @pytest.mark.parametrize("reference,script", [
     (None, EXIT_CODE), (None, READ_ERROR), ("s:1", EXIT_CODE), ("s:1", READ_ERROR),
-    ("a:0", EXIT_CODE), ("a:0", STOPS_EARLY),
+    ("a:0", EXIT_CODE), ("a:0", READ_ERROR), ("a:0", STOPS_EARLY),
 ])
 def test_what_ffmpeg_could_not_read_is_not_stored(real, db, tmp_path, monkeypatch, caplog, reference, script):
     monkeypatch.setattr(subsyncer_module, "get_binary", _fake_ffmpeg(tmp_path, script))

@@ -195,20 +195,31 @@ def choose_reference(data, read_subtitles, read_audio, preferred_audio=None):
 
 
 @contextmanager
-def _recorded_processes():
-    """List the processes started inside: ffsubsync does not look at how the one that reads the audio ends."""
+def _watched_ffmpeg(folder):
+    """Yield a function that says if every ffmpeg started inside read the video to the end.
+
+    ffsubsync ignores how the one that reads the audio ends, and asks it to be silent about read errors.
+    """
     processes, popen = [], subprocess.Popen
+    with open(os.path.join(folder, 'ffmpeg.log'), 'w+b') as log:  # nobody reads a pipe, it would fill up
 
-    class Recorded(popen):
-        def __init__(self, *args, **kwargs):
-            super().__init__(*args, **kwargs)
-            processes.append(self)
+        class Watched(popen):
+            def __init__(self, command, *args, **kwargs):
+                if 'fatal' in command:
+                    command = ['error' if arg == 'fatal' else arg for arg in command]
+                    kwargs['stderr'] = log
+                super().__init__(command, *args, **kwargs)
+                processes.append(self)
 
-    subprocess.Popen = Recorded
-    try:
-        yield processes
-    finally:
-        subprocess.Popen = popen
+        def read_everything():
+            log.seek(0)
+            return not any(process.returncode for process in processes) and not _READ_ERROR.search(log.read())
+
+        subprocess.Popen = Watched
+        try:
+            yield read_everything
+        finally:
+            subprocess.Popen = popen
 
 
 def _read_reference(args, options):
@@ -225,11 +236,11 @@ def _read_reference(args, options):
         nonlocal complete
         args.reference_stream = stream if isinstance(stream, str) else f"a:{stream['position']}"
         pipe = make_reference_pipe(args, progress_handler=_on_progress)
-        with _recorded_processes() as processes:
-            speech = pipe.fit(args.reference).transform(args.reference)
         duration = float(data.get('format', {}).get('duration') or 0)
-        if any(process.returncode for process in processes) or len(speech) / 100 < duration * _MIN_AUDIO:
-            complete = False
+        with _watched_ffmpeg(folder) as read_everything:
+            speech = pipe.fit(args.reference).transform(args.reference)
+            if not read_everything() or len(speech) / 100 < duration * _MIN_AUDIO:
+                complete = False
         return speech
 
     def read_subtitles(chosen):
