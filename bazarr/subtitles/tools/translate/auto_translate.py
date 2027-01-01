@@ -4,6 +4,7 @@ from dataclasses import dataclass
 import json
 import logging
 import os
+import re
 import subprocess
 import time
 from typing import Callable, Iterable, Optional
@@ -31,6 +32,12 @@ COMPATIBLE_EMBEDDED_CODECS = {
     'ass': ('ass', 'ass'),
     'ssa': ('ssa', 'ass'),
 }
+# The flow cannot work with these, but they are text that can be saved
+EXTRACTABLE_EMBEDDED_CODECS = {
+    **COMPATIBLE_EMBEDDED_CODECS,
+    'webvtt': ('vtt', 'webvtt'),
+    'mov_text': ('srt', 'srt'),
+}
 
 _CUSTOM_CODE2_ALIASES = {
     'pt-br': 'pb',
@@ -45,6 +52,10 @@ _HI_MARKERS = {'hi', 'cc', 'sdh'}
 _TRANSLATED_MARKER = 'translated'
 _WHISPER_MARKER = 'whisper'
 _PRE_LANG_MARKERS = (_TRANSLATED_MARKER, _WHISPER_MARKER)
+# Files written by import_extraction.py: <video>.Track03.en.srt, <video>.Track04.Commentary.en.srt
+TRACK_MARKER = 'Track'
+COMMENTARY_MARKER = 'Commentary'
+_TRACK_TOKEN = re.compile(rf'{TRACK_MARKER}\d+', re.IGNORECASE)
 AUTO_SOURCE_LANG = 'auto'
 
 
@@ -68,6 +79,7 @@ class EmbeddedSubtitleTrack:
     forced: bool = False
     hi: bool = False
     title: str = ''
+    commentary: bool = False
 
 
 def _normalize_code2(raw_code: Optional[str]) -> Optional[str]:
@@ -144,14 +156,21 @@ def _normalize_embedded_language(raw_lang: Optional[str], title: str = '') -> Op
 def probe_embedded_subtitles(
     video_path: str,
     include_unknown_language: bool = False,
+    every_text_track: bool = False,
 ) -> list[EmbeddedSubtitleTrack]:
-    """Inspect embedded subtitle streams in a media file using ffprobe."""
+    """Inspect embedded subtitle streams in a media file using ffprobe.
+
+    With ``every_text_track`` it also returns those the flow does not use (commentary, unknown language, other text
+    codecs), and raises when the video cannot be inspected.
+    """
     if not video_path or not os.path.isfile(video_path):
         return []
 
     try:
         ffprobe_path = get_binary('ffprobe')
     except BinaryNotFound:
+        if every_text_track:
+            raise
         logger.warning('BAZARR ffprobe binary not found; skipping embedded subtitle inspection.')
         return []
 
@@ -167,16 +186,19 @@ def probe_embedded_subtitles(
         result = subprocess.run(command, check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=60)
         payload = json.loads((result.stdout or b'{}').decode('utf-8', errors='replace'))
     except Exception as error:
+        if every_text_track:
+            raise EmbeddedSubtitlesExtractionError(f'could not inspect {video_path}: {error}') from error
         logger.warning(f'BAZARR failed to probe embedded subtitles for {video_path}: {error}')
         return []
 
+    codecs = EXTRACTABLE_EMBEDDED_CODECS if every_text_track else COMPATIBLE_EMBEDDED_CODECS
     tracks: list[EmbeddedSubtitleTrack] = []
     for stream in payload.get('streams', []):
         if stream.get('codec_type') != 'subtitle':
             continue
 
         codec_name = (stream.get('codec_name') or '').strip().lower()
-        codec_info = COMPATIBLE_EMBEDDED_CODECS.get(codec_name)
+        codec_info = codecs.get(codec_name)
         if not codec_info:
             continue
 
@@ -185,12 +207,13 @@ def probe_embedded_subtitles(
         title = str(tags.get('title') or tags.get('handler_name') or '')
         lower_title = title.lower()
 
-        if 'commentary' in lower_title:
+        commentary = 'commentary' in lower_title
+        if commentary and not every_text_track:
             continue
 
         lang_tag = tags.get('language') or tags.get('LANGUAGE')
         code2 = _normalize_embedded_language(lang_tag, title=title)
-        if not code2 and not include_unknown_language:
+        if not code2 and not include_unknown_language and not every_text_track:
             continue
 
         forced = bool(disposition.get('forced')) or 'forced' in lower_title
@@ -208,6 +231,7 @@ def probe_embedded_subtitles(
                 forced=forced,
                 hi=hi,
                 title=title,
+                commentary=commentary,
             )
         )
 
@@ -238,6 +262,10 @@ def find_embedded_source_track(
     return tracks[0]
 
 
+# ffmpeg may end well after one of these
+READ_ERROR = re.compile(rb'read error|error reading|input/output error|error during demuxing|ended prematurely',
+                        re.IGNORECASE)
+
 # ffmpeg reads the whole video to extract one track. A cloud mount (rclone) was measured at 7-8 MB/s.
 EXTRACTION_MIN_BYTES_PER_SECOND = 4_000_000
 EXTRACTION_MIN_TIMEOUT = 300
@@ -259,20 +287,38 @@ def extract_embedded_track(video_path: str, track: EmbeddedSubtitleTrack, dest_d
 
     ``check_cancel`` is called about once a second and may raise to stop the extraction.
     """
-    ffmpeg_path = get_binary('ffmpeg')
     video_stem = os.path.splitext(os.path.basename(video_path))[0]
     output_path = os.path.join(dest_dir, f'{video_stem}.{source_code2}.{track.extension}')
 
-    command = [
-        ffmpeg_path,
-        '-y',
-        '-v', 'error',
-        '-i', video_path,
-        '-map', f'0:{track.stream_index}',
-        '-c:s', 'copy',
-        '-f', track.ffmpeg_format,
-        output_path,
-    ]
+    _run_extraction(video_path, [(track, output_path)], check_cancel)
+
+    if not os.path.isfile(output_path) or os.path.getsize(output_path) == 0:
+        raise EmbeddedSubtitlesExtractionError(f'Extracted subtitle file missing or empty: {output_path}')
+
+    return output_path
+
+
+def extract_embedded_tracks(video_path: str, tracks: list[EmbeddedSubtitleTrack], dest_dir: str,
+                            check_cancel: Optional[Callable[[], None]] = None) -> list[tuple]:
+    """Extract these tracks to dest_dir reading the video once. Return (track, path) of those that are not empty.
+
+    It raises when the read was cut short, even if ffmpeg says it went well: the files would be incomplete.
+    """
+    outputs = [(track, os.path.join(dest_dir, f'{track.stream_index}.{track.extension}')) for track in tracks]
+    errors = _run_extraction(video_path, outputs, check_cancel)
+    if READ_ERROR.search(errors):
+        raise EmbeddedSubtitlesExtractionError(
+            f'the video {video_path} could not be read to the end: {errors.decode(errors="ignore").strip()[-500:]}')
+    return [(track, path) for track, path in outputs if os.path.isfile(path) and os.path.getsize(path)]
+
+
+def _run_extraction(video_path, outputs, check_cancel) -> bytes:
+    """Write each (track, path) with a single ffmpeg and return what it reported."""
+    command = [get_binary('ffmpeg'), '-y', '-v', 'error', '-i', video_path]
+    for track, output_path in outputs:
+        command += ['-map', f'0:{track.stream_index}', '-c:s', 'srt' if track.codec_name == 'mov_text' else 'copy',
+                    '-f', track.ffmpeg_format, output_path]
+    streams = ', '.join(str(track.stream_index) for track, _ in outputs)
     try:
         process = subprocess.Popen(command, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                                    stderr=subprocess.PIPE)
@@ -290,7 +336,7 @@ def extract_embedded_track(video_path: str, track: EmbeddedSubtitleTrack, dest_d
                     check_cancel()
                 if time.monotonic() > deadline:
                     raise EmbeddedSubtitlesExtractionError(
-                        f'ffmpeg did not finish extracting stream {track.stream_index} from {video_path} in {timeout}s'
+                        f'ffmpeg did not finish extracting stream {streams} from {video_path} in {timeout}s'
                     ) from None
     except BaseException:
         process.kill()
@@ -299,13 +345,9 @@ def extract_embedded_track(video_path: str, track: EmbeddedSubtitleTrack, dest_d
     if process.returncode != 0:
         detail = stderr.decode(errors='ignore').strip() or f'exit code {process.returncode}'
         raise EmbeddedSubtitlesExtractionError(
-            f'ffmpeg failed extracting stream {track.stream_index} from {video_path}: {detail}'
+            f'ffmpeg failed extracting stream {streams} from {video_path}: {detail}'
         )
-
-    if not os.path.isfile(output_path) or os.path.getsize(output_path) == 0:
-        raise EmbeddedSubtitlesExtractionError(f'Extracted subtitle file missing or empty: {output_path}')
-
-    return output_path
+    return stderr
 
 
 def _candidate_subtitle_dirs(video_path: str) -> list[str]:
@@ -339,6 +381,8 @@ def _normalize_external_language_token(raw_token: str) -> Optional[str]:
 
 
 def _parse_external_suffix_tokens(suffix_tokens: list[str]) -> tuple[list[str], bool, bool]:
+    if suffix_tokens and _TRACK_TOKEN.fullmatch(suffix_tokens[0]):
+        return suffix_tokens[1:], False, False
     if len(suffix_tokens) >= 2 and suffix_tokens[0] == _TRANSLATED_MARKER:
         return suffix_tokens[1:], True, False
     if len(suffix_tokens) >= 2 and suffix_tokens[0] == _WHISPER_MARKER:
@@ -459,7 +503,11 @@ def _scan_any_external_subtitles_on_disk(
             if not raw_tokens or (len(raw_tokens) == 1 and raw_tokens[0] in _PRE_LANG_MARKERS):
                 continue
             suffix_tokens, is_translated, is_whisper = _parse_external_suffix_tokens(raw_tokens)
-            if not suffix_tokens or 'forced' in suffix_tokens:
+            if not suffix_tokens:  # an extracted track without a language
+                seen_paths.add(full_path)
+                matches.append(ExternalSubtitleSource(path=full_path))
+                continue
+            if 'forced' in suffix_tokens or suffix_tokens[0] == COMMENTARY_MARKER.lower():
                 continue
             first_tok = suffix_tokens[0]
             if exclude_tokens and first_tok in exclude_tokens:

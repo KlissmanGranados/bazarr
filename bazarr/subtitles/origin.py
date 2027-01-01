@@ -9,6 +9,7 @@ import re
 
 from app.database import (TableEpisodesSubtitles, TableHistory, TableHistoryMovie, TableMoviesSubtitles, database,
                           select)
+from subtitles.tools.translate.auto_translate import TRACK_MARKER
 from subtitles.tools.translate.main import TRANSLATED_SUBTITLE_MARKER, WHISPER_SUBTITLE_MARKER
 
 _QUERY_CHUNK = 900
@@ -29,6 +30,7 @@ _UNKNOWN_SOURCES = ('Auto-detected', 'Unknown')
 # <video>.<marker>.<language>[.<modifier>].<extension>
 _MARKER = re.compile(rf'\.({TRANSLATED_SUBTITLE_MARKER}|{WHISPER_SUBTITLE_MARKER})'
                      r'\.[^./\\]+(?:\.(?:hi|sdh|cc|forced))?\.[^./\\]+$', re.IGNORECASE)
+_TRACK = re.compile(rf'\.{TRACK_MARKER}\d+(?:\.[^./\\]+){{1,4}}$', re.IGNORECASE)
 
 _TABLES = {
     'series': (TableEpisodesSubtitles, TableEpisodesSubtitles.sonarrEpisodeId, TableHistory,
@@ -59,6 +61,8 @@ def _from_history(entry):
 
 
 def _from_file_name(path):
+    if _TRACK.search(path):
+        return _origin('extracted')
     match = _MARKER.search(path)
     if not match:
         return _origin('unknown')

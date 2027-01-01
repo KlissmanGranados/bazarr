@@ -62,6 +62,8 @@
   "Placed before Translate, it adjusts the source subtitle; placed after it, the translated file.": "Si se coloca antes de Traducir, ajusta el subtítulo de origen; si se coloca después, el archivo traducido.",
   "The order of the Process group decides which subtitle is fixed.": "El orden del grupo Procesar decide qué subtítulo se corrige.",
   "Run on import": "Ejecutar al importar",
+  "Extract on import": "Extraer al importar",
+  "Saves every text subtitle embedded in a newly imported video next to it, in all languages, before the flow runs. It reads the whole video once. Image subtitles (PGS, VobSub) are left out.": "Guarda junto al video todos los subtítulos de texto que trae incluidos un video recién importado, en todos los idiomas, antes de ejecutar el flujo. Lee el video completo una vez. Los subtítulos en imagen (PGS, VobSub) quedan fuera.",
   "When Bazarr indexes a newly imported episode or movie, it runs the subtitle flow for the missing subtitles: it obtains one (on disk, online or from audio) and then processes it.": "Cuando Bazarr indexa un episodio o una película recién importados, ejecuta el flujo de subtítulos para los subtítulos faltantes: obtiene uno (en disco, en línea o desde el audio) y después lo procesa.",
   "Scheduled search for missing subtitles, and upgrading, run at the intervals set in <1>Scheduler</1>.": "La búsqueda programada de subtítulos faltantes y la actualización se ejecutan con los intervalos definidos en <1>Programación</1>.",
   "The Search button on a series, a movie or the Wanted page runs the same flow on demand.": "El botón Buscar de una serie, de una película o de la página Faltantes ejecuta el mismo flujo a demanda.",

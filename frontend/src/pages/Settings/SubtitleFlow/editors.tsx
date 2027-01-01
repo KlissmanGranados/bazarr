@@ -533,6 +533,17 @@ const WhenEditor: FunctionComponent = () => {
           )}
         </Message>
       </Stack>
+      <Stack gap={4}>
+        <Check
+          label={t("Extract on import")}
+          settingKey="settings-flow-extract_on_import"
+        ></Check>
+        <Message>
+          {t(
+            "Saves every text subtitle embedded in a newly imported video next to it, in all languages, before the flow runs. It reads the whole video once. Image subtitles (PGS, VobSub) are left out.",
+          )}
+        </Message>
+      </Stack>
       <MantineText size="sm">{whenText(config)}</MantineText>
       <List size="sm" spacing={4}>
         <List.Item>

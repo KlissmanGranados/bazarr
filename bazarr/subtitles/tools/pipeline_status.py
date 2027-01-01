@@ -8,7 +8,7 @@ demand from the missing-subtitles state, the adaptive search policy and the live
 import threading
 from datetime import datetime
 
-from app.jobs_queue import has_own_slot, jobs_queue
+from app.jobs_queue import has_own_slot, is_extraction, jobs_queue
 from subtitles.tools.flow_config import STEP_LABELS
 from subtitles.adaptive_searching import get_adaptive_search_policy, get_active_search_languages, get_attempt_windows
 from subtitles.wanted_state import get_failed_attempt_pairs, get_missing_languages_map
@@ -72,8 +72,9 @@ def _queue_snapshot(media_type):
     """
     snapshot = {}
     with jobs_queue._queue_lock:
-        running = list(jobs_queue.jobs_running_queue)
-        pending = list(jobs_queue.jobs_pending_queue)
+        # extracting the subtitles of an import is not a step of the flow
+        running, pending = ([job for job in jobs if not is_extraction(job.media_key)]
+                            for jobs in (jobs_queue.jobs_running_queue, jobs_queue.jobs_pending_queue))
 
     for job in running:
         key = job.media_key

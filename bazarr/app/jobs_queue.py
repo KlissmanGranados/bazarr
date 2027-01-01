@@ -21,12 +21,14 @@ bazarr_dir = os.path.dirname(os.path.dirname(os.path.dirname(__file__)))
 
 LANE_PRIORITY = {
     None: 0,
+    'extract': 0,
     'search': 0,
     'translate': 1,
     'whisper': 2,
 }
 
 LANE_CONCURRENCY_LIMITS = {
+    'extract': 1,  # each one reads a whole video
     'search': 2,
     'translate': 1,
     'whisper': 1,
@@ -152,6 +154,14 @@ class Job:
 
 class JobCanceled(Exception):
     pass
+
+
+# Role of the job that extracts the subtitles of an imported video: the others of that media wait for it
+EXTRACTION_ROLE = 'extract'
+
+
+def is_extraction(media_key) -> bool:
+    return has_own_slot(media_key) and media_key[2] == EXTRACTION_ROLE
 
 
 def has_own_slot(media_key) -> bool:
@@ -850,14 +860,18 @@ class JobsQueue:
             # It also waits for every other job of its media: the next step of a flow may need the file it replaces.
             media_with_pending_jobs = {job.media_key for job in self.jobs_pending_queue
                                        if job.media_key is not None and not has_own_slot(job.media_key)}
+            media_to_extract = {job.media_key[:2] for job in self.jobs_pending_queue if is_extraction(job.media_key)}
 
             for job in ordered_candidates:
                 if job.is_sync and not can_run_sync:
                     continue
                 if job.media_key is not None and job.media_key[:2] in running_media:
                     continue
-                if has_own_slot(job.media_key) and job.media_key[:2] in media_with_pending_jobs:
-                    continue
+                if not is_extraction(job.media_key):
+                    if has_own_slot(job.media_key) and job.media_key[:2] in media_with_pending_jobs:
+                        continue
+                    if job.media_key is not None and job.media_key[:2] in media_to_extract:
+                        continue
                 if job.wait_for_sync and job.translation_source and job.translation_source in paths_to_sync:
                     continue
                 if job.queue_lane in LANE_CONCURRENCY_LIMITS:

@@ -14,6 +14,7 @@ from app.database import database, TableShows, TableEpisodes, TableMissingSubtit
     get_exclusion_clause
 from app.config import settings
 from utilities.helper import bool_map
+from subtitles.tools import import_extraction
 from utilities.path_mappings import path_mappings
 from subtitles.indexer.series import store_subtitles, series_full_scan_subtitles
 from subtitles.mass_download import episode_download_subtitles
@@ -176,6 +177,10 @@ def sync_episodes(series_id, defer_search=False, is_signalr=False):
                 del added_episode['created_at_timestamp']
                 episodes_to_update.append(added_episode)
             else:
+                if is_signalr:  # not for a full sync: it would read the whole library
+                    import_extraction.video_changed(
+                        'episode', added_episode['sonarrEpisodeId'], old_file_id=None,
+                        new_file_id=added_episode['episode_file_id'], old_path=None, new_path=added_episode['path'])
                 store_subtitles(added_episode['sonarrEpisodeId'])
                 event_stream(type='episode', payload=added_episode['sonarrEpisodeId'])
 
@@ -204,6 +209,11 @@ def sync_episodes(series_id, defer_search=False, is_signalr=False):
                     # Store subtitles for updated episode where path or episode_file_id changed
                     logging.debug(f'BAZARR updating subtitles for episode '
                                   f'{path_mappings.path_replace(updated_episode["path"])}')
+                    if is_signalr:
+                        import_extraction.video_changed(
+                            'episode', previous_episode_id, old_file_id=previous_episode_file_id,
+                            new_file_id=updated_episode['episode_file_id'], old_path=previous_episode_path,
+                            new_path=updated_episode['path'])
                     store_subtitles(previous_episode_id)
                 else:
                     logging.debug(f'BAZARR skipping subtitle update for episode '
@@ -316,6 +326,9 @@ def sync_one_episode(episode_id, defer_search=False, is_signalr=False):
                     existing_episode.path != episode['path']):
                 # Store subtitles for updated episode where path or episode_file_id changed
                 logging.debug(f'BAZARR updating subtitles for episode {path_mappings.path_replace(episode["path"])}')
+                import_extraction.video_changed(
+                    'episode', episode_id, old_file_id=existing_episode.episode_file_id,
+                    new_file_id=episode['episode_file_id'], old_path=existing_episode.path, new_path=episode['path'])
                 store_subtitles(episode_id)
             else:
                 logging.debug(f'BAZARR skipping subtitle update for episode '
@@ -336,6 +349,9 @@ def sync_one_episode(episode_id, defer_search=False, is_signalr=False):
         except IntegrityError as e:
             logging.error(f"BAZARR cannot insert episode {episode['path']} because of {e}")
         else:
+            import_extraction.video_changed('episode', episode_id, old_file_id=None,
+                                            new_file_id=episode['episode_file_id'], old_path=None,
+                                            new_path=episode['path'])
             store_subtitles(episode_id)
             event_stream(type='episode', action='update', payload=int(episode_id))
             logging.debug(

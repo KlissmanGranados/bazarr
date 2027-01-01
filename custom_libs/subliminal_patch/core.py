@@ -990,6 +990,11 @@ def _search_external_subtitles(path, languages=None, only_one=False, match_stric
             lambda m: "" if str(m.group(1)).lower() in FULL_LANGUAGE_LIST else m.group(0), p_root)
 
         p_root_lower = p_root_bare.lower()
+        # A track extracted from the video without a language (`Movie.Track03.srt`): it is guessed from its text
+        if re.sub(r'\.track\d+$', '', p_root.lower()) == fn_no_ext_lower:
+            subtitles[p] = None
+            continue
+
         # Accept optional `.Translated` or `.Whisper` differentiators immediately before the language code
         # (e.g. `Movie.Translated.es.srt`, `Movie.Whisper.ja.srt`, `Movie.Translated.es-419.hi.srt`)
         # while still matching videos whose own stem happens to end with those tokens.
@@ -1000,6 +1005,10 @@ def _search_external_subtitles(path, languages=None, only_one=False, match_stric
                     stripped_root = p_root_lower[:-len(marker_suffix)]
                     candidate_roots.extend([stripped_root, unicodedata.normalize('NFC', stripped_root)])
                     break
+            # `Movie.Track03.en.srt`, extracted from the video
+            stripped_root = re.sub(r'\.track\d+$', '', p_root_lower)
+            if stripped_root != p_root_lower:
+                candidate_roots.extend([stripped_root, unicodedata.normalize('NFC', stripped_root)])
 
         # comparing to both unicode normalization forms to prevent broking stuff and improve indexing on some platforms.
         filename_matches = fn_no_ext_lower in candidate_roots

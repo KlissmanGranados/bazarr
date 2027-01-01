@@ -205,6 +205,7 @@ declare namespace Settings {
     translate_wait_for: string[];
     audio_wait_for: string[];
     run_on_import: boolean;
+    extract_on_import: boolean;
     migrated: boolean;
   }
 

@@ -1137,6 +1137,20 @@ describe("SettingsSubtitleFlowView", () => {
       });
     });
 
+    it("stages Extract on import on its own", async () => {
+      const mutate = vitest.fn();
+      renderPage({}, mutate);
+      await open("When it runs");
+      const extract = screen.getByRole("switch", { name: "Extract on import" });
+      expect(extract).not.toBeChecked();
+
+      await userEvent.click(extract);
+
+      expect(await save(mutate)).toEqual({
+        "settings-flow-extract_on_import": true,
+      });
+    });
+
     it("runs on import when the setting has no value yet", () => {
       renderPage({ flow: { run_on_import: undefined } });
 

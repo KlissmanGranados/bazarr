@@ -17,6 +17,7 @@ from constants import MINIMUM_VIDEO_SIZE
 from radarr.rootfolder import check_radarr_rootfolder
 from subtitles.indexer.movies import store_subtitles_movie
 from utilities.helper import bool_map
+from subtitles.tools import import_extraction
 from utilities.path_mappings import path_mappings
 from subtitles.wanted_state import delete_media_and_wanted_search_state, get_due_missing_languages_for_media
 
@@ -415,6 +416,9 @@ def update_one_movie(movie_id, action, defer_search=False, is_signalr=False):
                     existing_movie.path != movie['path']):
                 # Store subtitles for updated movie where path or movie_file_id changed
                 logging.debug(f'BAZARR updating subtitles for movie {path_mappings.path_replace_movie(movie["path"])}')
+                import_extraction.video_changed(
+                    'movie', movie_id, old_file_id=existing_movie.movie_file_id, new_file_id=movie['movie_file_id'],
+                    old_path=existing_movie.path, new_path=movie['path'])
                 store_subtitles_movie(movie_id)
             else:
                 logging.debug(f'BAZARR skipping subtitle update for movie '
@@ -436,6 +440,8 @@ def update_one_movie(movie_id, action, defer_search=False, is_signalr=False):
             logging.error(f"BAZARR cannot insert movie {path_mappings.path_replace_movie(movie['path'])} because "
                           f"of {e}")
         else:
+            import_extraction.video_changed('movie', movie_id, old_file_id=None, new_file_id=movie['movie_file_id'],
+                                            old_path=None, new_path=movie['path'])
             store_subtitles_movie(movie_id)
             event_stream(type='movie', action='update', payload=int(movie_id))
             logging.debug(

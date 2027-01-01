@@ -49,6 +49,19 @@ Translate and Generate from audio each have one ordered list of services. The fi
 - **From which languages** says, for each wanted language, what it can be translated from. A named language is looked for on disk, inside the video and online. "Any other language", or an empty list, only uses what you already have.
 - Audio is always written in the language that is spoken, and that subtitle is translated whatever the language list says.
 
+### Extract on import
+
+**Settings > Subtitle flow > When it runs > Extract on import** (off by default) saves every text subtitle embedded in a newly imported video as a file, before the flow runs, even when "Run on import" is off.
+
+- It covers new files and replacements reported by Sonarr or Radarr. What a full sync finds later is left out, since it could be the whole library. The Sonarr and Radarr exclusion settings apply.
+- The files go where the other subtitles are saved, in their original format: `Movie.Track03.en.srt`, `Movie.Track04.es.forced.ass`. The number is the track of the video, so two tracks of one language never collide and no other subtitle is overwritten. Text from MP4 files is saved as SRT.
+- A commentary track is named `Movie.Track05.Commentary.en.srt`. Bazarr does not list it or translate from it.
+- When the video is replaced, only its `.TrackNN` files are renewed. When it is renamed, they are renamed with it, without reading the video.
+- The video is read once, whatever the number of tracks, and one video at a time. If the read is cut short nothing is saved and the job fails; the flow runs anyway.
+- Image subtitles (PGS, VobSub) are left out.
+- With one absolute subtitle folder for the whole library, two videos with the same file name share their extracted files, as they do with any other subtitle.
+- Extracted files count as present subtitles, even if Bazarr is set to ignore embedded ones.
+
 ### What stays flexible
 
 Every step can be switched off, moved inside its group, and told not to start until another step of the same group has finished. The first enabled step of a group has no dependency. A circular dependency is refused when you save.

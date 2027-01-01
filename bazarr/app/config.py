@@ -419,6 +419,7 @@ validators = [
     Validator('flow.sync_wait_for', must_exist=True, default=list(FLOW_DEFAULT_WAIT_FOR['sync']), is_type_of=list),
     Validator('flow.fixes_wait_for', must_exist=True, default=list(FLOW_DEFAULT_WAIT_FOR['fixes']), is_type_of=list),
     Validator('flow.run_on_import', must_exist=True, default=True, is_type_of=bool),
+    Validator('flow.extract_on_import', must_exist=True, default=False, is_type_of=bool),
     Validator('flow.migrated', must_exist=True, default=False, is_type_of=bool),
     Validator('flow.groups_migrated', must_exist=True, default=False, is_type_of=bool),
 
