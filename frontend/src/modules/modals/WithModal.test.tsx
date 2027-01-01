@@ -1,7 +1,7 @@
 import { FunctionComponent } from "react";
 import { Autocomplete, MultiSelect, Select, TagsInput } from "@mantine/core";
 import userEvent from "@testing-library/user-event";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { MultiSelector, Selector } from "@/components/inputs";
 import { customRender, screen } from "@/tests";
 import withModal from "./WithModal";
@@ -82,5 +82,27 @@ describe("withModal dropdowns", () => {
     const shown = await openAndFindOption("Option 1");
 
     expect(screen.getByTestId("page-body")).not.toContainElement(shown);
+  });
+});
+
+describe("withModal errors", () => {
+  it("keeps the page alive when the content of a modal fails", () => {
+    const silenced = vi
+      .spyOn(console, "error")
+      .mockImplementation(() => undefined);
+    const Modal = withModal(() => {
+      throw new Error("modal content failed");
+    }, "test-modal-error");
+
+    customRender(
+      <div>
+        <span>page content</span>
+        <Modal id="modal-id" context={{} as never} innerProps={{}}></Modal>
+      </div>,
+    );
+
+    expect(screen.getByText("page content")).toBeInTheDocument();
+    expect(screen.getByText(/modal content failed/)).toBeInTheDocument();
+    silenced.mockRestore();
   });
 });

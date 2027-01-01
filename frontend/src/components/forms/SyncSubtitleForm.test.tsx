@@ -1,4 +1,5 @@
 import { act } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vitest } from "vitest";
 import {
   useRefTracksByEpisodeId,
@@ -112,5 +113,33 @@ describe("SyncSubtitleForm", () => {
     expect(screen.getByText("Reference")).toBeInTheDocument();
     expect(screen.queryByText("Max Offset Seconds")).not.toBeInTheDocument();
     expect(screen.queryByText("Quality Checks")).not.toBeInTheDocument();
+  });
+
+  it("lists a reference file once when the server sends it twice", async () => {
+    const external = {
+      name: "other.srt",
+      path: "/subtitles/other.srt",
+      language: "Spanish",
+      forced: false,
+      hearingImpaired: false,
+    };
+    mockUseSubtitleAction.mockReturnValue({
+      mutateAsync: vitest.fn(),
+      isPending: false,
+    } as unknown as ReturnType<typeof useSubtitleAction>);
+    mockUseRefTracksByEpisodeId.mockReturnValue({
+      data: {
+        audioTracks: [],
+        embeddedSubtitlesTracks: [],
+        externalSubtitlesTracks: [external, { ...external, language: "Hi" }],
+      },
+    } as unknown as ReturnType<typeof useRefTracksByEpisodeId>);
+    renderForm();
+
+    await userEvent.click(
+      screen.getByLabelText("Reference", { selector: "input" }),
+    );
+
+    expect(await screen.findAllByText("other.srt")).toHaveLength(1);
   });
 });

@@ -13,6 +13,7 @@ import { useForm } from "@mantine/form";
 import { showNotification } from "@mantine/notifications";
 import { faInfoCircle } from "@fortawesome/free-solid-svg-icons";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
+import { uniqBy } from "lodash";
 import {
   useRefTracksByEpisodeId,
   useRefTracksByMovieId,
@@ -100,7 +101,9 @@ const useReferencedSubtitles = (
 
       subtitles.push(externalSubtitlesFilesGroup);
 
-      mediaData.data.externalSubtitlesTracks.forEach((item) => {
+      // The index can hold one file twice (same path, different language or HI
+      // flag), and Select throws when two options share a value.
+      uniqBy(mediaData.data.externalSubtitlesTracks, "path").forEach((item) => {
         if (item) {
           externalSubtitlesFilesGroup.items.push({
             value: item.path,

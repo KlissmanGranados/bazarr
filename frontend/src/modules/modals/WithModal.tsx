@@ -8,6 +8,7 @@ import {
   TagsInput,
 } from "@mantine/core";
 import { ContextModalProps, ModalSettings } from "@mantine/modals";
+import ErrorBoundary from "@/components/ErrorBoundary";
 
 export type ModalComponent<P extends Record<string, unknown> = {}> =
   FunctionComponent<ContextModalProps<P>> & {
@@ -44,7 +45,11 @@ const withModal = <T extends {}>(
     return (
       <ModalIdContext.Provider value={id}>
         <MantineThemeProvider theme={modalTheme}>
-          <Content {...innerProps}></Content>
+          {/* Modals render outside the app's own boundary: without this one, an
+              error in a modal leaves the whole page blank. */}
+          <ErrorBoundary>
+            <Content {...innerProps}></Content>
+          </ErrorBoundary>
         </MantineThemeProvider>
       </ModalIdContext.Provider>
     );
