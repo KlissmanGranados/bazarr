@@ -82,6 +82,7 @@ const serve = (saved: object, queued: object[] = jobs) =>
       HttpResponse.json({ general: {}, flow: saved }),
     ),
     http.get("/api/system/jobs", () => HttpResponse.json({ data: queued })),
+    http.get("/api/subtitles/rejected", () => HttpResponse.json({ data: [] })),
   );
 
 const regionNames = (scope: HTMLElement = document.body) =>
@@ -121,6 +122,7 @@ describe("Activity queue", () => {
       "Process",
       "Translate",
       "Other",
+      "Rejected",
       "Recent",
     ]);
   });

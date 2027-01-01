@@ -92,3 +92,42 @@ def delete_subtitles(media_type, language, forced, hi, media_path, subtitles_pat
             event_stream(type='movie-wanted', action='update', payload=radarr_id)
 
             return True
+
+
+def delete_and_blacklist_subtitles(media_type, media_id, subtitles_path, **kwargs):
+    """Delete a subtitles file and blacklist it when a provider delivered it. Return (deleted, blacklisted).
+
+    ``subtitles_path`` is the indexed path, ``media_id`` the episode or movie; the rest goes to delete_subtitles.
+    """
+    from radarr.blacklist import blacklist_log_movie
+    from sonarr.blacklist import blacklist_log
+    from subtitles.origin import get_provider_subtitles
+
+    # once deleted, its history does not say who delivered it anymore
+    entry = get_provider_subtitles(media_type, [media_id]).get((media_id, subtitles_path))
+    if not delete_subtitles(media_type=media_type, subtitles_path=subtitles_path, **kwargs):
+        return False, False
+    if not entry:
+        return True, False
+    if media_type == 'series':
+        blacklist_log(sonarr_series_id=kwargs['sonarr_series_id'], sonarr_episode_id=media_id,
+                      provider=entry.provider, subs_id=entry.subs_id, language=entry.language)
+    else:
+        blacklist_log_movie(radarr_id=media_id, provider=entry.provider, subs_id=entry.subs_id,
+                            language=entry.language)
+    return True, True
+
+
+def search_replacement(media_type, media_id):
+    """Search what is missing after blacklisting a subtitle. Its file is already gone, so a failure is only logged."""
+    from subtitles.mass_download import episode_download_subtitles, movies_download_subtitles
+
+    try:
+        if media_type == 'series':
+            episode_download_subtitles(no=media_id)
+        else:
+            movies_download_subtitles(media_id)
+    except Exception:
+        # the scheduled search looks for it later
+        logging.exception(f'BAZARR could not search a replacement for the blacklisted subtitles of '
+                          f'{"episode" if media_type == "series" else "movie"} {media_id}')

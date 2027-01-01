@@ -42,7 +42,7 @@ interface CodeCellProps {
 const CodeCell = React.memo(({ item, movie, disabled }: CodeCellProps) => {
   const { t } = useTranslation();
   const { download, remove } = useMovieSubtitleModification();
-  const { code2, path, hi, forced, id } = item;
+  const { code2, path, hi, forced, id, origin } = item;
 
   const { radarrId, title } = movie ?? {};
 
@@ -93,7 +93,8 @@ const CodeCell = React.memo(({ item, movie, disabled }: CodeCellProps) => {
   return (
     <SubtitleToolsMenu
       selections={selections}
-      onAction={async (action) => {
+      canBlacklist={(origin?.kind ?? "downloaded") === "downloaded"}
+      onAction={async (action, blacklist) => {
         if (action === "delete" && path) {
           await remove.mutateAsync({
             radarrId: movie.radarrId,
@@ -102,6 +103,7 @@ const CodeCell = React.memo(({ item, movie, disabled }: CodeCellProps) => {
               forced,
               hi,
               path,
+              blacklist,
             },
           });
         } else if (action === "search") {

@@ -1,4 +1,7 @@
+import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw/http";
+import { vi } from "vitest";
+import api from "@/apis/raw";
 import { customRender, screen, waitFor } from "@/tests";
 import server from "@/tests/mocks/node";
 import BlacklistSeriesView from ".";
@@ -56,6 +59,33 @@ describe("Blacklist Series", () => {
     await waitFor(() => {
       expect(screen.getByText("Anime Tosho")).toBeInTheDocument();
     });
+  });
+});
+
+describe("Blacklist Series removal", () => {
+  it("takes one entry off the blacklist", async () => {
+    const remove = vi
+      .spyOn(api.episodes, "deleteBlacklist")
+      .mockResolvedValue();
+    server.use(
+      http.get("/api/episodes/blacklist", () =>
+        HttpResponse.json({
+          data: [{ provider: "opensubtitles", subs_id: "wrong" }],
+        }),
+      ),
+    );
+    customRender(<BlacklistSeriesView />);
+
+    await userEvent.click(
+      await screen.findByRole("button", { name: "Remove from Blacklist" }),
+    );
+
+    await waitFor(() =>
+      expect(remove.mock.calls).toEqual([
+        [false, { provider: "opensubtitles", subsId: "wrong" }],
+      ]),
+    );
+    remove.mockRestore();
   });
 });
 

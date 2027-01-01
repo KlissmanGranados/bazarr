@@ -207,6 +207,24 @@ class TableEpisodes(Base):
         return {column.name: getattr(self, column.name) for column in self.__table__.columns}
 
 
+class TableRejectedSyncs(Base):
+    """Subtitles files whose synchronization was rejected or failed, of an episode or of a movie."""
+    __tablename__ = 'table_rejected_syncs'
+
+    id = mapped_column(Integer, primary_key=True)
+    sonarrSeriesId = mapped_column(Integer, ForeignKey('table_shows.sonarrSeriesId', ondelete='CASCADE'))
+    sonarrEpisodeId = mapped_column(Integer, ForeignKey('table_episodes.sonarrEpisodeId', ondelete='CASCADE'))
+    radarrId = mapped_column(Integer, ForeignKey('table_movies.radarrId', ondelete='CASCADE'))
+    path = mapped_column(Text, nullable=False)  # as Sonarr/Radarr see it, like the indexed subtitles
+    language = mapped_column(Text, nullable=False)
+    hi = mapped_column(Boolean, nullable=False)
+    reasons = mapped_column(Text, nullable=False)  # JSON list, see subtitles/rejected.py
+    timestamp = mapped_column(DateTime, nullable=False, default=datetime.now)
+
+    # An id names the file the user chose to delete: SQLite must never give it to another one
+    __table_args__ = {'sqlite_autoincrement': True}
+
+
 class TableEpisodesSubtitles(Base):
     __tablename__ = 'table_episodes_subtitles'
 

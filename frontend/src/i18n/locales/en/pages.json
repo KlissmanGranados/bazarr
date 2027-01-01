@@ -12,5 +12,7 @@
   "Select all {{count}} on this page_one": "Select all {{count}} on this page",
   "Select all {{count}} on this page_other": "Select all {{count}} on this page",
   "Select all {{count}} matching filters_one": "Select all {{count}} matching filters",
-  "Select all {{count}} matching filters_other": "Select all {{count}} matching filters"
+  "Select all {{count}} matching filters_other": "Select all {{count}} matching filters",
+  "{{count}} subtitle files will be deleted from disk._one": "{{count}} subtitle file will be deleted from disk.",
+  "{{count}} subtitle files will be deleted from disk._other": "{{count}} subtitle files will be deleted from disk."
 }

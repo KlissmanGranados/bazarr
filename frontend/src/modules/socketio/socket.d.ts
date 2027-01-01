@@ -9,6 +9,7 @@ declare namespace SocketIO {
     | "connect_error"
     | "disconnect"
     | "episode-blacklist"
+    | "rejected-syncs"
     | "episode-history"
     | "movie-blacklist"
     | "movie-history"

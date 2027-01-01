@@ -174,7 +174,7 @@ def test_migration_creates_an_empty_table_and_is_the_only_head():
             revisions[revision] = (down, os.path.join(path, filename))
     heads = set(revisions) - {down for down, _ in revisions.values()}
     assert len(heads) == 1
-    spec = importlib.util.spec_from_file_location("events_migration", revisions[heads.pop()][1])
+    spec = importlib.util.spec_from_file_location("events_migration", revisions["d4a8f6c2e915"][1])
     migration = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(migration)
 

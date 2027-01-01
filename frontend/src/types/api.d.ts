@@ -552,6 +552,36 @@ type BackendError = {
   message: string;
 };
 
+declare namespace RejectedSync {
+  type Action = "retry" | "dismiss" | "delete";
+
+  interface Reason {
+    /** score, offset, framerate, unsure, error or unknown. */
+    code: string;
+    value?: number;
+    limit?: number;
+    detail?: string;
+  }
+
+  interface Item {
+    id: number;
+    type: "episode" | "movie";
+    series_id: number | null;
+    media_id: number;
+    title: string;
+    season: number | null;
+    episode: number | null;
+    episode_title: string | null;
+    path: string;
+    language: string;
+    hi: boolean;
+    reasons: Reason[];
+    /** Who delivered the file, null when there is nothing to blacklist. */
+    provider: string | null;
+    timestamp: string;
+  }
+}
+
 declare namespace FlowStatus {
   type State = "resolved" | "running" | "queued" | "backoff" | "idle";
   type Lane = "search" | "translate" | "whisper";

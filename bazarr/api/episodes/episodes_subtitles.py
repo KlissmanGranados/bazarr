@@ -3,7 +3,7 @@
 import os
 
 from io import BytesIO
-from flask_restx import Resource, Namespace, reqparse
+from flask_restx import Resource, Namespace, inputs, reqparse
 from subliminal_patch.core import SUBTITLE_EXTENSIONS
 from werkzeug.datastructures import FileStorage
 
@@ -11,7 +11,7 @@ from app.database import TableEpisodes, database, select, TableEpisodesSubtitles
 from utilities.path_mappings import path_mappings
 from subtitles.upload import manual_upload_subtitle
 from subtitles.mass_download.series import episode_download_specific_subtitles
-from subtitles.tools.delete import delete_subtitles
+from subtitles.tools.delete import delete_and_blacklist_subtitles, delete_subtitles, search_replacement
 
 from ..utils import authenticate, normalize_flag_token
 
@@ -112,6 +112,9 @@ class EpisodesSubtitles(Resource):
     delete_request_parser.add_argument('forced', type=str, required=True, help='Forced true/false as string')
     delete_request_parser.add_argument('hi', type=str, required=True, help='HI true/false as string')
     delete_request_parser.add_argument('path', type=str, required=True, help='Path of the subtitles file')
+    delete_request_parser.add_argument('blacklist', type=inputs.boolean, required=False, default=False,
+                                       help='Also blacklist the file, if a provider delivered it, and search its '
+                                            'replacement')
 
     @authenticate
     @api_ns_episodes_subtitles.expect(delete_request_parser)
@@ -149,14 +152,19 @@ class EpisodesSubtitles(Resource):
         ).first()
 
         if subtitles_path_found:
-            if delete_subtitles(media_type='series',
-                                language=language,
-                                forced=forced,
-                                hi=hi,
-                                media_path=episodePath,
-                                subtitles_path=subtitlesPath,
-                                sonarr_series_id=sonarrSeriesId,
-                                sonarr_episode_id=sonarrEpisodeId):
+            fields = {'language': language,
+                      'forced': forced,
+                      'hi': hi,
+                      'media_path': episodePath,
+                      'sonarr_series_id': sonarrSeriesId,
+                      'sonarr_episode_id': sonarrEpisodeId}
+            if args.get('blacklist'):
+                deleted, blacklisted = delete_and_blacklist_subtitles('series', sonarrEpisodeId, subtitlesPath, **fields)
+                if blacklisted:
+                    search_replacement('series', sonarrEpisodeId)
+            else:
+                deleted = delete_subtitles(media_type='series', subtitles_path=subtitlesPath, **fields)
+            if deleted:
                 return '', 204
 
         return 'Subtitles file not found or permission issue.', 500

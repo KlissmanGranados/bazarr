@@ -27,5 +27,6 @@ export enum QueryKeys {
   Plex = "plex",
   Jellyfin = "jellyfin",
   FlowStatus = "flow-status",
+  Rejected = "rejected",
   Destinations = "destinations",
 }

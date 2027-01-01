@@ -14,6 +14,33 @@ export const refreshFlowStatus = (client: QueryClient) =>
     queryKey: [QueryKeys.Subtitles, QueryKeys.FlowStatus],
   });
 
+export const useRejectedSyncs = () =>
+  useQuery({
+    queryKey: [QueryKeys.Subtitles, QueryKeys.Rejected],
+    queryFn: () => api.subtitles.rejected(),
+  });
+
+export const useRejectedSyncAction = () => {
+  const client = useQueryClient();
+  return useMutation({
+    mutationKey: [QueryKeys.Subtitles, QueryKeys.Rejected],
+    mutationFn: (param: {
+      action: RejectedSync.Action;
+      ids: number[];
+      blacklist?: boolean;
+    }) => api.subtitles.actOnRejected(param.action, param.ids, param.blacklist),
+    onSuccess: () => {
+      // retrying and deleting run as jobs
+      void client.invalidateQueries({
+        queryKey: [QueryKeys.Subtitles, QueryKeys.Rejected],
+      });
+      void client.invalidateQueries({
+        queryKey: [QueryKeys.System, QueryKeys.Jobs],
+      });
+    },
+  });
+};
+
 export const useSubtitleAction = () => {
   const client = useQueryClient();
   interface Param {

@@ -187,10 +187,18 @@ export const createDefaultReducer = (): SocketIO.Reducer[] => [
     },
   },
   {
+    key: "rejected-syncs",
+    any: () => {
+      void queryClient.invalidateQueries({
+        queryKey: [QueryKeys.Subtitles, QueryKeys.Rejected],
+      });
+    },
+  },
+  {
     key: "episode-blacklist",
     any: () => {
       void queryClient.invalidateQueries({
-        queryKey: [QueryKeys.Episodes, QueryKeys.Blacklist],
+        queryKey: [QueryKeys.Series, QueryKeys.Episodes, QueryKeys.Blacklist],
       });
     },
   },

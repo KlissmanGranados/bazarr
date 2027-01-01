@@ -18,6 +18,7 @@ from subtitles.indexer.series import store_subtitles
 from subtitles.indexer.movies import store_subtitles_movie
 from subtitles.embedded import (extract_embedded_subtitle, BitmapSubtitlesNotSupportedError,
                                 EmbeddedSubtitlesExtractionError)
+from subtitles.rejected import settle_rejected_sync
 from subtitles.sync import sync_subtitles
 from app.config import settings, empty_values
 from app.event_handler import event_stream
@@ -274,6 +275,9 @@ class Subtitles(Resource):
                 modded_subtitles_path = subtitles_apply_mods(language=language, subtitle_path=subtitles_path, mods=[action],
                                                              video_path=video_path)
                 if modded_subtitles_path:
+                    if action.startswith(('shift_offset', 'change_FPS')):
+                        settle_rejected_sync(subtitles_path, sonarr_episode_id=id if media_type == 'episode' else None,
+                                             radarr_id=id if media_type == 'movie' else None)
                     postprocess_subtitles(modded_subtitles_path, media_type, metadata, id)
                     # Removing HI writes a file without the HI tag, and a renamed one loses the forced tag too
                     renamed = modded_subtitles_path != subtitles_path

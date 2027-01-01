@@ -63,6 +63,7 @@ class LapseSyncer(SubSyncer):
         root, extension = os.path.splitext(srt_path)
         srtout = f'{root}.synced{extension}'
         self.error = None
+        self.rejections = []
         try:
             if not url and not exe:
                 raise LapseUnavailable(f'executable not found: {path or "lapse is not in PATH"}')
@@ -96,6 +97,7 @@ class LapseSyncer(SubSyncer):
 
             if result['verdict'] != 'solid' or not os.path.isfile(srtout):
                 why = f'{result["verdict"]}: {result.get("why") or "nothing to change"}'
+                self.rejections = [{'code': 'unsure', 'detail': result.get('why') or ''}]
                 logging.warning(f'BAZARR LAPSE left these subtitles untouched ({why}): {srt_path}')
                 jobs_queue.update_job_progress(job_id=job_id, progress_message=f'Subtitles left untouched ({why})')
                 return

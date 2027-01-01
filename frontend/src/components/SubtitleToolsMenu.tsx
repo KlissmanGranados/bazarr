@@ -1,6 +1,13 @@
 import { FunctionComponent, ReactElement, useCallback, useMemo } from "react";
 import { useTranslation } from "react-i18next";
-import { Divider, List, Menu, MenuProps, ScrollArea } from "@mantine/core";
+import {
+  Divider,
+  List,
+  Menu,
+  MenuProps,
+  ScrollArea,
+  Stack,
+} from "@mantine/core";
 import {
   faBoxOpen,
   faSearch,
@@ -10,6 +17,7 @@ import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import { useSubtitleAction } from "@/apis/hooks";
 import { useModals } from "@/modules/modals";
 import { task } from "@/modules/task";
+import BlacklistChoice from "./BlacklistChoice";
 import { useTools } from "./useTools";
 import styles from "./SubtitleToolsMenu.module.scss";
 
@@ -17,13 +25,17 @@ interface Props {
   selections: FormType.ModifySubtitle[];
   children?: ReactElement;
   menu?: Omit<MenuProps, "children">;
-  onAction?: (action: "delete" | "search") => void;
+  /** False when no provider delivered the selection: nothing to blacklist. */
+  canBlacklist?: boolean;
+  /** `blacklist` is what the user answered when deleting. */
+  onAction?: (action: "delete" | "search", blacklist?: boolean) => void;
 }
 
 const SubtitleToolsMenu: FunctionComponent<Props> = ({
   selections,
   children,
   menu,
+  canBlacklist = true,
   onAction,
 }) => {
   const { t } = useTranslation();
@@ -138,22 +150,31 @@ const SubtitleToolsMenu: FunctionComponent<Props> = ({
             className={styles.deleteItem}
             leftSection={<FontAwesomeIcon icon={faTrash}></FontAwesomeIcon>}
             onClick={() => {
+              const answer = { blacklist: false };
               modals.openConfirmModal({
                 title: t("The following subtitles will be deleted"),
                 size: "lg",
                 children: (
-                  <ScrollArea style={{ maxHeight: "20rem" }}>
-                    <List>
-                      {selections.map((s) => (
-                        <List.Item my="md" key={s.path}>
-                          {s.path}
-                        </List.Item>
-                      ))}
-                    </List>
-                  </ScrollArea>
+                  <Stack>
+                    <ScrollArea style={{ maxHeight: "20rem" }}>
+                      <List>
+                        {selections.map((s) => (
+                          <List.Item my="md" key={s.path}>
+                            {s.path}
+                          </List.Item>
+                        ))}
+                      </List>
+                    </ScrollArea>
+                    <BlacklistChoice
+                      available={canBlacklist}
+                      onChange={(checked) => {
+                        answer.blacklist = checked;
+                      }}
+                    />
+                  </Stack>
                 ),
                 onConfirm: () => {
-                  onAction?.("delete");
+                  onAction?.("delete", answer.blacklist);
                 },
                 labels: { confirm: t("Delete"), cancel: t("Cancel") },
                 confirmProps: { color: "danger" },

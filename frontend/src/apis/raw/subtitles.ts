@@ -74,6 +74,20 @@ class SubtitlesApi extends BaseApi {
     return response.data.map((item) => camelCaseKeys(item));
   }
 
+  async rejected() {
+    const response =
+      await this.get<DataWrapper<RejectedSync.Item[]>>("/rejected");
+    return response.data;
+  }
+
+  async actOnRejected(
+    action: RejectedSync.Action,
+    ids: number[],
+    blacklist = false,
+  ) {
+    await this.patch("/rejected", { action, "id[]": ids, blacklist });
+  }
+
   async contents(subtitlePath: string) {
     const response = await this.get<DataWrapper<SubtitleContents.RawLine[]>>(
       "/contents",

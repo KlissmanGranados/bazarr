@@ -39,6 +39,7 @@ import {
   partNames,
 } from "@/pages/Settings/SubtitleFlow/flow";
 import { timeAgoFormatter } from "@/utilities/time";
+import Rejected from "./Rejected";
 import styles from "./Queue.module.scss";
 
 const RECENT_LIMIT = 10;
@@ -375,6 +376,7 @@ const ActivityQueueView: FunctionComponent = () => {
           {other.some(
             (job) => job.status === "running" || job.status === "pending",
           ) && <Lane name={t("Other")} jobs={other} />}
+          <Rejected />
           <Recent jobs={all} />
         </>
       )}

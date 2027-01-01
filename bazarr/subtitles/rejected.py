@@ -1,0 +1,174 @@
+# coding=utf-8
+"""Subtitles whose synchronization was rejected or failed, kept until the user or a later change settles them.
+
+Any later history entry of the file (synchronized, replaced, deleted...) settles it, see sonarr/history.py and
+radarr/history.py.
+"""
+
+import json
+
+from datetime import datetime
+
+from app.database import (TableEpisodes, TableEpisodesSubtitles, TableMovies, TableMoviesSubtitles,
+                          TableRejectedSyncs, TableShows, database, delete, insert, select)
+from app.event_handler import event_stream
+from app.jobs_queue import jobs_queue
+from subtitles.origin import get_provider_subtitles
+from utilities.path_mappings import path_mappings
+
+_QUERY_CHUNK = 900
+
+
+def record_rejected_sync(srt_path, language, hi, reasons, sonarr_series_id=None, sonarr_episode_id=None,
+                         radarr_id=None):
+    """Remember that this file could not be synchronized, replacing what was known of it.
+
+    ``reasons`` is a list of {'code': ..., 'value': ..., 'limit': ..., 'detail': ...}; only the code is required.
+    """
+    if not sonarr_episode_id and not radarr_id:
+        return
+    path = (path_mappings.path_replace_reverse(srt_path) if sonarr_episode_id
+            else path_mappings.path_replace_reverse_movie(srt_path))
+    code, _, modifier = str(language).partition(':')
+    database.execute(delete(TableRejectedSyncs).where(*_same_file(path, sonarr_episode_id, radarr_id)))
+    database.execute(insert(TableRejectedSyncs).values(
+        sonarrSeriesId=sonarr_series_id if sonarr_episode_id else None,
+        sonarrEpisodeId=sonarr_episode_id or None,
+        radarrId=None if sonarr_episode_id else radarr_id,
+        path=path,
+        language=code,
+        hi=bool(hi) or modifier == 'hi',
+        reasons=json.dumps(reasons),
+        timestamp=datetime.now(),
+    ))
+    event_stream(type='rejected-syncs')
+
+
+def settle_rejected_sync(srt_path, sonarr_episode_id=None, radarr_id=None):
+    """Forget the rejection of a file whose timing the user corrected by hand."""
+    path = (path_mappings.path_replace_reverse(srt_path) if sonarr_episode_id
+            else path_mappings.path_replace_reverse_movie(srt_path))
+    database.execute(delete(TableRejectedSyncs).where(*_same_file(path, sonarr_episode_id, radarr_id)))
+    event_stream(type='rejected-syncs')
+
+
+def _same_file(path, sonarr_episode_id, radarr_id):
+    media = (TableRejectedSyncs.sonarrEpisodeId == sonarr_episode_id if sonarr_episode_id
+             else TableRejectedSyncs.radarrId == radarr_id)
+    return TableRejectedSyncs.path == path, media
+
+
+def _rows(ids=None):
+    """Rejected files that are still indexed, newest first. A file removed or renamed outside Bazarr is left out."""
+    shared = (TableRejectedSyncs.id, TableRejectedSyncs.path, TableRejectedSyncs.language, TableRejectedSyncs.hi,
+              TableRejectedSyncs.reasons, TableRejectedSyncs.timestamp, TableRejectedSyncs.sonarrSeriesId,
+              TableRejectedSyncs.sonarrEpisodeId, TableRejectedSyncs.radarrId)
+    episodes = (
+        select(*shared, TableEpisodes.path.label('video_path'), TableShows.title, TableEpisodes.season,
+               TableEpisodes.episode, TableEpisodes.title.label('episode_title'))
+        .join(TableEpisodes, TableEpisodes.sonarrEpisodeId == TableRejectedSyncs.sonarrEpisodeId)
+        .join(TableShows, TableShows.sonarrSeriesId == TableEpisodes.sonarrSeriesId)
+        .where(select(TableEpisodesSubtitles.id)
+               .where(TableEpisodesSubtitles.path == TableRejectedSyncs.path,
+                      TableEpisodesSubtitles.sonarrEpisodeId == TableRejectedSyncs.sonarrEpisodeId).exists()))
+    movies = (
+        select(*shared, TableMovies.path.label('video_path'), TableMovies.title)
+        .join(TableMovies, TableMovies.radarrId == TableRejectedSyncs.radarrId)
+        .where(select(TableMoviesSubtitles.id)
+               .where(TableMoviesSubtitles.path == TableRejectedSyncs.path,
+                      TableMoviesSubtitles.radarrId == TableRejectedSyncs.radarrId).exists()))
+    rows = [*database.execute(episodes).all(), *database.execute(movies).all()]
+    if ids is not None:
+        wanted = set(ids)
+        rows = [row for row in rows if row.id in wanted]
+    return sorted(rows, key=lambda row: (row.timestamp, row.id), reverse=True)
+
+
+def _local_paths(row):
+    """The video and the subtitles file, as this machine sees them."""
+    local = path_mappings.path_replace if row.sonarrEpisodeId else path_mappings.path_replace_movie
+    return local(row.video_path), local(row.path)
+
+
+def _provider_subtitles(rows):
+    """Return {rejected id: provider subtitle} for the files that are still what a provider delivered."""
+    episodes = [row.sonarrEpisodeId for row in rows if row.sonarrEpisodeId]
+    movies = [row.radarrId for row in rows if not row.sonarrEpisodeId]
+    found = {'series': get_provider_subtitles('series', episodes), 'movie': get_provider_subtitles('movie', movies)}
+    return {row.id: entry for row in rows
+            if (entry := found['series' if row.sonarrEpisodeId else 'movie'].get(
+                (row.sonarrEpisodeId or row.radarrId, row.path)))}
+
+
+def list_rejected_syncs():
+    rows = _rows()
+    providers = _provider_subtitles(rows)
+    return [{
+        'id': row.id,
+        'type': 'episode' if row.sonarrEpisodeId else 'movie',
+        'series_id': row.sonarrSeriesId,
+        'media_id': row.sonarrEpisodeId or row.radarrId,
+        'title': row.title,
+        'season': row.season if row.sonarrEpisodeId else None,
+        'episode': row.episode if row.sonarrEpisodeId else None,
+        'episode_title': row.episode_title if row.sonarrEpisodeId else None,
+        'path': _local_paths(row)[1],
+        'language': row.language,
+        'hi': row.hi,
+        'reasons': json.loads(row.reasons),
+        'provider': providers[row.id].provider if row.id in providers else None,
+        'timestamp': row.timestamp.astimezone().isoformat(),
+    } for row in rows]
+
+
+def get_rejected_syncs(ids):
+    """The rejected files with these ids, with the local paths a new synchronization needs."""
+    return [(row, *_local_paths(row)) for row in _rows(ids)]
+
+
+def dismiss_rejected_syncs(ids):
+    """Forget these rejections; the subtitles stay as they are."""
+    for offset in range(0, len(ids), _QUERY_CHUNK):
+        database.execute(delete(TableRejectedSyncs)
+                         .where(TableRejectedSyncs.id.in_(ids[offset:offset + _QUERY_CHUNK])))
+    event_stream(type='rejected-syncs')
+
+
+def delete_rejected_subtitles(ids, blacklist=False, job_id=None):
+    """Delete these subtitles from disk. With ``blacklist``, also blacklist the ones a provider delivered and search
+    their replacement.
+
+    Without blacklisting no search is started: it would find the same file, or the flow would write it again.
+    """
+    if not job_id:
+        jobs_queue.add_job_from_function("Deleting rejected subtitles", is_progress=True, progress_max=len(ids))
+        return
+
+    # the indexers import a good part of the application
+    from subtitles.tools.delete import delete_and_blacklist_subtitles, delete_subtitles, search_replacement
+
+    search_again = {}  # ordered, without duplicates
+    deleted = blacklisted = 0
+    for index, rejected_id in enumerate(ids, start=1):
+        # read again each time: a retry may have settled or replaced the file since the user chose it
+        row = next(iter(_rows([rejected_id])), None)
+        if row:
+            media = ('series', row.sonarrEpisodeId) if row.sonarrEpisodeId else ('movie', row.radarrId)
+            fields = {'language': row.language, 'forced': False, 'hi': row.hi, 'media_path': _local_paths(row)[0],
+                      'sonarr_series_id': row.sonarrSeriesId, 'sonarr_episode_id': row.sonarrEpisodeId,
+                      'radarr_id': row.radarrId}
+            if blacklist:
+                was_deleted, was_blacklisted = delete_and_blacklist_subtitles(*media, row.path, **fields)
+            else:
+                was_deleted, was_blacklisted = delete_subtitles(media[0], subtitles_path=row.path, **fields), False
+            deleted += was_deleted
+            blacklisted += was_blacklisted
+            if was_blacklisted:
+                search_again[media] = True
+        jobs_queue.update_job_progress(job_id=job_id, progress_value=index, progress_max=len(ids))
+
+    for media in search_again:
+        search_replacement(*media)
+    jobs_queue.update_job_name(job_id=job_id, new_job_name=f"Deleted {deleted} rejected subtitles, "
+                                                           f"{blacklisted} blacklisted")
+    event_stream(type='rejected-syncs')

@@ -40,6 +40,8 @@ class SubSyncer:
         self.sync_result = None
         # Why the engine could not do its work; an alignment it rejects is not a failure
         self.error = None
+        # Why the alignment was rejected, see subtitles/rejected.py
+        self.rejections = []
         self.job_id = None
 
     @staticmethod
@@ -205,6 +207,7 @@ class SubSyncer:
         self.srtin = srt_path
         self.sync_result = None
         self.error = None
+        self.rejections = []
 
         if self.srtin.casefold().endswith('.ass'):
             # try to preserve the original subtitle style
@@ -314,6 +317,7 @@ class SubSyncer:
             logging.exception(
                 f'BAZARR an exception occurs during the synchronization process for this subtitle file: {self.srtin}')
         else:
+            self.rejections = result.get('rejections') or []
             if settings.subsync.debug:
                 return result
             if not result.get('sync_was_successful'):

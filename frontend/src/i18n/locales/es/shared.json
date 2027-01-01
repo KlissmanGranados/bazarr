@@ -394,5 +394,8 @@
   "Update Announcements File": "Actualizar los anuncios",
   "Update Release Info": "Actualizar la información de versiones",
   "Upgrade Previously Downloaded Subtitles": "Mejorar los subtítulos ya descargados",
-  "None": "Ninguno"
+  "None": "Ninguno",
+  "Not from a provider, there is nothing to blacklist": "No viene de un proveedor, no hay nada que mandar a la lista negra",
+  "Also send to the blacklist": "Mandar también a la lista negra",
+  "The same file is not downloaded again and a replacement is searched. Only for subtitles from a provider. You can undo it in Activity, Blacklist.": "No se vuelve a descargar el mismo archivo y se busca un reemplazo. Solo para subtítulos de un proveedor. Se puede deshacer en Actividad, Lista negra."
 }

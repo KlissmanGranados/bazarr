@@ -50,6 +50,29 @@ def _on_progress(info):
     _emit({'type': 'progress', 'processed': info.processed_seconds, 'total': info.total_seconds})
 
 
+def _collect_rejections(engine):
+    """Keep the measures of the alignments ffsubsync does not trust: its result only says it was not successful."""
+    assess = engine.assess_alignment_quality
+    rejections = []
+
+    def measured(best_score, offset_seconds, scale_factor, *, min_score, max_offset_seconds, max_framerate_deviation):
+        reasons = assess(best_score, offset_seconds, scale_factor, min_score=min_score,
+                         max_offset_seconds=max_offset_seconds, max_framerate_deviation=max_framerate_deviation)
+        if reasons:
+            deviation = abs(scale_factor - 1.0)
+            rejections.extend(
+                {'code': code, 'value': round(float(value), 3), 'limit': float(limit)}
+                for code, value, limit, rejected in (
+                    ('score', best_score, min_score, best_score < min_score),
+                    ('offset', offset_seconds, max_offset_seconds, abs(offset_seconds) > max_offset_seconds),
+                    ('framerate', deviation, max_framerate_deviation, deviation > max_framerate_deviation),
+                ) if rejected)
+        return reasons
+
+    engine.assess_alignment_quality = measured
+    return rejections
+
+
 def main():
     if hasattr(os, 'nice'):
         try:
@@ -70,6 +93,7 @@ def main():
     root.setLevel(log_level)
 
     try:
+        from ffsubsync import ffsubsync as engine
         from ffsubsync.ffsubsync import run, make_parser
 
         # ffsubsync calls logging.basicConfig() at import time; make sure we're the only handler
@@ -81,7 +105,10 @@ def main():
             logging.getLogger(name).setLevel(log_level)
 
         args = make_parser().parse_args(args=payload['args'])
+        rejections = _collect_rejections(engine)
         result = run(args, progress_handler=_on_progress)
+        if rejections and not result.get('sync_was_successful'):
+            result['rejections'] = rejections
     except SystemExit as e:
         _emit({'type': 'error', 'message': f'ffsubsync arguments parsing failed (exit code {e.code})'})
         return 1

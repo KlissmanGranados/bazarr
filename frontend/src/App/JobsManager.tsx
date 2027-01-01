@@ -33,7 +33,12 @@ import {
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { debounce } from "lodash";
-import { useDeleteJob, useJobAction, useSystemJobs } from "@/apis/hooks";
+import {
+  useDeleteJob,
+  useJobAction,
+  useRejectedSyncs,
+  useSystemJobs,
+} from "@/apis/hooks";
 import { QueryKeys } from "@/apis/queries/keys";
 import api from "@/apis/raw";
 import { msg } from "@/i18n";
@@ -148,6 +153,7 @@ const JobsManager: FunctionComponent<JobsManagerProps> = ({
     isLoading: jobsLoading,
     error: jobsError,
   } = useSystemJobs();
+  const { data: rejected } = useRejectedSyncs();
   const client = useQueryClient();
   const { mutate: deleteJob, isPending: isCancelling } = useDeleteJob();
 
@@ -226,6 +232,25 @@ const JobsManager: FunctionComponent<JobsManagerProps> = ({
       >
         {t("Open the queue")}
       </Button>
+      {rejected !== undefined && rejected.length > 0 && (
+        <Group justify="space-between" mt="md" gap="xs">
+          <Group gap="xs">
+            <Title order={3}>{t("Rejected")}</Title>
+            <Badge color="danger" variant="light" size="sm">
+              {rejected.length}
+            </Badge>
+          </Group>
+          <Button
+            component={Link}
+            to="/activity/queue"
+            variant="subtle"
+            size="compact-sm"
+            onClick={onClose}
+          >
+            {t("Review rejected subtitles")}
+          </Button>
+        </Group>
+      )}
       {jobsLoading && (
         <Group justify="center" p="md">
           <Loader size="sm" />

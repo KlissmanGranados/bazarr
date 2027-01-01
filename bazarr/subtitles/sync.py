@@ -5,7 +5,7 @@ import logging
 
 from app.config import settings
 from app.events import publish
-from app.jobs_queue import jobs_queue, JobCanceled
+from app.jobs_queue import jobs_queue, JobCanceled, JobFailed
 
 
 def sync_subtitles(video_path,
@@ -120,13 +120,18 @@ def _sync_subtitles(video_path, srt_path, srt_lang, forced, hi, percent_score, s
                 logging.exception(f'BAZARR an unhandled exception occurs during the synchronization process for this '
                                   f'subtitle file: {srt_path}')
                 success = False
+                error = exc
                 if on_failure:
                     on_failure(exc)
             else:
                 # sync() swallows its own errors and leaves sync_result unset; only an accepted alignment is a success
                 success = bool(subsync.sync_result and subsync.sync_result.get('sync_was_successful'))
-                if on_failure and getattr(subsync, 'error', None):
-                    on_failure(subsync.error)
+                error = getattr(subsync, 'error', None)
+                if on_failure and error:
+                    on_failure(error)
+            if not success:
+                _record_rejection(srt_path, srt_lang, hi, getattr(subsync, 'rejections', None), error,
+                                  sonarr_series_id, sonarr_episode_id, radarr_id)
             # Whether the file was rewritten is up to the engine: a debug run of ffsubsync leaves it as it was
             if announce_modified and getattr(subsync, 'rewritten', False):
                 code, _, modifier = str(srt_lang).partition(':')
@@ -137,11 +142,26 @@ def _sync_subtitles(video_path, srt_path, srt_lang, forced, hi, percent_score, s
                 jobs_queue.update_job_progress(job_id=job_id, progress_value="max")
                 jobs_queue.update_job_name(job_id=job_id,
                                            new_job_name=f"{'Synced' if success else 'Sync failed'} {srt_path}")
+                job = jobs_queue.get_job(job_id)
+                if not success and job and job.func == 'sync_subtitles':
+                    # a flow job goes on with its other files and steps, but this one has nothing else to do
+                    raise JobFailed(f'the subtitles were left as they were: {srt_path}')
             return success
         else:
             logging.debug("BAZARR subsync skipped because subtitles score isn't below the threshold")
 
     return False
+
+
+def _record_rejection(srt_path, srt_lang, hi, rejections, error, sonarr_series_id, sonarr_episode_id, radarr_id):
+    from subtitles.rejected import record_rejected_sync
+
+    reasons = [{'code': 'error', 'detail': str(error)}] if error else rejections or [{'code': 'unknown'}]
+    try:
+        record_rejected_sync(srt_path, srt_lang, hi, reasons, sonarr_series_id=sonarr_series_id,
+                             sonarr_episode_id=sonarr_episode_id, radarr_id=radarr_id)
+    except Exception:
+        logging.exception(f'BAZARR could not record the rejected synchronization of {srt_path}')
 
 
 def sync_needed(percent_score, is_episode):

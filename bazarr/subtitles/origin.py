@@ -65,12 +65,39 @@ def _from_file_name(path):
     return _origin('translated' if match.group(1).lower() == TRANSLATED_SUBTITLE_MARKER.lower() else 'generated')
 
 
+def _latest_history(media_type, media_ids):
+    """Return {(media id, subtitles path): latest entry that says where the file came from, or that it was deleted}."""
+    _, _, history_table, history_media_id = _TABLES[media_type]
+    history = database.execute(
+        select(history_media_id.label('media_id'), history_table.subtitles_path, history_table.action,
+               history_table.provider, history_table.subs_id, history_table.language, history_table.score,
+               history_table.score_out_of, history_table.description)
+        .where(history_media_id.in_(media_ids), history_table.action.in_(_ORIGIN_ACTIONS),
+               history_table.subtitles_path.is_not(None))
+        .order_by(history_table.timestamp, history_table.id)
+    ).all()
+    # Both tables keep the path as Sonarr/Radarr see it; the latest entry of a file wins.
+    return {(entry.media_id, entry.subtitles_path): entry for entry in history}
+
+
+def get_provider_subtitles(media_type: str, media_ids: list[int]) -> dict:
+    """Return {(media id, subtitles path): history entry} of the files a provider delivered, the only ones that can be
+    blacklisted. Each entry has the provider, subs_id and language of the download."""
+    found = {}
+    for offset in range(0, len(media_ids), _QUERY_CHUNK):
+        for key, entry in _latest_history(media_type, media_ids[offset:offset + _QUERY_CHUNK]).items():
+            if entry.subs_id and entry.provider and _from_history(entry)['kind'] == 'downloaded' \
+                    and entry.action in _DOWNLOADED:
+                found[key] = entry
+    return found
+
+
 def get_subtitle_origins(media_type: str, media_ids: list[int]) -> dict[int, dict]:
     """Return {subtitle row id: origin} for every subtitle of the given episodes ('series') or movies ('movie').
 
     Runs two queries per chunk of media, whatever the number of subtitles.
     """
-    subtitle_table, subtitle_media_id, history_table, history_media_id = _TABLES[media_type]
+    subtitle_table, subtitle_media_id, _, _ = _TABLES[media_type]
     origins = {}
     for offset in range(0, len(media_ids), _QUERY_CHUNK):
         chunk = media_ids[offset:offset + _QUERY_CHUNK]
@@ -78,15 +105,7 @@ def get_subtitle_origins(media_type: str, media_ids: list[int]) -> dict[int, dic
             select(subtitle_table.id, subtitle_media_id.label('media_id'), subtitle_table.path)
             .where(subtitle_media_id.in_(chunk))
         ).all()
-        history = database.execute(
-            select(history_media_id.label('media_id'), history_table.subtitles_path, history_table.action,
-                   history_table.provider, history_table.score, history_table.score_out_of, history_table.description)
-            .where(history_media_id.in_(chunk), history_table.action.in_(_ORIGIN_ACTIONS),
-                   history_table.subtitles_path.is_not(None))
-            .order_by(history_table.timestamp, history_table.id)
-        ).all()
-        # Both tables keep the path as Sonarr/Radarr see it; the latest entry of a file wins.
-        latest = {(entry.media_id, entry.subtitles_path): entry for entry in history}
+        latest = _latest_history(media_type, chunk)
 
         for subtitle in subtitles:
             entry = latest.get((subtitle.media_id, subtitle.path))

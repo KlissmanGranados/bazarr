@@ -77,7 +77,8 @@ export const Subtitle: FunctionComponent<Props> = ({
         onClose: () => setOpen(false),
       }}
       selections={selections}
-      onAction={async (action) => {
+      canBlacklist={(subtitle.origin?.kind ?? "downloaded") === "downloaded"}
+      onAction={async (action, blacklist) => {
         if (action === "search") {
           await download.mutateAsync({
             seriesId,
@@ -97,6 +98,7 @@ export const Subtitle: FunctionComponent<Props> = ({
               hi: subtitle.hi,
               forced: subtitle.forced,
               path: subtitle.path,
+              blacklist,
             },
           });
         }

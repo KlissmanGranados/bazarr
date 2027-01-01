@@ -4,7 +4,7 @@ from datetime import datetime
 
 from subliminal_patch.score import MAX_SCORES
 
-from app.database import TableHistoryMovie, database, insert
+from app.database import TableHistoryMovie, TableRejectedSyncs, database, delete, insert
 from app.event_handler import event_stream
 
 
@@ -37,4 +37,11 @@ def history_log_movie(action, radarr_id, result, fake_provider=None, fake_score=
             not_matched=str(not_matched) if not_matched else None,
             upgradedFromId=upgraded_from_id,
         ))
+    if subtitles_path:
+        # the file was synchronized, replaced or deleted: a sync rejected earlier says nothing about it anymore
+        settled = database.execute(
+            delete(TableRejectedSyncs)
+            .where(TableRejectedSyncs.path == subtitles_path, TableRejectedSyncs.radarrId == radarr_id))
+        if settled.rowcount:
+            event_stream(type='rejected-syncs')
     event_stream(type='movie-history')

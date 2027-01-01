@@ -139,6 +139,47 @@ describe("SubtitleToolsMenu", () => {
     );
   });
 
+  // The modal itself is mocked: show what it was given.
+  const openDelete = async (
+    props?: Partial<React.ComponentProps<typeof SubtitleToolsMenu>>,
+  ) => {
+    const { openConfirmModal } = renderMenu(props);
+    const user = userEvent.setup();
+    await user.click(screen.getByText("Open"));
+    await user.click(await screen.findByText("Delete..."));
+    const { children, onConfirm } = openConfirmModal.mock.calls[0][0];
+    customRender(children);
+    return { user, onConfirm };
+  };
+
+  it.each([false, true])(
+    "asks whether to blacklist when deleting (answer: %s)",
+    async (blacklist) => {
+      const onAction = vitest.fn();
+      const { user, onConfirm } = await openDelete({ onAction });
+
+      const choice = screen.getByRole("checkbox", {
+        name: "Also send to the blacklist",
+      });
+      expect(choice).not.toBeChecked();
+      if (blacklist) {
+        await user.click(choice);
+      }
+      onConfirm();
+
+      expect(onAction.mock.calls).toEqual([["delete", blacklist]]);
+    },
+  );
+
+  it("does not offer to blacklist what no provider delivered", async () => {
+    await openDelete({ canBlacklist: false });
+
+    expect(
+      screen.getByText("Not from a provider, there is nothing to blacklist"),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole("checkbox")).not.toBeInTheDocument();
+  });
+
   it("hides the extract action for external subtitles", async () => {
     renderMenu();
     const user = userEvent.setup();

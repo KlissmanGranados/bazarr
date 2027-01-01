@@ -36,6 +36,8 @@ declare namespace FormType {
 
   interface DeleteSubtitle extends Subtitle {
     path: string;
+    /** Also blacklist it, so the same file is not downloaded again. */
+    blacklist?: boolean;
   }
 
   interface ModifySubtitle {

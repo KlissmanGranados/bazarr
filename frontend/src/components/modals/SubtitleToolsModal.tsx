@@ -409,7 +409,7 @@ export const SubtitleToolView: FunctionComponent<SubtitleToolViewProps> = ({
           <Group justify="space-between">
             <SubtitleToolsMenu
               selections={selections}
-              onAction={(action) => {
+              onAction={(action, blacklist) => {
                 selections.forEach(async (selection) => {
                   const actionPayload = {
                     form: {
@@ -438,7 +438,10 @@ export const SubtitleToolView: FunctionComponent<SubtitleToolViewProps> = ({
                   if (action === "search") {
                     await download.mutateAsync(actionPayload);
                   } else if (action === "delete" && selection.path) {
-                    await remove.mutateAsync(actionPayload);
+                    await remove.mutateAsync({
+                      ...actionPayload,
+                      form: { ...actionPayload.form, blacklist },
+                    });
                   }
                 });
                 modals.closeAll();
