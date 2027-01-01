@@ -1,10 +1,12 @@
 import { useMemo } from "react";
 import {
   QueryClient,
+  skipToken,
   useMutation,
   useQuery,
   useQueryClient,
 } from "@tanstack/react-query";
+import { usePaginationQuery } from "@/apis/queries/hooks";
 import { QueryKeys } from "@/apis/queries/keys";
 import api from "@/apis/raw";
 
@@ -14,10 +16,28 @@ export const refreshFlowStatus = (client: QueryClient) =>
     queryKey: [QueryKeys.Subtitles, QueryKeys.FlowStatus],
   });
 
-export const useRejectedSyncs = () =>
+/** What failed, in the page the user is in. */
+export const useRejectedSyncs = () => {
+  const { data, ...rest } = usePaginationQuery(
+    [QueryKeys.Subtitles, QueryKeys.Rejected],
+    (param) => api.subtitles.rejected(param),
+    false,
+  );
+  return { ...rest, data: data as RejectedSync.Page | undefined };
+};
+
+/** What an action on the target would reach now: items are settled meanwhile. */
+export const useRejectedSyncCount = (target: RejectedSync.Target | null) =>
   useQuery({
-    queryKey: [QueryKeys.Subtitles, QueryKeys.Rejected],
-    queryFn: () => api.subtitles.rejected(),
+    queryKey: [QueryKeys.Subtitles, QueryKeys.Rejected, "count", target],
+    queryFn: target ? () => api.subtitles.countRejected(target) : skipToken,
+  });
+
+/** The newest failures, for a summary. */
+export const useLatestRejectedSyncs = (length: number) =>
+  useQuery({
+    queryKey: [QueryKeys.Subtitles, QueryKeys.Rejected, "latest", length],
+    queryFn: () => api.subtitles.rejected({ start: 0, length }),
   });
 
 export const useRejectedSyncAction = () => {
@@ -26,9 +46,10 @@ export const useRejectedSyncAction = () => {
     mutationKey: [QueryKeys.Subtitles, QueryKeys.Rejected],
     mutationFn: (param: {
       action: RejectedSync.Action;
-      ids: number[];
+      target: RejectedSync.Target;
       blacklist?: boolean;
-    }) => api.subtitles.actOnRejected(param.action, param.ids, param.blacklist),
+    }) =>
+      api.subtitles.actOnRejected(param.action, param.target, param.blacklist),
     onSuccess: () => {
       // retrying and deleting run as jobs
       void client.invalidateQueries({

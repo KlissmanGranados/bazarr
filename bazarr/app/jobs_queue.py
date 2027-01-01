@@ -163,7 +163,14 @@ def has_own_slot(media_key) -> bool:
 
 
 class JobFailed(Exception):
-    """Raised by a job function to mark the job as failed without an unexpected error traceback."""
+    """
+    Raised by a job function to mark the job as failed without an unexpected error traceback.
+
+    :ivar recorded: Whether the function already added what failed to the list of failures.
+    """
+    def __init__(self, *args, recorded: bool = False):
+        super().__init__(*args)
+        self.recorded = recorded
 
 
 class JobsQueue:
@@ -924,12 +931,15 @@ class JobsQueue:
             return True
         except JobFailed as e:
             logging.error(f"Job {job.job_name} ({job.job_id}) failed: {e}")
+            if not e.recorded:
+                self._record_failure(job, e)
             job.status = 'failed'
             self.jobs_running_queue.remove(job)
             self.jobs_failed_queue.append(job)
             return False
         except Exception as e:
             logging.exception(f"Exception raised while running function: {e}")
+            self._record_failure(job, e)
             job.status = 'failed'
             self.jobs_running_queue.remove(job)
             self.jobs_failed_queue.append(job)
@@ -953,6 +963,17 @@ class JobsQueue:
             except Exception as e:
                 logging.exception(f"Exception raised while sending event: {e}")
             self._close_flow_job(job)
+
+    @staticmethod
+    def _record_failure(job, error):
+        """Add the job to the list of failures, which outlives this queue and has no limit of jobs."""
+        try:
+            from subtitles.rejected import record_failed_job
+
+            database.rollback()  # the job may have failed in the middle of a transaction
+            record_failed_job(job.job_name, error)
+        except Exception:
+            logging.exception(f"BAZARR could not record the failure of job {job.job_name}")
 
     def _is_an_existing_job(self, module, func, args, kwargs):
         """

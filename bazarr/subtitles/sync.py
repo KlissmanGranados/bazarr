@@ -133,8 +133,8 @@ def _sync_subtitles(video_path, srt_path, srt_lang, forced, hi, percent_score, s
                 if on_failure and error:
                     on_failure(error)
             if not success:
-                _record_rejection(srt_path, srt_lang, hi, getattr(subsync, 'rejections', None), error,
-                                  sonarr_series_id, sonarr_episode_id, radarr_id)
+                recorded = _record_rejection(srt_path, srt_lang, hi, getattr(subsync, 'rejections', None), error,
+                                             sonarr_series_id, sonarr_episode_id, radarr_id)
             # Whether the file was rewritten is up to the engine: a debug run of ffsubsync leaves it as it was
             if announce_modified and getattr(subsync, 'rewritten', False):
                 code, _, modifier = str(srt_lang).partition(':')
@@ -148,7 +148,7 @@ def _sync_subtitles(video_path, srt_path, srt_lang, forced, hi, percent_score, s
                 job = jobs_queue.get_job(job_id)
                 if not success and job and job.func == 'sync_subtitles':
                     # a flow job goes on with its other files and steps, but this one has nothing else to do
-                    raise JobFailed(f'the subtitles were left as they were: {srt_path}')
+                    raise JobFailed(f'the subtitles were left as they were: {srt_path}', recorded=recorded)
             return success
         else:
             logging.debug("BAZARR subsync skipped because subtitles score isn't below the threshold")
@@ -161,10 +161,11 @@ def _record_rejection(srt_path, srt_lang, hi, rejections, error, sonarr_series_i
 
     reasons = [{'code': 'error', 'detail': str(error)}] if error else rejections or [{'code': 'unknown'}]
     try:
-        record_rejected_sync(srt_path, srt_lang, hi, reasons, sonarr_series_id=sonarr_series_id,
-                             sonarr_episode_id=sonarr_episode_id, radarr_id=radarr_id)
+        return record_rejected_sync(srt_path, srt_lang, hi, reasons, sonarr_series_id=sonarr_series_id,
+                                    sonarr_episode_id=sonarr_episode_id, radarr_id=radarr_id)
     except Exception:
         logging.exception(f'BAZARR could not record the rejected synchronization of {srt_path}')
+        return False
 
 
 def sync_needed(percent_score, is_episode):

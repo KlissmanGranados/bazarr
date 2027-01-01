@@ -14,5 +14,7 @@
   "Select all {{count}} matching filters_one": "Select all {{count}} matching filters",
   "Select all {{count}} matching filters_other": "Select all {{count}} matching filters",
   "{{count}} subtitle files will be deleted from disk._one": "{{count}} subtitle file will be deleted from disk.",
-  "{{count}} subtitle files will be deleted from disk._other": "{{count}} subtitle files will be deleted from disk."
+  "{{count}} subtitle files will be deleted from disk._other": "{{count}} subtitle files will be deleted from disk.",
+  "And {{count}} more in the queue._one": "And {{count}} more in the queue.",
+  "And {{count}} more in the queue._other": "And {{count}} more in the queue."
 }

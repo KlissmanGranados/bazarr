@@ -208,7 +208,7 @@ class TableEpisodes(Base):
 
 
 class TableRejectedSyncs(Base):
-    """Subtitles files whose synchronization was rejected or failed, of an episode or of a movie."""
+    """What failed: subtitles files that could not be synchronized, of an episode or of a movie, and any other job."""
     __tablename__ = 'table_rejected_syncs'
 
     id = mapped_column(Integer, primary_key=True)
@@ -220,6 +220,7 @@ class TableRejectedSyncs(Base):
     hi = mapped_column(Boolean, nullable=False)
     reasons = mapped_column(Text, nullable=False)  # JSON list, see subtitles/rejected.py
     timestamp = mapped_column(DateTime, nullable=False, default=datetime.now)
+    job_name = mapped_column(Text)  # only for jobs, which have no file: path and language are empty then
 
     # An id names the file the user chose to delete: SQLite must never give it to another one
     __table_args__ = {'sqlite_autoincrement': True}

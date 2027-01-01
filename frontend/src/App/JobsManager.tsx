@@ -36,11 +36,12 @@ import { debounce } from "lodash";
 import {
   useDeleteJob,
   useJobAction,
-  useRejectedSyncs,
+  useLatestRejectedSyncs,
   useSystemJobs,
 } from "@/apis/hooks";
 import { QueryKeys } from "@/apis/queries/keys";
 import api from "@/apis/raw";
+import { FailureReasons, FailureTitle } from "@/components/Failure";
 import { msg } from "@/i18n";
 import { useModals } from "@/modules/modals";
 import { notification } from "@/modules/task/notification";
@@ -87,10 +88,10 @@ const clearTexts: Record<
   },
   failed: {
     question: msg(
-      "Are you sure you want to clear all Failed jobs from the queue?",
+      "Are you sure you want to clear the whole Failed list? Subtitle files stay as they are.",
     ),
-    done: msg("All failed jobs have been cleared"),
-    failed: msg("Unable to clear failed queue"),
+    done: msg("The Failed list has been cleared"),
+    failed: msg("Unable to clear the Failed list"),
   },
   completed: {
     question: msg(
@@ -114,6 +115,9 @@ const clearTexts: Record<
     failed: msg("Unable to clear unknown queue"),
   },
 };
+
+// The drawer is a summary: the queue page has all of them.
+const FAILED_LIMIT = 5;
 
 interface JobsManagerProps {
   opened: boolean;
@@ -153,16 +157,26 @@ const JobsManager: FunctionComponent<JobsManagerProps> = ({
     isLoading: jobsLoading,
     error: jobsError,
   } = useSystemJobs();
-  const { data: rejected } = useRejectedSyncs();
+  const { data: failures } = useLatestRejectedSyncs(FAILED_LIMIT);
+  const failedCount = failures?.total ?? 0;
   const client = useQueryClient();
   const { mutate: deleteJob, isPending: isCancelling } = useDeleteJob();
 
   const { mutate: clearQueue } = useMutation({
     mutationKey: [QueryKeys.System, QueryKeys.Jobs, "clear"],
-    mutationFn: (queueName: string) => api.system.clearJobs(queueName),
+    mutationFn: (queueName: string) =>
+      queueName === "failed"
+        ? api.subtitles.actOnRejected("dismiss", {
+            upTo: failures?.last_id ?? 0,
+            except: [],
+          })
+        : api.system.clearJobs(queueName),
     onSuccess: (_, queueName) => {
       void client.invalidateQueries({
         queryKey: [QueryKeys.System, QueryKeys.Jobs],
+      });
+      void client.invalidateQueries({
+        queryKey: [QueryKeys.Subtitles, QueryKeys.Rejected],
       });
       showNotification(
         notification.success(t("Queue Cleared"), t(clearTexts[queueName].done)),
@@ -232,25 +246,6 @@ const JobsManager: FunctionComponent<JobsManagerProps> = ({
       >
         {t("Open the queue")}
       </Button>
-      {rejected !== undefined && rejected.length > 0 && (
-        <Group justify="space-between" mt="md" gap="xs">
-          <Group gap="xs">
-            <Title order={3}>{t("Rejected")}</Title>
-            <Badge color="danger" variant="light" size="sm">
-              {rejected.length}
-            </Badge>
-          </Group>
-          <Button
-            component={Link}
-            to="/activity/queue"
-            variant="subtle"
-            size="compact-sm"
-            onClick={onClose}
-          >
-            {t("Review rejected subtitles")}
-          </Button>
-        </Group>
-      )}
       {jobsLoading && (
         <Group justify="center" p="md">
           <Loader size="sm" />
@@ -270,7 +265,7 @@ const JobsManager: FunctionComponent<JobsManagerProps> = ({
         !jobsError &&
         (Array.isArray(jobs) ? (
           <>
-            {jobs.length > 0 ? (
+            {jobs.some((job) => job.status !== "failed") || failedCount > 0 ? (
               (() => {
                 const grouped = (jobs as Jobs[]).reduce<Record<string, Jobs[]>>(
                   (acc, job) => {
@@ -291,7 +286,11 @@ const JobsManager: FunctionComponent<JobsManagerProps> = ({
                 ];
 
                 return order
-                  .filter((status) => grouped[status as string]?.length)
+                  .filter((status) =>
+                    status === "failed"
+                      ? failedCount > 0
+                      : grouped[status as string]?.length,
+                  )
                   .map((status) => (
                     <Stack key={status} mt="md">
                       <Group
@@ -316,7 +315,9 @@ const JobsManager: FunctionComponent<JobsManagerProps> = ({
                             variant="light"
                             size="sm"
                           >
-                            {grouped[status as string].length}
+                            {status === "failed"
+                              ? failedCount
+                              : grouped[status as string].length}
                           </Badge>
                           {status !== "running" && (
                             <div onClick={(e) => e.stopPropagation()}>
@@ -382,7 +383,56 @@ const JobsManager: FunctionComponent<JobsManagerProps> = ({
 
                       <Collapse expanded={!collapsedSections[status]}>
                         <Stack>
-                          {grouped[status as string]
+                          {status === "failed" && (
+                            <>
+                              {failures?.data.map((item) => (
+                                <Card
+                                  key={item.id}
+                                  withBorder
+                                  radius="md"
+                                  padding="xs"
+                                  className={classes.jobCard}
+                                  style={{
+                                    borderLeftColor: `var(--mantine-color-${statusColors.failed}-6)`,
+                                    borderLeftWidth: "3px",
+                                  }}
+                                >
+                                  <FailureTitle
+                                    item={item}
+                                    onNavigate={onClose}
+                                  />
+                                  {item.path && (
+                                    <Text
+                                      size="xs"
+                                      c="dimmed"
+                                      style={{ overflowWrap: "anywhere" }}
+                                    >
+                                      {item.path.split(/[\\/]/).pop()}
+                                    </Text>
+                                  )}
+                                  <FailureReasons item={item} />
+                                  <Text size="xs" c="dimmed">
+                                    <TimeAgo
+                                      date={item.timestamp}
+                                      minPeriod={5}
+                                      formatter={formatter}
+                                    />
+                                  </Text>
+                                </Card>
+                              ))}
+                              {failedCount > FAILED_LIMIT && (
+                                <Text size="sm" c="dimmed">
+                                  {t("And {{count}} more in the queue.", {
+                                    count: failedCount - FAILED_LIMIT,
+                                  })}
+                                </Text>
+                              )}
+                            </>
+                          )}
+                          {(status === "failed"
+                            ? []
+                            : grouped[status as string]
+                          )
                             .slice()
                             .sort((a, b) => {
                               if (status === "pending") {

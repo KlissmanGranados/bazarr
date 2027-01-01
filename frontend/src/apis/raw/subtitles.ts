@@ -1,6 +1,15 @@
 import { camelCaseKeys, snakeCaseKeys } from "@/utilities/case";
 import BaseApi from "./base";
 
+const rejectedTarget = (target: RejectedSync.Target) =>
+  "ids" in target
+    ? { "id[]": target.ids }
+    : {
+        up_to: target.upTo,
+        // an empty list would be sent as an empty text, which is not an id
+        ...(target.except.length > 0 && { "except[]": target.except }),
+      };
+
 class SubtitlesApi extends BaseApi {
   constructor() {
     super("/subtitles");
@@ -74,18 +83,27 @@ class SubtitlesApi extends BaseApi {
     return response.data.map((item) => camelCaseKeys(item));
   }
 
-  async rejected() {
-    const response =
-      await this.get<DataWrapper<RejectedSync.Item[]>>("/rejected");
-    return response.data;
+  async rejected(range: Parameter.Range) {
+    return this.get<RejectedSync.Page>("/rejected", range);
   }
 
   async actOnRejected(
     action: RejectedSync.Action,
-    ids: number[],
+    target: RejectedSync.Target,
     blacklist = false,
   ) {
-    await this.patch("/rejected", { action, "id[]": ids, blacklist });
+    await this.patch("/rejected", {
+      action,
+      ...rejectedTarget(target),
+      blacklist,
+    });
+  }
+
+  async countRejected(target: RejectedSync.Target) {
+    return this.get<RejectedSync.Count>(
+      "/rejected/count",
+      rejectedTarget(target),
+    );
   }
 
   async contents(subtitlePath: string) {

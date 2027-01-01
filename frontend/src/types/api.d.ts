@@ -556,24 +556,40 @@ declare namespace RejectedSync {
   type Action = "retry" | "dismiss" | "delete";
 
   interface Reason {
-    /** score, offset, framerate, unsure, error or unknown. */
+    /** score, offset, framerate, unsure, error, job or unknown. */
     code: string;
     value?: number;
     limit?: number;
     detail?: string;
   }
 
+  /** What to act on: some items, or everything listed when last_id was upTo. */
+  type Target = { ids: number[] } | { upTo: number; except: number[] };
+
+  interface Count {
+    total: number;
+    /** How many of the total are subtitle files, and not jobs. */
+    files: number;
+  }
+
+  interface Page extends DataWrapperWithTotal<Item> {
+    /** How many of the total are subtitle files, and not jobs. */
+    files: number;
+    last_id: number;
+  }
+
   interface Item {
     id: number;
-    type: "episode" | "movie";
+    /** A job has no media, file nor language, and its name is the title. */
+    type: "episode" | "movie" | "job";
     series_id: number | null;
-    media_id: number;
+    media_id: number | null;
     title: string;
     season: number | null;
     episode: number | null;
     episode_title: string | null;
-    path: string;
-    language: string;
+    path: string | null;
+    language: string | null;
     hi: boolean;
     reasons: Reason[];
     /** Who delivered the file, null when there is nothing to blacklist. */

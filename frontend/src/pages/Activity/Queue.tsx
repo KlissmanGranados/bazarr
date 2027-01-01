@@ -39,19 +39,18 @@ import {
   partNames,
 } from "@/pages/Settings/SubtitleFlow/flow";
 import { timeAgoFormatter } from "@/utilities/time";
-import Rejected from "./Rejected";
+import Failed from "./Failed";
 import styles from "./Queue.module.scss";
 
 const RECENT_LIMIT = 10;
 
+// What failed has its own list
 const recentLabels: Record<string, string> = {
-  failed: msg("Failed"),
   canceled: msg("Canceled"),
   completed: msg("Completed"),
 };
 
 const recentColors: Record<string, string> = {
-  failed: "danger",
   canceled: "gray",
   completed: "success",
 };
@@ -376,7 +375,7 @@ const ActivityQueueView: FunctionComponent = () => {
           {other.some(
             (job) => job.status === "running" || job.status === "pending",
           ) && <Lane name={t("Other")} jobs={other} />}
-          <Rejected />
+          <Failed />
           <Recent jobs={all} />
         </>
       )}

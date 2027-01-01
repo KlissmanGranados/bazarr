@@ -82,7 +82,9 @@ const serve = (saved: object, queued: object[] = jobs) =>
       HttpResponse.json({ general: {}, flow: saved }),
     ),
     http.get("/api/system/jobs", () => HttpResponse.json({ data: queued })),
-    http.get("/api/subtitles/rejected", () => HttpResponse.json({ data: [] })),
+    http.get("/api/subtitles/rejected", () =>
+      HttpResponse.json({ data: [], total: 0, files: 0, last_id: 0 }),
+    ),
   );
 
 const regionNames = (scope: HTMLElement = document.body) =>
@@ -122,7 +124,7 @@ describe("Activity queue", () => {
       "Process",
       "Translate",
       "Other",
-      "Rejected",
+      "Failed",
       "Recent",
     ]);
   });
@@ -221,11 +223,11 @@ describe("Activity queue", () => {
     expect(column("Other").queryByRole("progressbar")).toBeNull();
   });
 
-  it("lists failed, completed and canceled jobs below", async () => {
+  it("lists completed and canceled jobs below: what failed has its own list", async () => {
     await renderQueue();
 
     const recent = column("Recent");
-    expect(recent.getByText("Broken job")).toBeVisible();
+    expect(recent.queryByText("Broken job")).toBeNull();
     expect(recent.getByText("Done job")).toBeVisible();
     expect(recent.getByText("Stopped job")).toBeVisible();
   });

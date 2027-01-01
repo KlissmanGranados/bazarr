@@ -1,22 +1,35 @@
 # coding=utf-8
-"""Subtitles whose synchronization was rejected or failed, kept until the user or a later change settles them.
+"""What failed, kept until the user or a later change settles it: subtitles whose synchronization was rejected or failed,
+and any other job.
 
 Any later history entry of the file (synchronized, replaced, deleted...) settles it, see sonarr/history.py and
 radarr/history.py.
 """
 
 import json
+import re
 
 from datetime import datetime
 
+from sqlalchemy import or_
+
 from app.database import (TableEpisodes, TableEpisodesSubtitles, TableMovies, TableMoviesSubtitles,
-                          TableRejectedSyncs, TableShows, database, delete, insert, select)
+                          TableRejectedSyncs, TableShows, database, delete, func, insert, select)
 from app.event_handler import event_stream
 from app.jobs_queue import jobs_queue
+from app.logger import FileHandlerFormatter
 from subtitles.origin import get_provider_subtitles
 from utilities.path_mappings import path_mappings
 
 _QUERY_CHUNK = 900
+_MAX_DETAIL = 500
+# Besides those the log hides: the key of Google services, tokens in headers and passwords in addresses
+_SECRETS = re.compile(r'(?<=[?&]key=)[^&\s\'"]+|(?<=Bearer )[^\s\'"]+|(?<=://)[^/\s:@]+:[^/\s@]+(?=@)', re.IGNORECASE)
+
+
+def _hide_secrets(text):
+    """An error often has the whole address that was requested."""
+    return _SECRETS.sub('xxxxxxxx', FileHandlerFormatter().formatApikey(text))
 
 
 def record_rejected_sync(srt_path, language, hi, reasons, sonarr_series_id=None, sonarr_episode_id=None,
@@ -26,10 +39,12 @@ def record_rejected_sync(srt_path, language, hi, reasons, sonarr_series_id=None,
     ``reasons`` is a list of {'code': ..., 'value': ..., 'limit': ..., 'detail': ...}; only the code is required.
     """
     if not sonarr_episode_id and not radarr_id:
-        return
+        return False
     path = (path_mappings.path_replace_reverse(srt_path) if sonarr_episode_id
             else path_mappings.path_replace_reverse_movie(srt_path))
     code, _, modifier = str(language).partition(':')
+    reasons = [{**reason, 'detail': _hide_secrets(str(reason['detail']))} if reason.get('detail') else reason
+               for reason in reasons]
     database.execute(delete(TableRejectedSyncs).where(*_same_file(path, sonarr_episode_id, radarr_id)))
     database.execute(insert(TableRejectedSyncs).values(
         sonarrSeriesId=sonarr_series_id if sonarr_episode_id else None,
@@ -41,6 +56,17 @@ def record_rejected_sync(srt_path, language, hi, reasons, sonarr_series_id=None,
         reasons=json.dumps(reasons),
         timestamp=datetime.now(),
     ))
+    event_stream(type='rejected-syncs')
+    return True
+
+
+def record_failed_job(name, error):
+    """Remember that this job failed, replacing its earlier failure: a scheduled one may fail every hour."""
+    name, detail = _hide_secrets(name), _hide_secrets(str(error) or type(error).__name__)[:_MAX_DETAIL]
+    database.execute(delete(TableRejectedSyncs).where(TableRejectedSyncs.job_name == name))
+    database.execute(insert(TableRejectedSyncs).values(
+        job_name=name, path='', language='', hi=False, reasons=json.dumps([{'code': 'job', 'detail': detail}]),
+        timestamp=datetime.now()))
     event_stream(type='rejected-syncs')
 
 
@@ -58,30 +84,59 @@ def _same_file(path, sonarr_episode_id, radarr_id):
     return TableRejectedSyncs.path == path, media
 
 
-def _rows(ids=None):
-    """Rejected files that are still indexed, newest first. A file removed or renamed outside Bazarr is left out."""
-    shared = (TableRejectedSyncs.id, TableRejectedSyncs.path, TableRejectedSyncs.language, TableRejectedSyncs.hi,
-              TableRejectedSyncs.reasons, TableRejectedSyncs.timestamp, TableRejectedSyncs.sonarrSeriesId,
-              TableRejectedSyncs.sonarrEpisodeId, TableRejectedSyncs.radarrId)
-    episodes = (
-        select(*shared, TableEpisodes.path.label('video_path'), TableShows.title, TableEpisodes.season,
+def _query(*columns):
+    """Select from the failures: jobs, and the files that are still indexed.
+
+    A file removed or renamed outside Bazarr is left out.
+    """
+    return (
+        select(*columns)
+        .select_from(TableRejectedSyncs)
+        .outerjoin(TableEpisodes, TableEpisodes.sonarrEpisodeId == TableRejectedSyncs.sonarrEpisodeId)
+        .outerjoin(TableShows, TableShows.sonarrSeriesId == TableEpisodes.sonarrSeriesId)
+        .outerjoin(TableMovies, TableMovies.radarrId == TableRejectedSyncs.radarrId)
+        .where(or_(
+            TableRejectedSyncs.job_name.is_not(None),
+            select(TableEpisodesSubtitles.id)
+            .where(TableEpisodesSubtitles.path == TableRejectedSyncs.path,
+                   TableEpisodesSubtitles.sonarrEpisodeId == TableRejectedSyncs.sonarrEpisodeId).exists(),
+            select(TableMoviesSubtitles.id)
+            .where(TableMoviesSubtitles.path == TableRejectedSyncs.path,
+                   TableMoviesSubtitles.radarrId == TableRejectedSyncs.radarrId).exists())))
+
+
+def _rows(*conditions, start=0, length=None):
+    """The failures that match, newest first."""
+    statement = (
+        _query(TableRejectedSyncs.id, TableRejectedSyncs.path, TableRejectedSyncs.language, TableRejectedSyncs.hi,
+               TableRejectedSyncs.reasons, TableRejectedSyncs.timestamp, TableRejectedSyncs.sonarrSeriesId,
+               TableRejectedSyncs.sonarrEpisodeId, TableRejectedSyncs.radarrId, TableRejectedSyncs.job_name,
+               func.coalesce(TableEpisodes.path, TableMovies.path).label('video_path'),
+               func.coalesce(TableShows.title, TableMovies.title).label('title'), TableEpisodes.season,
                TableEpisodes.episode, TableEpisodes.title.label('episode_title'))
-        .join(TableEpisodes, TableEpisodes.sonarrEpisodeId == TableRejectedSyncs.sonarrEpisodeId)
-        .join(TableShows, TableShows.sonarrSeriesId == TableEpisodes.sonarrSeriesId)
-        .where(select(TableEpisodesSubtitles.id)
-               .where(TableEpisodesSubtitles.path == TableRejectedSyncs.path,
-                      TableEpisodesSubtitles.sonarrEpisodeId == TableRejectedSyncs.sonarrEpisodeId).exists()))
-    movies = (
-        select(*shared, TableMovies.path.label('video_path'), TableMovies.title)
-        .join(TableMovies, TableMovies.radarrId == TableRejectedSyncs.radarrId)
-        .where(select(TableMoviesSubtitles.id)
-               .where(TableMoviesSubtitles.path == TableRejectedSyncs.path,
-                      TableMoviesSubtitles.radarrId == TableRejectedSyncs.radarrId).exists()))
-    rows = [*database.execute(episodes).all(), *database.execute(movies).all()]
-    if ids is not None:
-        wanted = set(ids)
-        rows = [row for row in rows if row.id in wanted]
-    return sorted(rows, key=lambda row: (row.timestamp, row.id), reverse=True)
+        .where(*conditions)
+        .order_by(TableRejectedSyncs.timestamp.desc(), TableRejectedSyncs.id.desc()))
+    if length is not None:
+        statement = statement.limit(length).offset(start)
+    return database.execute(statement).all()
+
+
+def _files(ids):
+    """The rows of these ids that are files, not jobs."""
+    return [row for offset in range(0, len(ids), _QUERY_CHUNK)
+            for row in _rows(TableRejectedSyncs.id.in_(ids[offset:offset + _QUERY_CHUNK]),
+                             TableRejectedSyncs.job_name.is_(None))]
+
+
+def ids_up_to(last_id, excluded=()):
+    """The ids of every failure the user could see when the newest one was ``last_id``, but the excluded ones.
+
+    What fails after the user chose "all" has a greater id and is never part of it.
+    """
+    left_out = set(excluded)
+    found = database.execute(_query(TableRejectedSyncs.id).where(TableRejectedSyncs.id <= last_id)
+                             .order_by(TableRejectedSyncs.timestamp.desc(), TableRejectedSyncs.id.desc())).scalars()
+    return [failure_id for failure_id in found if failure_id not in left_out]
 
 
 def _local_paths(row):
@@ -100,34 +155,56 @@ def _provider_subtitles(rows):
                 (row.sonarrEpisodeId or row.radarrId, row.path)))}
 
 
-def list_rejected_syncs():
-    rows = _rows()
-    providers = _provider_subtitles(rows)
-    return [{
+def list_rejected_syncs(start=0, length=None):
+    """A page of the failures, with what is needed to act on all of them: how many, how many are files, the last id."""
+    rows = _rows(start=start, length=length)
+    files = [row for row in rows if row.job_name is None]
+    providers = _provider_subtitles(files)
+    total, file_count, last_id = database.execute(
+        _query(func.count(), func.count() - func.count(TableRejectedSyncs.job_name),
+               func.max(TableRejectedSyncs.id))).one()
+    return {
+        'data': [_item(row, providers.get(row.id)) for row in rows],
+        'total': total,
+        'files': file_count,
+        'last_id': last_id or 0,
+    }
+
+
+def _item(row, provider):
+    is_job, is_episode = row.job_name is not None, bool(row.sonarrEpisodeId)
+    return {
         'id': row.id,
-        'type': 'episode' if row.sonarrEpisodeId else 'movie',
+        'type': 'job' if is_job else 'episode' if is_episode else 'movie',
         'series_id': row.sonarrSeriesId,
         'media_id': row.sonarrEpisodeId or row.radarrId,
-        'title': row.title,
-        'season': row.season if row.sonarrEpisodeId else None,
-        'episode': row.episode if row.sonarrEpisodeId else None,
-        'episode_title': row.episode_title if row.sonarrEpisodeId else None,
-        'path': _local_paths(row)[1],
-        'language': row.language,
+        'title': row.job_name if is_job else row.title,
+        'season': row.season,
+        'episode': row.episode,
+        'episode_title': row.episode_title,
+        'path': None if is_job else _local_paths(row)[1],
+        'language': None if is_job else row.language,
         'hi': row.hi,
         'reasons': json.loads(row.reasons),
-        'provider': providers[row.id].provider if row.id in providers else None,
+        'provider': provider.provider if provider else None,
         'timestamp': row.timestamp.astimezone().isoformat(),
-    } for row in rows]
+    }
 
 
 def get_rejected_syncs(ids):
     """The rejected files with these ids, with the local paths a new synchronization needs."""
-    return [(row, *_local_paths(row)) for row in _rows(ids)]
+    return [(row, *_local_paths(row)) for row in _files(ids)]
+
+
+def count_failures(ids):
+    """How many of these ids are still listed, and how many of them are files."""
+    return {'total': sum(len(_rows(TableRejectedSyncs.id.in_(ids[offset:offset + _QUERY_CHUNK])))
+                         for offset in range(0, len(ids), _QUERY_CHUNK)),
+            'files': len(_files(ids))}
 
 
 def dismiss_rejected_syncs(ids):
-    """Forget these rejections; the subtitles stay as they are."""
+    """Forget these failures; the subtitles stay as they are."""
     for offset in range(0, len(ids), _QUERY_CHUNK):
         database.execute(delete(TableRejectedSyncs)
                          .where(TableRejectedSyncs.id.in_(ids[offset:offset + _QUERY_CHUNK])))
@@ -151,7 +228,7 @@ def delete_rejected_subtitles(ids, blacklist=False, job_id=None):
     deleted = blacklisted = 0
     for index, rejected_id in enumerate(ids, start=1):
         # read again each time: a retry may have settled or replaced the file since the user chose it
-        row = next(iter(_rows([rejected_id])), None)
+        row = next(iter(_files([rejected_id])), None)
         if row:
             media = ('series', row.sonarrEpisodeId) if row.sonarrEpisodeId else ('movie', row.radarrId)
             fields = {'language': row.language, 'forced': False, 'hi': row.hi, 'media_path': _local_paths(row)[0],

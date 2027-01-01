@@ -34,6 +34,16 @@ def emitted(monkeypatch):
     yield events
 
 
+@pytest.fixture(autouse=True)
+def record_failure(monkeypatch):
+    """Keep the jobs that fail in a test out of the configured database. Returns what really records them."""
+    from app.jobs_queue import JobsQueue
+
+    real = JobsQueue._record_failure
+    monkeypatch.setattr(JobsQueue, "_record_failure", staticmethod(lambda job, error: None))
+    return real
+
+
 @pytest.fixture
 def media_records(memory_session, monkeypatch):
     """A series, an episode and a movie that events read their titles from."""

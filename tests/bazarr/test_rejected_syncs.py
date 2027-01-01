@@ -13,7 +13,7 @@ from api.subtitles import rejected as rejected_api
 from api.subtitles import subtitles as subtitles_api
 from app.database import (TableBlacklist, TableBlacklistMovie, TableEpisodesSubtitles, TableHistory,
                           TableHistoryMovie, TableMoviesSubtitles, TableRejectedSyncs)
-from app.jobs_queue import JobFailed
+from app.jobs_queue import JobCanceled, JobFailed
 from radarr import blacklist as radarr_blacklist
 from radarr import history as radarr_history
 from sonarr import blacklist as sonarr_blacklist
@@ -76,7 +76,7 @@ def call(api_client, api_key, db):
 
 
 def ids():
-    return [item["id"] for item in rejected.list_rejected_syncs()]
+    return [item["id"] for item in rejected.list_rejected_syncs()["data"]]
 
 
 def test_lists_episodes_and_movies_with_reason_and_provider(add, call):
@@ -93,6 +93,130 @@ def test_lists_episodes_and_movies_with_reason_and_provider(add, call):
     assert newest["provider"] is None  # a translation has nothing to blacklist
 
 
+def test_pages_the_list_and_says_what_is_in_all_of_it(add, call):
+    paths = [add(f"ep.{number}.es.srt") for number in range(5)]
+    rejected.record_failed_job("Syncing with Sonarr", OSError("refused"))
+
+    page = call("GET", query_string={"start": 1, "length": 2}).get_json()
+
+    assert [item["path"] for item in page["data"]] == [paths[4], paths[3]]
+    everything = call("GET").get_json()
+    assert len(everything["data"]) == 6
+    for answer in (page, everything):
+        assert (answer["total"], answer["files"], answer["last_id"]) == (6, 5, max(ids()))
+
+
+def test_the_page_is_cut_by_the_database(add, db):
+    from sqlalchemy import event
+
+    for number in range(5):
+        add(f"ep.{number}.es.srt")
+    statements = []
+    event.listen(db.get_bind(), "before_cursor_execute", lambda *args: statements.append(args[2]))
+    rejected.list_rejected_syncs(start=2, length=2)
+    assert any("LIMIT" in statement and "OFFSET" in statement for statement in statements)
+
+
+@pytest.mark.parametrize("error,detail", [
+    (OSError("refused"), "refused"), (ValueError(), "ValueError"), (OSError("x" * 900), "x" * 500),
+    (OSError("GET http://sonarr/api?apikey=0123456789abcdef0123 failed"), None),
+    (OSError("POST https://google/v1?key=AIza456789abcdef failed"), "POST https://google/v1?key=xxxxxxxx failed"),
+    (OSError("header Bearer 456789abcdef"), "header Bearer xxxxxxxx"),
+    (OSError("http://me:456789abcdef@host/"), "http://xxxxxxxx@host/")])
+def test_a_failed_job_is_listed_once_with_its_error(db, call, error, detail):
+    for _ in range(2):
+        rejected.record_failed_job("Syncing with Sonarr", error)
+
+    (item,) = call("GET").get_json()["data"]
+
+    assert (item["type"], item["title"], item["path"], item["language"]) == ("job", "Syncing with Sonarr", None, None)
+    assert item["reasons"][0]["code"] == "job"
+    assert "456789abcdef" not in item["reasons"][0]["detail"]
+    if detail:
+        assert item["reasons"][0]["detail"] == detail
+
+
+def test_the_reason_of_a_rejected_sync_hides_secrets_too(add):
+    add("a.es.srt", reasons=[{"code": "error", "detail": "http://h?apikey=0123456789abcdef0123"}, {"code": "unknown"}])
+    reasons = rejected.list_rejected_syncs()["data"][0]["reasons"]
+    assert "456789abcdef" not in reasons[0]["detail"]
+    assert reasons[1] == {"code": "unknown"}
+
+
+def test_counts_what_an_action_would_reach_now(add, call, api_client, api_key, monkeypatch):
+    monkeypatch.setattr(rejected, "_QUERY_CHUNK", 2)
+    for name in ("a", "b", "c"):
+        add(f"{name}.es.srt")
+    rejected.record_failed_job("Some work", OSError("x"))
+    job, third, second, first = ids()
+
+    def count(**query):
+        return api_client.get(f"{BASE}/count", headers={"X-API-KEY": api_key}, query_string=query)
+
+    assert count(up_to=job).get_json() == {"total": 4, "files": 3}
+    assert count(up_to=third, **{"except[]": [first]}).get_json() == {"total": 2, "files": 2}
+    rejected.dismiss_rejected_syncs([second])
+    assert count(up_to=job).get_json() == {"total": 3, "files": 2}
+    assert count(**{"id[]": [job, second, third]}).get_json() == {"total": 2, "files": 1}
+    assert count().status_code == 400
+    assert api_client.get(f"{BASE}/count?up_to=1").status_code == 401
+
+
+@pytest.mark.parametrize("error,listed", [(ValueError("boom"), 1), (JobFailed("no"), 1),
+                                          (JobFailed("no", recorded=True), 0), (JobCanceled(), 0), (None, 0)])
+def test_the_queue_records_the_jobs_that_fail(db, monkeypatch, record_failure, error, listed):
+    import sys
+
+    from app import jobs_queue as queue_module
+
+    def work(job_id=None):
+        if error:
+            raise error
+
+    monkeypatch.setitem(sys.modules, "failing_work", SimpleNamespace(work=work))
+    monkeypatch.setattr(queue_module, "database", SimpleNamespace(rollback=lambda: None, remove=lambda: None))
+    monkeypatch.setattr(queue_module.JobsQueue, "_record_failure", staticmethod(record_failure))
+    queue = queue_module.JobsQueue()
+    job = queue_module.Job(1, "Some work", "failing_work", "work", args=[], kwargs={})
+    queue.jobs_running_queue.append(job)
+    queue._run_job(job, reserved=True)
+
+    assert [item["title"] for item in rejected.list_rejected_syncs()["data"]] == ["Some work"] * listed
+
+
+def test_acting_on_all_leaves_out_what_was_unchecked_and_what_failed_later(add, call, tmp_path):
+    for name in ("a", "b", "c"):
+        add(f"{name}.es.srt")
+    rejected.record_failed_job("Some work", OSError("x"))
+    last_id, kept = call("GET").get_json()["last_id"], ids()[2]
+    add("later.es.srt")
+    later = ids()[0]
+
+    assert call("PATCH", data={"action": "dismiss", "up_to": last_id, "except[]": [kept]}).status_code == 204
+
+    assert ids() == [later, kept]
+
+
+@pytest.mark.parametrize("action", ["retry", "delete"])
+def test_acting_on_all_goes_beyond_the_page_and_skips_the_jobs(add, call, deletion, searches, monkeypatch, tmp_path,
+                                                              action):
+    monkeypatch.setattr(rejected, "_QUERY_CHUNK", 2)
+    done = []
+    monkeypatch.setattr(rejected_api, "sync_subtitles", lambda **kwargs: done.append(kwargs["srt_path"]))
+    monkeypatch.setattr(rejected_api, "delete_rejected_subtitles",
+                        lambda chosen, blacklist: rejected.delete_rejected_subtitles(chosen, blacklist, job_id=1))
+    paths = [add(f"{number}.es.srt") for number in range(5)]
+    rejected.record_failed_job("Some work", OSError("x"))
+
+    assert call("PATCH", data={"action": action, "up_to": max(ids())}).status_code == 204
+
+    if action == "retry":
+        assert sorted(done) == paths
+    else:
+        assert list(tmp_path.iterdir()) == []
+        assert [item["type"] for item in rejected.list_rejected_syncs()["data"]] == ["job"]
+
+
 def test_requires_authentication(api_client):
     assert api_client.get(BASE).status_code == 401
     assert api_client.patch(BASE, data={"action": "delete", "id[]": [1]}).status_code == 401
@@ -102,7 +226,7 @@ def test_a_new_rejection_of_the_file_replaces_the_earlier_one(add, db):
     path = add("ep.es.srt")
     rejected.record_rejected_sync(path, "es", False, [{"code": "unknown"}], **EPISODE)
 
-    assert [item["reasons"] for item in rejected.list_rejected_syncs()] == [[{"code": "unknown"}]]
+    assert [item["reasons"] for item in rejected.list_rejected_syncs()["data"]] == [[{"code": "unknown"}]]
     assert len(db.execute(select(TableRejectedSyncs.id)).all()) == 1
 
 
@@ -129,7 +253,7 @@ def test_later_history_of_the_file_settles_it(add, media, action):
     else:
         radarr_history.history_log_movie(action, 5, result)
 
-    assert [item["path"] for item in rejected.list_rejected_syncs()] == [other]
+    assert [item["path"] for item in rejected.list_rejected_syncs()["data"]] == [other]
 
 
 @pytest.mark.parametrize("media", [EPISODE, MOVIE])
@@ -169,11 +293,14 @@ def test_dismiss_only_forgets_the_chosen_ones(add, call, tmp_path):
 
     assert call("PATCH", data={"action": "dismiss", "id[]": [chosen]}).status_code == 204
 
-    assert [item["path"] for item in rejected.list_rejected_syncs()] == [other]
+    assert [item["path"] for item in rejected.list_rejected_syncs()["data"]] == [other]
     assert (tmp_path / "a.es.srt").exists()
 
 
-@pytest.mark.parametrize("data", [{"action": "delete"}, {"action": "nope", "id[]": [1]}, {"id[]": [1]}])
+@pytest.mark.parametrize("data", [{"action": "delete"}, {"action": "nope", "id[]": [1]}, {"id[]": [1]},
+                                  {"action": "delete", "id[]": [1], "up_to": 5},
+                                  {"action": "delete", "except[]": [1]}, {"action": "delete", "up_to": 0},
+                                  {"action": "delete", "up_to": 2 ** 70}, {"action": "delete", "id[]": [2 ** 70]}])
 def test_rejects_invalid_requests(call, data):
     assert call("PATCH", data=data).status_code == 400
 
@@ -266,7 +393,7 @@ def test_delete_blacklists_what_a_provider_delivered_and_searches_once_per_media
     add("b.es.srt", subs_id="b")
     add("m.es.srt", MOVIE, subs_id="m")
     kept = add("kept.es.srt", subs_id="kept")
-    chosen = [item["id"] for item in rejected.list_rejected_syncs() if item["path"] != kept]
+    chosen = [item["id"] for item in rejected.list_rejected_syncs()["data"] if item["path"] != kept]
 
     rejected.delete_rejected_subtitles(chosen, blacklist=True, job_id=1)
 
@@ -277,7 +404,7 @@ def test_delete_blacklists_what_a_provider_delivered_and_searches_once_per_media
     assert db.execute(select(TableBlacklistMovie.provider, TableBlacklistMovie.subs_id,
                              TableBlacklistMovie.radarr_id)).all() == [("opensubtitles", "m", 5)]
     assert sorted(searches) == [("episode", 42), ("movie", 5)]
-    assert [item["path"] for item in rejected.list_rejected_syncs()] == [kept]
+    assert [item["path"] for item in rejected.list_rejected_syncs()["data"]] == [kept]
 
 
 @pytest.mark.parametrize("action,provider,subs_id", [
@@ -402,14 +529,15 @@ def test_migration_matches_the_model():
     from alembic.migration import MigrationContext
     from alembic.operations import Operations
 
-    path = os.path.join(os.path.dirname(__file__), "..", "..", "migrations", "versions", "a7c3e9d15b82_.py")
-    spec = importlib.util.spec_from_file_location("rejected_migration", path)
-    migration = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(migration)
+    versions = os.path.join(os.path.dirname(__file__), "..", "..", "migrations", "versions")
     with sa.create_engine("sqlite://").connect() as connection, \
             Operations.context(MigrationContext.configure(connection)):
-        migration.upgrade()
-        migration.upgrade()  # init_db may already have created the table
+        for name in ("a7c3e9d15b82", "f4d1b7e9a362"):
+            spec = importlib.util.spec_from_file_location(name, os.path.join(versions, f"{name}_.py"))
+            migration = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(migration)
+            migration.upgrade()
+            migration.upgrade()  # init_db may already have done it from the model
         created = connection.execute(sa.text("select sql from sqlite_master where name = 'table_rejected_syncs'"))
         assert "AUTOINCREMENT" in created.scalar()
         inspector = sa.inspect(connection)
