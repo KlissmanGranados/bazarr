@@ -16,7 +16,8 @@ from utilities.helper import get_subtitle_destination_folder
 from utilities.path_mappings import path_mappings
 from utilities.video_analyzer import embedded_subs_reader
 from app.event_handler import event_stream
-from subtitles.indexer.utils import guess_external_subtitles, get_external_subtitles_path
+from subtitles.indexer.utils import guess_external_subtitles, get_external_subtitles_path, \
+    stale_external_subtitles_delete
 from subtitles.pool import get_language_equals
 from subtitles.indexer.profile_requirements import calculate_missing_subtitles, \
     calculate_enhanced_missing_subtitles
@@ -231,6 +232,9 @@ def store_subtitles(sonarr_episode_id, use_cache=True):
                     }
                 )
                 database.execute(stmt)
+                database.execute(stale_external_subtitles_delete(
+                    TableEpisodesSubtitles, TableEpisodesSubtitles.sonarrEpisodeId, sonarr_episode_id,
+                    external_subtitles))
     else:
         logging.debug("BAZARR this file doesn't seems to exist or isn't accessible.")
         return

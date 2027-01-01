@@ -65,6 +65,12 @@ def expand_actual_subtitles(actual_subtitles, lang_equals):
 
     expanded_actual_lang_set = lang_equals.check_set(actual_subtitles_lang_set)
 
+    # The configured equals have no HI flag, so they never match a HI subtitle: compare it without the flag, and
+    # mark as HI what it is equal to.
+    hi_languages = {core.Language.rebuild(lang, hi=False) for lang in actual_subtitles_lang_set
+                    if isinstance(lang, core.Language) and lang.hi and not lang.forced}
+    expanded_actual_lang_set |= {core.Language.rebuild(lang, hi=True) for lang in lang_equals.check_set(hi_languages)}
+
     # Convert expanded languages back to code2 format for comparison
     expanded_actual_subtitles = []
     for lang_obj in expanded_actual_lang_set:
@@ -113,7 +119,8 @@ def is_cutoff_met(cutoff_items, matches_audio, actual_subtitles, expanded_actual
             return True
         elif (cutoff_language['hi'] == 'False' and cutoff_language['forced'] == 'False' and
               cutoff_language['language'] not in non_hi_languages and
-              {'language': cutoff_language['language'], 'forced': 'False', 'hi': 'True'} in actual_subtitles):
+              {'language': cutoff_language['language'], 'forced': 'False', 'hi': 'True'}
+              in actual_subtitles + expanded_actual_subtitles):
             # HI is considered as good as normal only if the language isn't set to exclude HI
             return True
         elif (cutoff_language['hi'] == HI_EXCLUDED and
@@ -133,15 +140,16 @@ def _unsatisfied_entries(desired_subtitles, actual_subtitles, expanded_actual_su
         if item not in actual_subtitles and item not in expanded_actual_subtitles:
             missing_subtitles_list.append(item)
 
-    for item in actual_subtitles:
+    for item in actual_subtitles + expanded_actual_subtitles:
         if item['hi'] == 'True' and item['forced'] == 'False' and item['language'] not in non_hi_languages:
-            # remove missing that have hi subtitles for this language in existing
+            # remove missing that have hi subtitles for this language, or an equal one, in existing
             # (unless the language is set to exclude HI)
             try:
                 missing_subtitles_list.remove({'language': item['language'], 'forced': 'False', 'hi': 'False'})
             except ValueError:
                 pass
-        elif item['hi'] == 'False' and item['forced'] == 'False' and item['language'] in non_hi_languages:
+        elif (item in actual_subtitles and item['hi'] == 'False' and item['forced'] == 'False' and
+              item['language'] in non_hi_languages):
             # remove explicitely excluded requested hi subtitles and existing hi subtitles
             try:
                 missing_subtitles_list.remove({'language': item['language'], 'forced': 'False', 'hi': HI_EXCLUDED})

@@ -7,6 +7,7 @@ from guess_language import guess_language
 from subliminal_patch import core
 from subzero.language import Language
 from charset_normalizer import from_path
+from sqlalchemy import delete, not_, tuple_
 
 from constants import MAXIMUM_SUBTITLE_SIZE
 from app.config import settings
@@ -39,6 +40,26 @@ def get_external_subtitles_path(file, subtitle):
         path = None
 
     return path
+
+
+def stale_external_subtitles_delete(table, media_column, media_id, external_subtitles):
+    """
+    Build the statement that removes the outdated rows of the external subtitles files just indexed.
+
+    The language, forced and HI flags are part of the unique key, so a file whose detected values changed gets a new
+    row and its previous one would stay forever.
+
+    :param table: TableEpisodesSubtitles or TableMoviesSubtitles.
+    :param media_column: Column of the table holding the episode or movie identifier.
+    :param media_id: Identifier of the episode or movie that was indexed.
+    :param external_subtitles: Rows just stored, as dictionaries with path, language, forced and hi.
+    :returns: Delete statement limited to those files of that episode or movie.
+    """
+    return (delete(table)
+            .where(media_column == media_id)
+            .where(table.path.in_({x['path'] for x in external_subtitles}))
+            .where(not_(tuple_(table.path, table.language, table.forced, table.hi)
+                        .in_([(x['path'], x['language'], x['forced'], x['hi']) for x in external_subtitles]))))
 
 
 def guess_external_subtitles(dest_folder, subtitles, previously_indexed_subtitles_to_exclude=None):
