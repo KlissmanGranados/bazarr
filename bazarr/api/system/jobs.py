@@ -3,6 +3,7 @@
 from flask_restx import Resource, Namespace, reqparse, fields, marshal
 
 from app.jobs_queue import jobs_queue
+from subtitles.job_media import with_media
 
 from ..utils import authenticate
 
@@ -11,6 +12,17 @@ api_ns_system_jobs = Namespace('System Jobs', description='List, force start, mo
 
 @api_ns_system_jobs.route('system/jobs')
 class SystemJobs(Resource):
+    get_media_model = api_ns_system_jobs.model('SystemJobsMedia', {
+        'type': fields.String(description='"episode" or "movie"'),
+        'series_id': fields.Integer(),
+        'media_id': fields.Integer(),
+        'title': fields.String(),
+        'year': fields.String(),
+        'season': fields.Integer(),
+        'episode': fields.Integer(),
+        'episode_title': fields.String(),
+    })
+
     get_response_model = api_ns_system_jobs.model('SystemJobsGetResponse', {
         'job_id': fields.Integer(),
         'job_name': fields.String(),
@@ -25,6 +37,8 @@ class SystemJobs(Resource):
         'duration': fields.Integer(),
         'queue_lane': fields.String(),
         'flow_step': fields.String(),
+        'media': fields.Nested(get_media_model, allow_null=True, description='What the job works on, if anything'),
+        'paths': fields.List(fields.String(), description='Subtitles files the job works on'),
     })
 
     get_request_parser = reqparse.RequestParser()
@@ -41,8 +55,8 @@ class SystemJobs(Resource):
         args = self.get_request_parser.parse_args()
         job_id = args.get('id')
         status = args.get('status')
-        return marshal(jobs_queue.list_jobs_from_queue(job_id=job_id, status=status), self.get_response_model,
-                       envelope='data')
+        return marshal(with_media(jobs_queue.list_jobs_from_queue(job_id=job_id, status=status)),
+                       self.get_response_model, envelope='data')
 
     post_request_parser = reqparse.RequestParser()
     post_request_parser.add_argument('id', type=int, required=True, help='Job ID act onto')

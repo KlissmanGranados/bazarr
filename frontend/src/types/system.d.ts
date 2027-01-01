@@ -32,6 +32,21 @@ declare namespace System {
     queue_lane: string | null;
     /** Subtitle flow step the job is working on, null outside the flow. */
     flow_step: string | null;
+    /** What the job works on. Missing until the API is asked for the job, null when it is not about one media. */
+    media?: JobMedia | null;
+    /** Subtitles files the job works on. */
+    paths?: string[];
+  }
+
+  interface JobMedia {
+    type: "episode" | "movie";
+    series_id: number | null;
+    media_id: number | null;
+    title: string | null;
+    year: string | null;
+    season: number | null;
+    episode: number | null;
+    episode_title: string | null;
   }
 
   interface Status {

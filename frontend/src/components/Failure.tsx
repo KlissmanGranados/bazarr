@@ -1,7 +1,7 @@
 import { FunctionComponent } from "react";
 import { useTranslation } from "react-i18next";
-import { Link } from "react-router";
-import { Anchor, Text } from "@mantine/core";
+import { Text } from "@mantine/core";
+import { MediaLink } from "./MediaLink";
 
 interface Props {
   item: RejectedSync.Item;
@@ -9,36 +9,14 @@ interface Props {
 }
 
 /** The media that failed, linked, or the name of the job. */
-export const FailureTitle: FunctionComponent<Props> = ({
-  item,
-  onNavigate,
-}) => {
-  const common = {
-    size: "sm",
-    fw: 600,
-    style: { overflowWrap: "anywhere" },
-  } as const;
-
-  if (item.type === "job") {
-    return <Text {...common}>{item.title}</Text>;
-  }
-  return (
-    <Anchor
-      component={Link}
-      to={
-        item.type === "movie"
-          ? `/movies/${item.media_id}`
-          : `/series/${item.series_id}`
-      }
-      onClick={onNavigate}
-      {...common}
-    >
-      {item.type === "movie"
-        ? item.title
-        : `${item.title} - ${item.season}x${String(item.episode).padStart(2, "0")} - ${item.episode_title}`}
-    </Anchor>
+export const FailureTitle: FunctionComponent<Props> = ({ item, onNavigate }) =>
+  item.type === "job" ? (
+    <Text size="sm" fw={600} style={{ overflowWrap: "anywhere" }}>
+      {item.title}
+    </Text>
+  ) : (
+    <MediaLink media={item} onNavigate={onNavigate} />
   );
-};
 
 const Reason: FunctionComponent<{ reason: RejectedSync.Reason }> = ({
   reason,
