@@ -70,11 +70,13 @@ def test_scheduled_search_bounds_detail_queries_for_legacy_sqlite(
 
     try:
         if kind == "movies":
-            wanted_module._run_wanted_search_missing_subtitles_movies("job", {})
+            wanted_module._run_wanted_search_missing_subtitles_movies("job")
         else:
-            wanted_module._run_wanted_search_missing_subtitles_series("job", {})
+            wanted_module._run_wanted_search_missing_subtitles_series("job")
     finally:
         raw_connection.setlimit(sqlite3.SQLITE_LIMIT_VARIABLE_NUMBER, previous_limit)
+
+    assert len(flow_requests) == 1000
 
 
 @pytest.mark.parametrize("kind", ["movies", "series"])
